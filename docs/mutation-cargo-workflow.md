@@ -13,7 +13,10 @@ requests.
   `window-hours` (commit timestamps, so fresh CI clones work), bucket changed
   `*.rs` files into targets, and mutate only those files. When nothing relevant
   changed, the run writes a skip message to the job summary and finishes in
-  seconds.
+  seconds. Root targets use one shard per 15 changed files, rounded up and
+  capped at `shard-count`. Each shard receives the same files and
+  `cargo mutants --shard k/N` partitions the mutants. Extra crates use one
+  shard each. File count estimates work but cannot guarantee a deadline.
 - **`workflow_dispatch` runs** bypass the guard and run a full,
   unscoped mutation of every target, fanning the root target out across
   `shard-count` matrix legs (`cargo mutants --shard k/N`). Size the shard count
@@ -89,7 +92,7 @@ jobs:
 | `base-ref`              | `origin/main`             | Reference scanned for changes.                                                                                                                                                                                          |
 | `timeout-multiplier`    | `3`                       | Per-mutant timeout as a multiple of the baseline.                                                                                                                                                                       |
 | `timeout-minutes`       | `300`                     | Per-job ceiling.                                                                                                                                                                                                        |
-| `shard-count`           | `6`                       | Fan-out for full dispatch runs (scoped runs stay single-shard).                                                                                                                                                         |
+| `shard-count`           | `6`                       | Root fan-out for full runs and upper bound for scoped runs.                                                                                                                                                             |
 | `cargo-mutants-version` | pinned                    | Tool version; the summary parser is validated against it.                                                                                                                                                               |
 | `extra-args`            | (empty)                   | Extra cargo-mutants arguments (shell-lexed), e.g. `--all-features`.                                                                                                                                                     |
 | `rustflags`             | (empty)                   | Nonempty literal Cargo-child `RUSTFLAGS` replacement; removes inherited `CARGO_ENCODED_RUSTFLAGS`. Empty preserves both.                                                                                                |

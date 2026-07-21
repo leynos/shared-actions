@@ -253,6 +253,11 @@ scripts.
 - GitHub disables cron triggers after 60 days of repository
   inactivity; a quiet repository silently stops running, which is an acceptable
   failure mode for an informational workflow.
+- On hosted runners the workflow prepends the active Python interpreter's
+  `LIBDIR` to `LD_LIBRARY_PATH` before running cargo-mutants. PyO3 embedding
+  crates using that interpreter can then load `libpython`. The step skips local
+  act runs and leaves the search path unchanged if the directory is missing. A
+  different interpreter may need a caller-specific setup.
 
 ## Local validation
 

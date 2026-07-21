@@ -17,6 +17,10 @@ workflow-source relocation responsibility.
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+import sys
+import sysconfig
 import typing as typ
 
 import pytest
@@ -31,6 +35,9 @@ from _mutation_workflow_test_support import (
     step_names,
     steps,
 )
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 LOCAL_WORKFLOW_SRC_PREFIX = "./workflow-src/"
 
@@ -75,6 +82,39 @@ def test_no_step_references_a_relocated_workflow_src_action(
                 f"action remotely, pinned by SHA, instead."
             )
     return
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux loader contract")
+@pytest.mark.parametrize("existing", ["", "/prior/lib"])
+def test_mutants_job_exposes_libpython_before_running(
+    tmp_path: Path, existing: str
+) -> None:
+    """The actual export must prepend Python's library directory for PyO3."""
+    workflow_steps = steps(jobs("mutation-cargo.yml")["mutants"])
+    names = step_names(workflow_steps)
+    index = names.index("Expose libpython for PyO3 test binaries")
+    assert names.index("Setup uv") < index < names.index("Run mutation testing")
+    script = workflow_steps[index]["run"]
+    assert isinstance(script, str)
+    bash = shutil.which("bash")
+    assert bash
+    (tmp_path / "python3").symlink_to(sys.executable)
+    env_file = tmp_path / "github_env"
+    subprocess.run(  # noqa: S603, TID251 - exercise the local workflow step.
+        [bash, "-c", script],
+        cwd=tmp_path,
+        env={
+            "GITHUB_ENV": str(env_file),
+            "LD_LIBRARY_PATH": existing,
+            "PATH": str(tmp_path),
+        },
+        check=True,
+    )
+    suffix = f":{existing}" if existing else ""
+    libdir = sysconfig.get_config_var("LIBDIR")
+    assert env_file.read_text(encoding="utf-8") == (
+        f"LD_LIBRARY_PATH={libdir}{suffix}\n"
+    )
 
 
 @pytest.mark.parametrize("workflow_name", WORKFLOW_NAMES)

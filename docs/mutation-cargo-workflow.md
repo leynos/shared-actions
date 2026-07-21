@@ -101,6 +101,7 @@ jobs:
 | `install-clang-lld`     | `false`                   | `"true"` installs clang and lld through `setup-rust` on Linux runners; elsewhere it skips with a notice. Sets no linker flag.                                                 |
 | `preflight`             | `false`                   | Validate the declared mutation environment before any mutant is enumerated; see [Mutation environment preflight](mutation-preflight.md).                                      |
 | `project-python`        | (empty)                   | The interpreter the mutated crate's Python bindings are built and tested against; judges a declared `native.supported_python` range. Empty reports native support as unknown. |
+| `submodules`            | `false`                   | How to check out the caller's git submodules, forwarded to `actions/checkout` (`false`, `true` or `recursive`). Set for callers that vendor a build-graph dependency as a submodule. |
 
 ## Installing mold
 
@@ -196,6 +197,12 @@ scripts.
   the summary job, which is the only place holding all the shards at once, sums
   their inventories and fails when the total is zero. `allow-no-mutants`
   governs that verdict too.
+- Set `submodules: recursive` (or `true`) when the caller vendors a
+  build-graph dependency as a git submodule — for example a Cargo path
+  dependency under `third_party/`. The default checkout leaves the
+  submodule directory empty, so the unmutated baseline fails to build
+  (`failed to read .../Cargo.toml`) before any mutant runs. The input is
+  a no-op for callers without a `.gitmodules`.
 
 - The `cargo-mutants-version` default is pinned because the
   `outcomes.json` format is documented as unstable and the summary parser must

@@ -135,6 +135,11 @@ def test_a_command_past_the_wait_budget_is_stopped(
         pytest.param({"INPUT_ALL_FEATURES": "true"}, "all-features", id="all-features"),
         pytest.param({"INPUT_ALL_TARGETS": "true"}, "all-targets", id="all-targets"),
         pytest.param({"INPUT_DOCTESTS": "true"}, "doctests", id="doctests"),
+        pytest.param(
+            {"INPUT_EXTRA_CARGO_ARGS": "--exclude fixture"},
+            "extra-cargo-args",
+            id="extra-cargo-args",
+        ),
         pytest.param({"INPUT_BUILD_ONLY": "true"}, "build-only", id="build-only"),
         pytest.param(
             {

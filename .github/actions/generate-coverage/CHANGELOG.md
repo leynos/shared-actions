@@ -60,6 +60,12 @@
   `publish-coverage-baseline` action that ratchets and saves the handed-over
   figures. Defaults leave every existing caller unchanged.
 
+- Add an optional `extra-cargo-args` input whose shell-parsed tokens are
+  appended to every `cargo llvm-cov` invocation. Callers can use it for
+  workspace selection flags such as `--exclude <crate>`, including in the
+  optional cucumber-rs coverage run. Leaving it empty preserves the existing
+  command.
+
 - Never archive or reuse an interpreter-bound uv script environment. `uv run`
   builds each PEP 723 script environment under `environments-v2`, bound to the
   interpreter that built it. A cache restored on a runner whose Python patch

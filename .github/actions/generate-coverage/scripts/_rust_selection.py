@@ -49,6 +49,22 @@ def _parse_extra_cargo_args(raw: str) -> list[str]:
         raise ValueError(msg) from exc
 
 
+def _resolve_string_input(
+    value: str, envvar: str, env: cabc.Mapping[str, str]
+) -> str:
+    """Resolve a CLI string with an environment-variable fallback."""
+    return value or env.get(envvar, "")
+
+
+def _parse_extra_cargo_args_or_exit(raw: str) -> list[str]:
+    """Parse extra Cargo arguments or exit with a configuration error."""
+    try:
+        return _parse_extra_cargo_args(raw)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _RawInputs:
     """Inputs exactly as the CLI received them, before environment fallbacks.
@@ -143,15 +159,12 @@ def _resolve_targets(raw: _RawInputs, env: cabc.Mapping[str, str]) -> CoverageTa
 
 def _resolve_features(raw: _RawInputs, env: cabc.Mapping[str, str]) -> FeatureSelection:
     """Resolve the feature and target selection from inputs and *env*."""
-    extra_cargo_args = raw.extra_cargo_args or env.get("INPUT_EXTRA_CARGO_ARGS", "")
-    try:
-        parsed_extra_cargo_args = _parse_extra_cargo_args(extra_cargo_args)
-    except ValueError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(2) from exc
+    extra_cargo_args = _resolve_string_input(
+        raw.extra_cargo_args, "INPUT_EXTRA_CARGO_ARGS", env
+    )
 
     return FeatureSelection(
-        features=raw.features or env.get("INPUT_FEATURES", ""),
+        features=_resolve_string_input(raw.features, "INPUT_FEATURES", env),
         with_default=_resolve_bool_input(
             raw.with_default, "INPUT_WITH_DEFAULT_FEATURES", default=True, env=env
         ),
@@ -170,7 +183,7 @@ def _resolve_features(raw: _RawInputs, env: cabc.Mapping[str, str]) -> FeatureSe
         allow_no_tests=_resolve_bool_input(
             raw.allow_no_tests, "INPUT_ALLOW_NO_TESTS", default=False, env=env
         ),
-        extra_cargo_args=parsed_extra_cargo_args,
+        extra_cargo_args=_parse_extra_cargo_args_or_exit(extra_cargo_args),
         build_only=_resolve_bool_input(
             raw.build_only, "INPUT_BUILD_ONLY", default=False, env=env
         ),
@@ -185,6 +198,8 @@ def _resolve_cucumber(
         enabled=_resolve_bool_input(
             raw.with_cucumber_rs, "INPUT_WITH_CUCUMBER_RS", default=False, env=env
         ),
-        features=raw.cucumber_rs_features or env.get("INPUT_CUCUMBER_RS_FEATURES", ""),
-        args=raw.cucumber_rs_args or env.get("INPUT_CUCUMBER_RS_ARGS", ""),
+        features=_resolve_string_input(
+            raw.cucumber_rs_features, "INPUT_CUCUMBER_RS_FEATURES", env
+        ),
+        args=_resolve_string_input(raw.cucumber_rs_args, "INPUT_CUCUMBER_RS_ARGS", env),
     )

@@ -39,11 +39,13 @@ from _rust_selection import (  # noqa: F401 - re-exported for callers and tests
     CucumberSelection,
     FeatureSelection,
     _parse_extra_cargo_args,
+    _parse_extra_cargo_args_or_exit,
     _RawInputs,
     _resolve_bool_input,
     _resolve_cucumber,
     _resolve_features,
     _resolve_output_path,
+    _resolve_string_input,
     _resolve_targets,
 )
 from cmd_utils_loader import run_cmd
@@ -262,7 +264,9 @@ def get_cargo_coverage_cmd(
     args = ["llvm-cov"]
     if use_nextest:
         args.append("nextest")
-    args += ["--manifest-path", str(manifest_path), "--workspace"]
+    args += ["--manifest-path", str(manifest_path)]
+    if not _selects_packages(extra_cargo_args):
+        args.append("--workspace")
     if use_nextest and allow_no_tests:
         args.append("--no-tests=pass")
     if all_targets:
@@ -275,6 +279,16 @@ def get_cargo_coverage_cmd(
     args += extra_cargo_args
     args += [f"--{fmt}", "--output-path", str(out)]
     return args
+
+
+def _selects_packages(args: typ.Sequence[str]) -> bool:
+    """Return whether Cargo arguments select packages explicitly."""
+    return any(
+        (arg.startswith("-p") and not arg.startswith("--"))
+        or arg == "--package"
+        or arg.startswith("--package=")
+        for arg in args
+    )
 
 
 def run_doctests(
@@ -609,7 +623,32 @@ def build_instrumented_tests(
     )
 
 
-def _run_coverage(
+def _run_optional_cucumber_coverage(
+    targets: CoverageTargets,
+    selection: FeatureSelection,
+    cucumber: CucumberSelection,
+    cargo_env: cabc.Mapping[str, str],
+) -> None:
+    """Run cucumber.rs coverage only when enabled and configured."""
+    if cucumber.enabled and cucumber.features:
+        run_cucumber_rs_coverage(
+            targets.out,
+            targets.fmt,
+            selection.features,
+            manifest_path=targets.manifest_path,
+            cargo_env=cargo_env,
+            with_default=selection.with_default,
+            use_nextest=selection.use_nextest,
+            cucumber_rs_features=cucumber.features,
+            cucumber_rs_args=cucumber.args,
+            all_features=selection.all_features,
+            all_targets=selection.all_targets,
+            allow_no_tests=selection.allow_no_tests,
+            extra_cargo_args=selection.extra_cargo_args,
+        )
+
+
+def _run_primary_coverage(
     targets: CoverageTargets,
     selection: FeatureSelection,
     cucumber: CucumberSelection,
@@ -641,22 +680,7 @@ def _run_coverage(
             env_overrides=cargo_env,
             env_unsets=_CARGO_COVERAGE_ENV_UNSETS,
         )
-        if cucumber.requested:
-            run_cucumber_rs_coverage(
-                targets.out,
-                targets.fmt,
-                selection.features,
-                manifest_path=targets.manifest_path,
-                cargo_env=cargo_env,
-                with_default=selection.with_default,
-                use_nextest=selection.use_nextest,
-                cucumber_rs_features=cucumber.features,
-                cucumber_rs_args=cucumber.args,
-                all_features=selection.all_features,
-                all_targets=selection.all_targets,
-                allow_no_tests=selection.allow_no_tests,
-                extra_cargo_args=selection.extra_cargo_args,
-            )
+        _run_optional_cucumber_coverage(targets, selection, cucumber, cargo_env)
     if selection.doctests:
         run_doctests(
             selection.features,
@@ -682,7 +706,7 @@ def _produce_report(
     if command:
         _coverage_command.run_command(command, targets.out, targets.fmt)
         return ""
-    return _run_coverage(targets, selection, cucumber)
+    return _run_primary_coverage(targets, selection, cucumber)
 
 
 def main(

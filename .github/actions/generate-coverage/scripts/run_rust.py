@@ -38,6 +38,7 @@ from _rust_selection import (  # noqa: F401 - re-exported for callers and tests
     CoverageTargets,
     CucumberSelection,
     FeatureSelection,
+    _parse_extra_cargo_args,
     _RawInputs,
     _resolve_bool_input,
     _resolve_cucumber,
@@ -239,6 +240,7 @@ def get_cargo_coverage_cmd(
     all_features: bool = False,
     all_targets: bool = False,
     allow_no_tests: bool = False,
+    extra_cargo_args: typ.Sequence[str] = (),
 ) -> list[str]:
     """Return the cargo llvm-cov command arguments.
 
@@ -270,6 +272,7 @@ def get_cargo_coverage_cmd(
     args += feature_selection_args(
         features, with_default=with_default, all_features=all_features
     )
+    args += extra_cargo_args
     args += [f"--{fmt}", "--output-path", str(out)]
     return args
 
@@ -393,6 +396,7 @@ def run_cucumber_rs_coverage(
     all_features: bool = False,
     all_targets: bool = False,
     allow_no_tests: bool = False,
+    extra_cargo_args: typ.Sequence[str] = (),
 ) -> None:
     """Run cucumber.rs coverage and merge results into ``out``."""
     cucumber_file = out.with_name(f"{out.stem}.cucumber{out.suffix}")
@@ -406,6 +410,7 @@ def run_cucumber_rs_coverage(
         all_features=all_features,
         all_targets=all_targets,
         allow_no_tests=allow_no_tests,
+        extra_cargo_args=extra_cargo_args,
     )
     c_args += [
         "--",
@@ -624,6 +629,7 @@ def _run_coverage(
         all_features=selection.all_features,
         all_targets=selection.all_targets,
         allow_no_tests=selection.allow_no_tests,
+        extra_cargo_args=selection.extra_cargo_args,
     )
     config_context = (
         ensure_nextest_config() if selection.use_nextest else contextlib.nullcontext()
@@ -649,6 +655,7 @@ def _run_coverage(
                 all_features=selection.all_features,
                 all_targets=selection.all_targets,
                 allow_no_tests=selection.allow_no_tests,
+                extra_cargo_args=selection.extra_cargo_args,
             )
     if selection.doctests:
         run_doctests(
@@ -690,6 +697,7 @@ def main(
     github_output: typ.Annotated[Path | None, typer.Option()] = None,
     cucumber_rs_features: typ.Annotated[str, typer.Option()] = "",
     cucumber_rs_args: typ.Annotated[str, typer.Option()] = "",
+    extra_cargo_args: typ.Annotated[str, typer.Option()] = "",
     with_cucumber_rs: typ.Annotated[bool | None, typer.Option()] = None,
     all_features: typ.Annotated[bool | None, typer.Option()] = None,
     all_targets: typ.Annotated[bool | None, typer.Option()] = None,
@@ -710,6 +718,7 @@ def main(
         github_output=github_output,
         cucumber_rs_features=cucumber_rs_features,
         cucumber_rs_args=cucumber_rs_args,
+        extra_cargo_args=extra_cargo_args,
         with_cucumber_rs=with_cucumber_rs,
         all_features=all_features,
         all_targets=all_targets,

@@ -9,9 +9,11 @@ explicit mapping. ``run_rust`` re-exports every name here.
 from __future__ import annotations
 
 import dataclasses
+import shlex
 import typing as typ
 from pathlib import Path
 
+import typer
 from common import _env_bool, _required_env
 
 if typ.TYPE_CHECKING:  # pragma: no cover - imported for annotations only
@@ -38,6 +40,15 @@ def _resolve_bool_input(
     return _env_bool(envvar, default=default, env=env)
 
 
+def _parse_extra_cargo_args(raw: str) -> list[str]:
+    """Split caller-supplied Cargo arguments using shell quoting rules."""
+    try:
+        return shlex.split(raw)
+    except ValueError as exc:
+        msg = f"Invalid extra-cargo-args value: {exc}"
+        raise ValueError(msg) from exc
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _RawInputs:
     """Inputs exactly as the CLI received them, before environment fallbacks.
@@ -57,6 +68,7 @@ class _RawInputs:
     github_output: Path | None
     cucumber_rs_features: str
     cucumber_rs_args: str
+    extra_cargo_args: str
     with_cucumber_rs: bool | None
     all_features: bool | None
     all_targets: bool | None
@@ -89,6 +101,7 @@ class FeatureSelection:
     all_targets: bool
     doctests: bool
     allow_no_tests: bool
+    extra_cargo_args: list[str]
     build_only: bool = False
 
 
@@ -130,6 +143,13 @@ def _resolve_targets(raw: _RawInputs, env: cabc.Mapping[str, str]) -> CoverageTa
 
 def _resolve_features(raw: _RawInputs, env: cabc.Mapping[str, str]) -> FeatureSelection:
     """Resolve the feature and target selection from inputs and *env*."""
+    extra_cargo_args = raw.extra_cargo_args or env.get("INPUT_EXTRA_CARGO_ARGS", "")
+    try:
+        parsed_extra_cargo_args = _parse_extra_cargo_args(extra_cargo_args)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+
     return FeatureSelection(
         features=raw.features or env.get("INPUT_FEATURES", ""),
         with_default=_resolve_bool_input(
@@ -150,6 +170,7 @@ def _resolve_features(raw: _RawInputs, env: cabc.Mapping[str, str]) -> FeatureSe
         allow_no_tests=_resolve_bool_input(
             raw.allow_no_tests, "INPUT_ALLOW_NO_TESTS", default=False, env=env
         ),
+        extra_cargo_args=parsed_extra_cargo_args,
         build_only=_resolve_bool_input(
             raw.build_only, "INPUT_BUILD_ONLY", default=False, env=env
         ),

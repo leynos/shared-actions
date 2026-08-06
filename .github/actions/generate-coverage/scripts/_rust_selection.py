@@ -9,6 +9,7 @@ explicit mapping. ``run_rust`` re-exports every name here.
 from __future__ import annotations
 
 import dataclasses
+import os
 import shlex
 import typing as typ
 from pathlib import Path
@@ -50,10 +51,23 @@ def _parse_extra_cargo_args(raw: str) -> list[str]:
 
 
 def _resolve_string_input(
-    value: str, envvar: str, env: cabc.Mapping[str, str]
+    value: str | None, envvar: str, env: cabc.Mapping[str, str]
 ) -> str:
     """Resolve a CLI string with an environment-variable fallback."""
-    return value or env.get(envvar, "")
+    if value is not None:
+        return value
+    return env.get(envvar, "")
+
+
+def _resolve_manifest_path(
+    manifest_path: Path | None, env: cabc.Mapping[str, str] | None = None
+) -> Path:
+    """Resolve the manifest path from the explicit value or environment."""
+    if manifest_path is not None:
+        return manifest_path
+    source = os.environ if env is None else env
+    detected = source.get("DETECTED_CARGO_MANIFEST", "").strip()
+    return Path(detected or "Cargo.toml")
 
 
 def _parse_extra_cargo_args_or_exit(raw: str) -> list[str]:
@@ -75,16 +89,16 @@ class _RawInputs:
     """
 
     output_path: Path | None
-    features: str
+    features: str | None
     with_default: bool | None
     use_nextest: bool | None
     lang: str | None
     fmt: str | None
     manifest_path: Path | None
     github_output: Path | None
-    cucumber_rs_features: str
-    cucumber_rs_args: str
-    extra_cargo_args: str
+    cucumber_rs_features: str | None
+    cucumber_rs_args: str | None
+    extra_cargo_args: str | None
     with_cucumber_rs: bool | None
     all_features: bool | None
     all_targets: bool | None
@@ -143,10 +157,7 @@ def _resolve_targets(raw: _RawInputs, env: cabc.Mapping[str, str]) -> CoverageTa
     """
     lang = raw.lang or _required_env("DETECTED_LANG", env)
     output_path = raw.output_path or Path(_required_env("INPUT_OUTPUT_PATH", env))
-    manifest_path = raw.manifest_path
-    if manifest_path is None:
-        detected = env.get("DETECTED_CARGO_MANIFEST", "").strip()
-        manifest_path = Path(detected or "Cargo.toml")
+    manifest_path = _resolve_manifest_path(raw.manifest_path, env)
     return CoverageTargets(
         out=_resolve_output_path(output_path, lang),
         lang=lang,

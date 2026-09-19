@@ -29,6 +29,7 @@ _TYPECHECK_FIRST_EXTRA_PATHS = (
     "uv_gate/tests",
 )
 _TYPECHECK_FIRST_SOURCE_PATHS = (
+    "action_pins.py",
     "cmd_utils.py",
     "composite_fragments.py",
     ".github/actions/generate-coverage/scripts",

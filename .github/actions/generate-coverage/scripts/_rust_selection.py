@@ -75,7 +75,7 @@ def _parse_extra_cargo_args_or_exit(raw: str) -> list[str]:
     try:
         return _parse_extra_cargo_args(raw)
     except ValueError as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(f"::error::{exc}", err=True)
         raise typer.Exit(2) from exc
 
 
@@ -131,7 +131,7 @@ class FeatureSelection:
     all_targets: bool
     doctests: bool
     allow_no_tests: bool
-    extra_cargo_args: list[str]
+    extra_cargo_args: tuple[str, ...]
     build_only: bool = False
 
 
@@ -194,7 +194,7 @@ def _resolve_features(raw: _RawInputs, env: cabc.Mapping[str, str]) -> FeatureSe
         allow_no_tests=_resolve_bool_input(
             raw.allow_no_tests, "INPUT_ALLOW_NO_TESTS", default=False, env=env
         ),
-        extra_cargo_args=_parse_extra_cargo_args_or_exit(extra_cargo_args),
+        extra_cargo_args=tuple(_parse_extra_cargo_args_or_exit(extra_cargo_args)),
         build_only=_resolve_bool_input(
             raw.build_only, "INPUT_BUILD_ONLY", default=False, env=env
         ),

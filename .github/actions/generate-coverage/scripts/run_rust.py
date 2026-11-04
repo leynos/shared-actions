@@ -254,9 +254,7 @@ def get_cargo_coverage_cmd(
 def _selects_packages(args: cabc.Sequence[str]) -> bool:
     """Return whether Cargo arguments select packages explicitly."""
     return any(
-        (arg.startswith("-p") and not arg.startswith("--"))
-        or arg == "--package"
-        or arg.startswith("--package=")
+        arg.startswith("-p") or arg == "--package" or arg.startswith("--package=")
         for arg in args
     )
 

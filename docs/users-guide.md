@@ -1178,6 +1178,8 @@ Doc tests run separately as `cargo test --doc --workspace` with the selected
 features and do not receive `extra-cargo-args`, so package selectors and
 exclusions do not narrow doc-test coverage.
 
+### Rust tool installation
+
 `cargo-llvm-cov` itself is installed from the repository's tool manifest
 (`.github/tool-manifest.toml`), at 0.9.0. The installer selects the archive for
 the runner's operating system and architecture (x86_64 and aarch64 Linux,

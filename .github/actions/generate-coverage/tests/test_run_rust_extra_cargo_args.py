@@ -202,7 +202,7 @@ def test_main_translates_invalid_extra_cargo_args_into_typer_exit(
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class ExtraCargoArgsPrecedenceCase:
+class _ExtraCargoArgsPrecedenceCase:
     """CLI value and the Cargo arguments it should produce."""
 
     cli_value: str | None
@@ -213,17 +213,17 @@ class ExtraCargoArgsPrecedenceCase:
     "case",
     [
         pytest.param(
-            ExtraCargoArgsPrecedenceCase(cli_value="", expected=()),
+            _ExtraCargoArgsPrecedenceCase(cli_value="", expected=()),
             id="explicit-empty-suppresses-env",
         ),
         pytest.param(
-            ExtraCargoArgsPrecedenceCase(
+            _ExtraCargoArgsPrecedenceCase(
                 cli_value="--package cli-crate", expected=("--package", "cli-crate")
             ),
             id="explicit-value-wins",
         ),
         pytest.param(
-            ExtraCargoArgsPrecedenceCase(
+            _ExtraCargoArgsPrecedenceCase(
                 cli_value=None, expected=("--exclude", "env-crate")
             ),
             id="omitted-uses-env",
@@ -234,7 +234,7 @@ def test_main_extra_cargo_args_cli_precedence(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     run_rust_module: ModuleType,
-    case: ExtraCargoArgsPrecedenceCase,
+    case: _ExtraCargoArgsPrecedenceCase,
 ) -> None:
     """An explicit CLI value, including an empty one, overrides the environment."""
     monkeypatch.chdir(tmp_path)

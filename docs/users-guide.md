@@ -1310,6 +1310,12 @@ entries.
     python-source: episodic,alembic
 ```
 
+Slipcover 1.0.18's `pytest-xdist` plugin does not propagate `--omit` to worker
+processes. If a project keeps tests alongside source files and relies on
+`--omit` to exclude them, move the tests outside the source package or set
+`pytest-workers: ""` to run tests serially. This limitation is documented for
+Slipcover 1.0.18; confirm it applies before relying on it with a newer version.
+
 The Python coverage environment is built on an interpreter the action resolves
 explicitly: the optional `python-version` input, then `UV_PYTHON` when the job
 sets it, then the first entry of `.python-version`, then the `python3` on

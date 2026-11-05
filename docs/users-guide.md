@@ -1159,6 +1159,10 @@ before the report-format and output-path arguments. Supplying a package selector
 exclusion such as `--exclude <crate>` refines the workspace selection and
 therefore keeps `--workspace` in the command.
 
+Do not include a bare `--` in `extra-cargo-args`; the action owns that argument
+boundary and its report flags. Use `cucumber-rs-args` for cucumber test-runner
+options.
+
 ```yaml
 - uses: leynos/shared-actions/.github/actions/generate-coverage@7573e891bbc12dfa78d06559e251925a4eec3663
   with:

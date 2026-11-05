@@ -729,6 +729,10 @@ set to refine. When `extra-cargo-args` contains a package selector (`-p`,
 omitted so the selection narrows the run. Without that suppression, Cargo would
 build and report the whole workspace regardless of `--package`.
 
+Do not include a bare `--` in `extra-cargo-args`; the action owns that argument
+boundary and its report flags. Use `cucumber-rs-args` for cucumber test-runner
+options.
+
 Run pytest serially (disable pytest-xdist):
 
 ```yaml

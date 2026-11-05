@@ -44,10 +44,14 @@ def _resolve_bool_input(
 def _parse_extra_cargo_args(raw: str) -> list[str]:
     """Split caller-supplied Cargo arguments using shell quoting rules."""
     try:
-        return shlex.split(raw)
+        args = shlex.split(raw)
     except ValueError as exc:
         msg = f"Invalid extra-cargo-args value: {exc}"
         raise ValueError(msg) from exc
+    if "--" in args:
+        msg = "Invalid extra-cargo-args value: bare '--' is reserved by the action"
+        raise ValueError(msg)
+    return args
 
 
 def _resolve_string_input(

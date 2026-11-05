@@ -34,7 +34,7 @@ _CARGO_ARG_TOKEN = st.text(
     alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_=./ ",
     min_size=1,
     max_size=24,
-)
+).filter(lambda argument: argument != "--")
 
 
 def test_get_cargo_coverage_cmd_inserts_extra_args_before_report_tail(
@@ -170,11 +170,24 @@ def test_parse_extra_cargo_args_rejects_malformed_quoting(
         run_rust_module._parse_extra_cargo_args('--exclude "unterminated')
 
 
+def test_parse_extra_cargo_args_allows_separator_inside_an_argument(
+    run_rust_module: ModuleType,
+) -> None:
+    """Only a bare action-separator token is reserved."""
+    assert run_rust_module._parse_extra_cargo_args("--config=--") == ["--config=--"]
+
+
+@pytest.mark.parametrize(
+    "raw_args",
+    ['--exclude "unterminated', "--"],
+    ids=["malformed-quoting", "reserved-separator"],
+)
 def test_main_translates_invalid_extra_cargo_args_into_typer_exit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     run_rust_module: ModuleType,
+    raw_args: str,
 ) -> None:
     """Malformed Cargo arguments exit cleanly before Cargo can run."""
     output = tmp_path / "cov.lcov"
@@ -194,7 +207,7 @@ def test_main_translates_invalid_extra_cargo_args_into_typer_exit(
             fmt="lcov",
             manifest_path=Path("Cargo.toml"),
             github_output=github_output,
-            extra_cargo_args='--exclude "unterminated',
+            extra_cargo_args=raw_args,
             with_cucumber_rs=False,
         )
     assert _exit_code(excinfo.value) == 2

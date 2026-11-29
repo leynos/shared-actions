@@ -182,9 +182,7 @@ class TestWorkflowDispatch:
     ) -> None:
         """A dispatch event payload cannot contradict the forced modes."""
         with pytest.raises(ValueError, match="workflow_dispatch requires"):
-            drm.determine_release_modes(
-                "workflow_dispatch", {"inputs": {name: value}}
-            )
+            drm.determine_release_modes("workflow_dispatch", {"inputs": {name: value}})
 
     @pytest.mark.parametrize("source", ["action", "event"])
     def test_dispatch_refuses_a_malformed_boolean(

@@ -59,12 +59,12 @@ other value is refused, so a manual rehearsal cannot be asked to publish.
 
 The action derives modes based on the GitHub event type:
 
-| Event               | Default dry-run | Default publish | Artefacts      |
-| ------------------- | --------------- | --------------- | -------------- |
-| `push` (tag)        | `false`         | `true`          | Uploaded       |
-| `workflow_call`     | From inputs     | From inputs     | If not dry-run |
-| `pull_request`      | `true`          | `false`         | None           |
-| `workflow_dispatch` | `true` (forced) | `false` (forced) | None (forced) |
+| Event               | Default dry-run | Default publish  | Artefacts      |
+| ------------------- | --------------- | ---------------- | -------------- |
+| `push` (tag)        | `false`         | `true`           | Uploaded       |
+| `workflow_call`     | From inputs     | From inputs      | If not dry-run |
+| `pull_request`      | `true`          | `false`          | None           |
+| `workflow_dispatch` | `true` (forced) | `false` (forced) | None (forced)  |
 
 ### Rules
 

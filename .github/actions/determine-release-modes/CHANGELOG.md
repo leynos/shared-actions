@@ -18,6 +18,6 @@ in this file.
 - Normalize GitHub Actions event payloads into release workflow decision flags
 - Support for `push`, `workflow_call`, and `pull_request` events
 - Accept `workflow_dispatch` as a forced, non-publishing dry run; refuse a
-  contradictory `dry-run=false` or `publish=true` from either the action
-  inputs or the event payload
+  contradictory `dry-run=false` or `publish=true` from either the action inputs
+  or the event payload
 - Optional `dry-run` and `publish` input overrides

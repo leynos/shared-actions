@@ -118,6 +118,123 @@ class TestDetermineReleaseModes:
         assert result.should_publish is True
 
 
+class TestWorkflowDispatch:
+    """Manual dispatch is a forced dry run that refuses contradictions."""
+
+    @pytest.fixture(autouse=True)
+    def clear_dispatch_overrides(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Remove the action overrides so each case names only its own inputs."""
+        monkeypatch.delenv("INPUT_DRY_RUN", raising=False)
+        monkeypatch.delenv("INPUT_PUBLISH", raising=False)
+
+    def test_dispatch_forces_a_dry_run_without_inputs(self) -> None:
+        """A bare dispatch disables publishing and artefact uploads."""
+        result = drm.determine_release_modes("workflow_dispatch", {})
+
+        assert result.dry_run is True
+        assert result.should_publish is False
+        assert result.should_upload_workflow_artefacts is False
+
+    def test_dispatch_accepts_compatible_inputs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Inputs that agree with the forced modes are accepted in both sources."""
+        monkeypatch.setenv("INPUT_DRY_RUN", "true")
+        monkeypatch.setenv("INPUT_PUBLISH", "false")
+        event = {"inputs": {"dry-run": "true", "publish": "false"}}
+
+        result = drm.determine_release_modes("workflow_dispatch", event)
+
+        assert result.dry_run is True
+        assert result.should_publish is False
+        assert result.should_upload_workflow_artefacts is False
+
+    @pytest.mark.parametrize(
+        ("variable", "value"),
+        [
+            pytest.param("INPUT_DRY_RUN", "false", id="dry-run-disabled"),
+            pytest.param("INPUT_PUBLISH", "true", id="publish-requested"),
+        ],
+    )
+    def test_dispatch_refuses_a_contradictory_action_input(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        variable: str,
+        value: str,
+    ) -> None:
+        """A dispatch cannot disable its dry run or request publication."""
+        monkeypatch.setenv(variable, value)
+
+        with pytest.raises(ValueError, match="workflow_dispatch requires"):
+            drm.determine_release_modes("workflow_dispatch", {})
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            pytest.param("dry-run", "false", id="dry-run-disabled"),
+            pytest.param("dry-run", False, id="dry-run-disabled-boolean"),
+            pytest.param("publish", "true", id="publish-requested"),
+            pytest.param("publish", True, id="publish-requested-boolean"),
+        ],
+    )
+    def test_dispatch_refuses_a_contradictory_event_input(
+        self, name: str, value: object
+    ) -> None:
+        """A dispatch event payload cannot contradict the forced modes."""
+        with pytest.raises(ValueError, match="workflow_dispatch requires"):
+            drm.determine_release_modes(
+                "workflow_dispatch", {"inputs": {name: value}}
+            )
+
+    @pytest.mark.parametrize("source", ["action", "event"])
+    def test_dispatch_refuses_a_malformed_boolean(
+        self, monkeypatch: pytest.MonkeyPatch, source: str
+    ) -> None:
+        """A value that is not boolean-like fails whichever source carries it."""
+        event: dict[str, dict[str, str]] = {}
+        if source == "action":
+            monkeypatch.setenv("INPUT_DRY_RUN", "maybe")
+        else:
+            event = {"inputs": {"publish": "maybe"}}
+
+        with pytest.raises(ValueError, match="Cannot interpret"):
+            drm.determine_release_modes("workflow_dispatch", event)
+
+    def test_dispatch_ignores_unrelated_inputs(self) -> None:
+        """A candidate selection does not affect the forced modes."""
+        event = {
+            "inputs": {
+                "candidate-ref": "v0.1.0-rc2",
+                "dry-run": "",
+                "publish": None,
+            }
+        }
+
+        result = drm.determine_release_modes("workflow_dispatch", event)
+
+        assert result.dry_run is True
+        assert result.should_publish is False
+        assert result.should_upload_workflow_artefacts is False
+
+    def test_main_writes_the_forced_modes_for_dispatch(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: PathType
+    ) -> None:
+        """The entry point emits the string outputs the workflow reads."""
+        _, output_file = _setup_github_env(
+            monkeypatch,
+            tmp_path,
+            "workflow_dispatch",
+            {"inputs": {"candidate-ref": "auto"}},
+        )
+
+        drm.main()
+
+        contents = output_file.read_text(encoding="utf-8").splitlines()
+        assert "dry_run=true" in contents
+        assert "should_publish=false" in contents
+        assert "should_upload_workflow_artifacts=false" in contents
+
+
 class TestReleaseModes:
     """Tests for the ReleaseModes dataclass."""
 

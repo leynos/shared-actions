@@ -14,6 +14,12 @@ The release workflow combines reusable invocations (``workflow_call``) with tag
 pushes. This helper normalizes the event payload into the booleans the rest of
 our workflow needs and emits them via ``GITHUB_OUTPUT``.
 
+A manual ``workflow_dispatch`` is a rehearsal trigger. It is always a dry run,
+never publishes, and uploads no workflow artefacts, whatever the caller asks
+for: the dispatch itself is the request for non-publishing evidence. A
+contradictory request is refused rather than silently ignored, so a maintainer
+who asks a dispatch to publish learns immediately that the trigger cannot.
+
 Examples
 --------
 Running the helper during a dry run disables publishing and workflow artefact
@@ -49,6 +55,10 @@ prepend_project_root(start=_SCRIPT_DIR)
 from bool_utils import coerce_bool
 
 _INPUT_DRIVEN_EVENTS = {"workflow_call", "pull_request"}
+
+#: A manual rehearsal. It is deliberately not input-driven: the event forces a
+#: dry run, and inputs may only agree with that or be refused.
+_DISPATCH_EVENT = "workflow_dispatch"
 
 
 @dc.dataclass(frozen=True)
@@ -95,6 +105,70 @@ def _determine_should_publish(
     return coerce_bool(inputs.get("publish"), default=False)
 
 
+def _require_dispatch_flag(
+    *, name: str, source: str, value: object, expected: bool
+) -> None:
+    """Refuse a dispatch input that contradicts the forced dry run.
+
+    An absent value (``None``) and an empty string both fall back to
+    ``expected``, because GitHub materialises an omitted input as either. Any
+    other value is coerced with the shared helper, so a malformed boolean
+    propagates as the same ``ValueError`` the other events raise.
+
+    Raises
+    ------
+    ValueError
+        If the value is malformed, or parses to anything but ``expected``.
+    """
+    if coerce_bool(value, default=expected) is not expected:
+        msg = (
+            f"workflow_dispatch requires {name}={_format_bool(value=expected)} "
+            f"from {source}, got {value!r}"
+        )
+        raise ValueError(msg)
+
+
+def _validate_dispatch_request(event: cabc.Mapping[str, typ.Any]) -> None:
+    """Refuse a manual dispatch that asks to publish or skip the dry run.
+
+    Both the action inputs (``INPUT_DRY_RUN`` and ``INPUT_PUBLISH``) and the
+    event payload's ``inputs`` are checked. Unrelated inputs such as
+    ``candidate-ref`` are ignored, so the rehearsal may select a candidate
+    without affecting the forced modes.
+
+    Raises
+    ------
+    ValueError
+        If either source requests publication or a non-dry run, or carries a
+        value that cannot be coerced to a boolean.
+    """
+    inputs = _extract_inputs(event)
+    _require_dispatch_flag(
+        name="dry-run",
+        source="the action input",
+        value=os.environ.get("INPUT_DRY_RUN"),
+        expected=True,
+    )
+    _require_dispatch_flag(
+        name="dry-run",
+        source="the event input",
+        value=inputs.get("dry-run"),
+        expected=True,
+    )
+    _require_dispatch_flag(
+        name="publish",
+        source="the action input",
+        value=os.environ.get("INPUT_PUBLISH"),
+        expected=False,
+    )
+    _require_dispatch_flag(
+        name="publish",
+        source="the event input",
+        value=inputs.get("publish"),
+        expected=False,
+    )
+
+
 def determine_release_modes(
     event_name: str, event: cabc.Mapping[str, typ.Any]
 ) -> ReleaseModes:
@@ -117,8 +191,9 @@ def determine_release_modes(
     Raises
     ------
     ValueError
-        If the ``event_name`` is unsupported or the event inputs contain values
-        that cannot be coerced to booleans.
+        If the ``event_name`` is unsupported, the event inputs contain values
+        that cannot be coerced to booleans, or a ``workflow_dispatch`` asks to
+        publish or skip its dry run.
 
     Examples
     --------
@@ -144,10 +219,27 @@ def determine_release_modes(
         ... )
         ReleaseModes(dry_run=True, should_publish=False,
                      should_upload_workflow_artefacts=False)
+
+    A manual dispatch is always a non-publishing dry run, even when it selects a
+    candidate::
+
+        >>> determine_release_modes(  # doctest: +NORMALIZE_WHITESPACE
+        ...     "workflow_dispatch", {"inputs": {"candidate-ref": "auto"}}
+        ... )
+        ReleaseModes(dry_run=True, should_publish=False,
+                     should_upload_workflow_artefacts=False)
     """
-    if event_name not in {"push", *_INPUT_DRIVEN_EVENTS}:
+    if event_name not in {"push", *_INPUT_DRIVEN_EVENTS, _DISPATCH_EVENT}:
         msg = f"Unsupported event '{event_name}' for release workflow"
         raise ValueError(msg)
+
+    if event_name == _DISPATCH_EVENT:
+        _validate_dispatch_request(event)
+        return ReleaseModes(
+            dry_run=True,
+            should_publish=False,
+            should_upload_workflow_artefacts=False,
+        )
 
     inputs = _extract_inputs(event) if event_name in _INPUT_DRIVEN_EVENTS else {}
     dry_run = _determine_dry_run(event_name, inputs)

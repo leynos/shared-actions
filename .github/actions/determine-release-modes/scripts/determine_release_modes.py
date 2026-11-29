@@ -193,7 +193,7 @@ def _validate_dispatch_request(
         If either source requests publication or a non-dry run, or carries a
         value that cannot be coerced to a boolean.
     """
-    inputs = _extract_inputs(event)
+    inputs = _extract_inputs(event, allow_null=True)
     _require_dispatch_flag(
         name="dry-run",
         source="the action input",
@@ -364,14 +364,19 @@ def _load_event(event_path: Path) -> dict[str, typ.Any]:
         return json.load(handle)
 
 
-def _extract_inputs(event: cabc.Mapping[str, typ.Any]) -> cabc.Mapping[str, typ.Any]:
-    """Extract workflow inputs, tolerating absent and null payloads.
+def _extract_inputs(
+    event: cabc.Mapping[str, typ.Any], *, allow_null: bool = False
+) -> cabc.Mapping[str, typ.Any]:
+    """Extract workflow inputs, tolerating absent payloads.
 
-    A manual dispatch may carry ``"inputs": null``; that and an absent key both
-    mean no inputs. Any other non-mapping value is still refused.
+    A manual dispatch may carry ``"inputs": null``; when ``allow_null`` is set
+    that and an absent key both mean no inputs. Any other non-mapping value is
+    refused, and only a dispatch treats a null container as no inputs: the
+    input-driven events continue to reject it as they did before dispatch
+    support existed.
     """
     inputs = event.get("inputs", {})
-    if inputs is None:
+    if inputs is None and allow_null:
         return {}
     if isinstance(inputs, cabc.Mapping):
         return inputs

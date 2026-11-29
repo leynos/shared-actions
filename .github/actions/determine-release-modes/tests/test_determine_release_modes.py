@@ -356,16 +356,29 @@ class TestExtractInputs:
 
         assert result == {}
 
-    def test_returns_empty_dict_for_null_inputs(self) -> None:
-        """A null inputs container means no inputs."""
-        result = drm._extract_inputs({"inputs": None})
+    def test_returns_empty_dict_for_null_inputs_when_allowed(self) -> None:
+        """A null dispatch inputs container means no inputs."""
+        result = drm._extract_inputs({"inputs": None}, allow_null=True)
 
         assert result == {}, f"null inputs should read as none, got {result!r}"
+
+    def test_refuses_null_inputs_by_default(self) -> None:
+        """The other events keep refusing a null inputs container."""
+        with pytest.raises(ValueError, match="must be a mapping"):
+            drm._extract_inputs({"inputs": None})
 
     def test_raises_for_non_mapping_inputs(self) -> None:
         """Non-mapping inputs raise ValueError."""
         with pytest.raises(ValueError, match="must be a mapping"):
             drm._extract_inputs({"inputs": "not-a-dict"})
+
+    @pytest.mark.parametrize("event_name", ["workflow_call", "pull_request"])
+    def test_null_inputs_are_refused_for_input_driven_events(
+        self, event_name: str
+    ) -> None:
+        """Workflow calls and pull requests keep rejecting a null container."""
+        with pytest.raises(ValueError, match="must be a mapping"):
+            drm.determine_release_modes(event_name, {"inputs": None})
 
 
 def _setup_github_env(

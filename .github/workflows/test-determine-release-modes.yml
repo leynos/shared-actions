@@ -12,6 +12,7 @@ on:
     tags:
       - "v*"
   pull_request:
+  workflow_dispatch:
 
 # A push to a pull request supersedes the run already in flight, and there is
 # nothing left to learn from the superseded one. Cancellation is conditioned
@@ -74,3 +75,12 @@ jobs:
           # Workflow call should respect the provided input values
           [[ "${{ steps.modes.outputs.dry-run }}" == "${{ inputs.dry-run }}" ]]
           [[ "${{ steps.modes.outputs.should-publish }}" == "${{ inputs.publish }}" ]]
+
+      - name: Verify workflow_dispatch event outputs
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          # A manual dispatch is a forced dry run: staging only, never publish,
+          # and no workflow artefact uploads.
+          [[ "${{ steps.modes.outputs.dry-run }}" == "true" ]]
+          [[ "${{ steps.modes.outputs.should-publish }}" == "false" ]]
+          [[ "${{ steps.modes.outputs.should-upload-workflow-artifacts }}" == "false" ]]

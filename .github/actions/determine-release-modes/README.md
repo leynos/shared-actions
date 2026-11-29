@@ -13,6 +13,10 @@ type and optional input overrides.
 | `dry-run` | Override dry-run mode (auto-detected from event when empty) | no       | `""`    |
 | `publish` | Override publish flag (auto-detected from event when empty) | no       | `""`    |
 
+A `workflow_dispatch` accepts only values that agree with its forced dry run:
+`dry-run` may be empty or `true`, and `publish` may be empty or `false`. Any
+other value is refused, so a manual rehearsal cannot be asked to publish.
+
 ## Outputs
 
 | Name                               | Description                                                           |
@@ -55,11 +59,12 @@ type and optional input overrides.
 
 The action derives modes based on the GitHub event type:
 
-| Event           | Default dry-run | Default publish | Artefacts      |
-| --------------- | --------------- | --------------- | -------------- |
-| `push` (tag)    | `false`         | `true`          | Uploaded       |
-| `workflow_call` | From inputs     | From inputs     | If not dry-run |
-| `pull_request`  | `true`          | `false`         | None           |
+| Event               | Default dry-run | Default publish  | Artefacts      |
+| ------------------- | --------------- | ---------------- | -------------- |
+| `push` (tag)        | `false`         | `true`           | Uploaded       |
+| `workflow_call`     | From inputs     | From inputs      | If not dry-run |
+| `pull_request`      | `true`          | `false`          | None           |
+| `workflow_dispatch` | `true` (forced) | `false` (forced) | None (forced)  |
 
 ### Rules
 
@@ -76,6 +81,10 @@ The action derives modes based on the GitHub event type:
    publishing is automatically disabled regardless of the `publish` input.
 
 5. **Artefact uploads**: Artefacts are uploaded whenever `dry-run` is `false`.
+
+6. **Manual dispatches** (`workflow_dispatch`): Always a dry run, never a
+   publication, and never an artefact upload. The trigger exists for on-demand
+   rehearsal, and a contradictory input is refused rather than overridden.
 
 ## Release History
 

@@ -3,11 +3,15 @@ description: Normalize GitHub Actions event payloads into release workflow decis
 
 inputs:
   dry-run:
-    description: Override dry-run mode (auto-detected from event when not set)
+    description: >-
+      Override dry-run mode (auto-detected from event when not set). A
+      `workflow_dispatch` accepts only empty or `true`; it is always a dry run.
     required: false
     default: ""
   publish:
-    description: Override publish flag (auto-detected from event when not set)
+    description: >-
+      Override publish flag (auto-detected from event when not set). A
+      `workflow_dispatch` accepts only empty or `false`; it never publishes.
     required: false
     default: ""
 

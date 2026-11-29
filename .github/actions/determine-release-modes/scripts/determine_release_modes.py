@@ -80,9 +80,55 @@ class ReleaseModes:
         }
 
 
-def _determine_dry_run(event_name: str, inputs: cabc.Mapping[str, typ.Any]) -> bool:
-    """Determine the dry-run flag from environment override or event inputs."""
-    input_dry_run = os.environ.get("INPUT_DRY_RUN", "").strip()
+@dc.dataclass(frozen=True)
+class ActionInputs:
+    """Carry the composite action's optional mode overrides.
+
+    The decision functions receive these values rather than reading the
+    environment themselves, so a test supplies them explicitly and the entry
+    point is the one place that reads the process environment. A field set to
+    ``None`` means the environment override was absent; the event input then
+    decides without the environment being read again.
+
+    Parameters
+    ----------
+    dry_run
+        The ``INPUT_DRY_RUN`` override, or ``None`` when it was absent.
+    publish
+        The ``INPUT_PUBLISH`` override, or ``None`` when it was absent.
+
+    Examples
+    --------
+    >>> ActionInputs(dry_run="true", publish="").dry_run
+    'true'
+    """
+
+    dry_run: str | None
+    publish: str | None
+
+    @classmethod
+    def from_environment(cls) -> ActionInputs:
+        """Read the two override variables the composite action exports.
+
+        Returns
+        -------
+        ActionInputs
+            The overrides as GitHub materialised them, with ``None`` for an
+            absent variable.
+        """
+        return cls(
+            dry_run=os.environ.get("INPUT_DRY_RUN"),
+            publish=os.environ.get("INPUT_PUBLISH"),
+        )
+
+
+def _determine_dry_run(
+    event_name: str,
+    inputs: cabc.Mapping[str, typ.Any],
+    overrides: ActionInputs,
+) -> bool:
+    """Determine the dry-run flag from the action override or event inputs."""
+    input_dry_run = (overrides.dry_run or "").strip()
     dry_run_default = event_name == "pull_request"
 
     if input_dry_run:
@@ -91,7 +137,11 @@ def _determine_dry_run(event_name: str, inputs: cabc.Mapping[str, typ.Any]) -> b
 
 
 def _determine_should_publish(
-    event_name: str, inputs: cabc.Mapping[str, typ.Any], *, dry_run: bool
+    event_name: str,
+    inputs: cabc.Mapping[str, typ.Any],
+    overrides: ActionInputs,
+    *,
+    dry_run: bool,
 ) -> bool:
     """Determine the should-publish flag from event type and inputs."""
     if dry_run:
@@ -99,7 +149,7 @@ def _determine_should_publish(
     if event_name == "push":
         return True
 
-    input_publish = os.environ.get("INPUT_PUBLISH", "").strip()
+    input_publish = (overrides.publish or "").strip()
     if input_publish:
         return coerce_bool(input_publish, default=False)
     return coerce_bool(inputs.get("publish"), default=False)
@@ -128,13 +178,14 @@ def _require_dispatch_flag(
         raise ValueError(msg)
 
 
-def _validate_dispatch_request(event: cabc.Mapping[str, typ.Any]) -> None:
+def _validate_dispatch_request(
+    event: cabc.Mapping[str, typ.Any], overrides: ActionInputs
+) -> None:
     """Refuse a manual dispatch that asks to publish or skip the dry run.
 
-    Both the action inputs (``INPUT_DRY_RUN`` and ``INPUT_PUBLISH``) and the
-    event payload's ``inputs`` are checked. Unrelated inputs such as
-    ``candidate-ref`` are ignored, so the rehearsal may select a candidate
-    without affecting the forced modes.
+    Both the action overrides and the event payload's ``inputs`` are checked.
+    Unrelated inputs such as ``candidate-ref`` are ignored, so the rehearsal
+    may select a candidate without affecting the forced modes.
 
     Raises
     ------
@@ -146,7 +197,7 @@ def _validate_dispatch_request(event: cabc.Mapping[str, typ.Any]) -> None:
     _require_dispatch_flag(
         name="dry-run",
         source="the action input",
-        value=os.environ.get("INPUT_DRY_RUN"),
+        value=overrides.dry_run,
         expected=True,
     )
     _require_dispatch_flag(
@@ -158,7 +209,7 @@ def _validate_dispatch_request(event: cabc.Mapping[str, typ.Any]) -> None:
     _require_dispatch_flag(
         name="publish",
         source="the action input",
-        value=os.environ.get("INPUT_PUBLISH"),
+        value=overrides.publish,
         expected=False,
     )
     _require_dispatch_flag(
@@ -169,8 +220,41 @@ def _validate_dispatch_request(event: cabc.Mapping[str, typ.Any]) -> None:
     )
 
 
+def _dispatch_modes(
+    event: cabc.Mapping[str, typ.Any], overrides: ActionInputs
+) -> ReleaseModes:
+    """Return the forced modes of a validated manual dispatch."""
+    _validate_dispatch_request(event, overrides)
+    return ReleaseModes(
+        dry_run=True,
+        should_publish=False,
+        should_upload_workflow_artefacts=False,
+    )
+
+
+def _event_modes(
+    event_name: str,
+    event: cabc.Mapping[str, typ.Any],
+    overrides: ActionInputs,
+) -> ReleaseModes:
+    """Return the modes derived from a push, workflow call, or pull request."""
+    inputs = _extract_inputs(event) if event_name in _INPUT_DRIVEN_EVENTS else {}
+    dry_run = _determine_dry_run(event_name, inputs, overrides)
+    should_publish = _determine_should_publish(
+        event_name, inputs, overrides, dry_run=dry_run
+    )
+    return ReleaseModes(
+        dry_run=dry_run,
+        should_publish=should_publish,
+        should_upload_workflow_artefacts=not dry_run,
+    )
+
+
 def determine_release_modes(
-    event_name: str, event: cabc.Mapping[str, typ.Any]
+    event_name: str,
+    event: cabc.Mapping[str, typ.Any],
+    *,
+    action_inputs: ActionInputs | None = None,
 ) -> ReleaseModes:
     """Derive release modes from a GitHub Actions event payload.
 
@@ -181,6 +265,10 @@ def determine_release_modes(
         triggered.
     event
         The loaded JSON payload from ``GITHUB_EVENT_PATH``.
+    action_inputs
+        The composite action's optional mode overrides. When omitted, they are
+        read once from the process environment, so direct callers and doctests
+        keep working.
 
     Returns
     -------
@@ -233,23 +321,13 @@ def determine_release_modes(
         msg = f"Unsupported event '{event_name}' for release workflow"
         raise ValueError(msg)
 
-    if event_name == _DISPATCH_EVENT:
-        _validate_dispatch_request(event)
-        return ReleaseModes(
-            dry_run=True,
-            should_publish=False,
-            should_upload_workflow_artefacts=False,
-        )
-
-    inputs = _extract_inputs(event) if event_name in _INPUT_DRIVEN_EVENTS else {}
-    dry_run = _determine_dry_run(event_name, inputs)
-    should_publish = _determine_should_publish(event_name, inputs, dry_run=dry_run)
-
-    return ReleaseModes(
-        dry_run=dry_run,
-        should_publish=should_publish,
-        should_upload_workflow_artefacts=not dry_run,
+    overrides = (
+        action_inputs if action_inputs is not None else ActionInputs.from_environment()
     )
+
+    if event_name == _DISPATCH_EVENT:
+        return _dispatch_modes(event, overrides)
+    return _event_modes(event_name, event, overrides)
 
 
 def _require_env(var: str) -> str:
@@ -268,7 +346,11 @@ def main() -> None:
     output_path = Path(_require_env("GITHUB_OUTPUT"))
     event_payload = _load_event(event_path)
 
-    modes = determine_release_modes(event_name, event_payload)
+    modes = determine_release_modes(
+        event_name,
+        event_payload,
+        action_inputs=ActionInputs.from_environment(),
+    )
     _write_outputs(output_path, modes)
 
     print(f"Release modes: {modes}")
@@ -283,8 +365,14 @@ def _load_event(event_path: Path) -> dict[str, typ.Any]:
 
 
 def _extract_inputs(event: cabc.Mapping[str, typ.Any]) -> cabc.Mapping[str, typ.Any]:
-    """Extract workflow inputs, tolerating empty payloads."""
+    """Extract workflow inputs, tolerating absent and null payloads.
+
+    A manual dispatch may carry ``"inputs": null``; that and an absent key both
+    mean no inputs. Any other non-mapping value is still refused.
+    """
     inputs = event.get("inputs", {})
+    if inputs is None:
+        return {}
     if isinstance(inputs, cabc.Mapping):
         return inputs
     msg = "workflow inputs must be a mapping"

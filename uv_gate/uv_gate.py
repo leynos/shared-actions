@@ -67,32 +67,22 @@ CACHE_QUERY_SECONDS = 60
 # Inherited uv switches that would override the gate's own policy: offline or
 # no-cache state defeats the online step and the global cache, and the
 # refresh, frozen and locked switches change freshness behind the gate's back.
-STRIPPED_VARIABLES = frozenset(
-    {
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "BASH_ENV",
-        "UV_CACHE_DIR",
-        "UV_TOOL_DIR",
-        "UV_OFFLINE",
-        "UV_NO_CACHE",
-        "UV_FROZEN",
-        "UV_LOCKED",
-    }
-)
+# fmt: off
+STRIPPED_VARIABLES = frozenset((
+    "GH_TOKEN", "GITHUB_TOKEN", "BASH_ENV", "UV_CACHE_DIR", "UV_TOOL_DIR",
+    "UV_OFFLINE", "UV_NO_CACHE", "UV_FROZEN", "UV_LOCKED",
+))
+# fmt: on
 STRIPPED_PREFIXES = ("GIT_CONFIG_", "UV_REFRESH", "UV_UPGRADE")
 
 # Flags that would make a gate refresh, upgrade or purge instead of read the
 # prepared environment. The procedure forbids all of them as automatic recovery.
+# fmt: off
 FORBIDDEN_FLAGS = (
-    "--no-offline",
-    "--no-cache",
-    "--no-frozen",
-    "--no-locked",
-    "--locked",
-    "--frozen",
-    "--offline",
+    "--no-offline", "--no-cache", "--no-frozen", "--no-locked", "--locked",
+    "--frozen", "--offline",
 )
+# fmt: on
 # Whole families, so ``--refresh-package`` and friends are refused too.
 FORBIDDEN_PREFIXES = ("--refresh", "--upgrade", "--reinstall")
 # Short aliases: ``-U`` (upgrade), ``-P`` (upgrade package), ``-n`` (no cache).
@@ -196,14 +186,12 @@ SIGNATURES: tuple[tuple[Kind, re.Pattern[str]], ...] = (
 
 # The failure classes that earn the one online attempt in `prepare` and `tool`.
 # `run` never goes online, so none of them applies to it.
-ONLINE_RECOVERABLE = frozenset(
-    {
-        Kind.CACHE_MISS,
-        Kind.OFFLINE_RESOLUTION,
-        Kind.MISSING_PYTHON,
-        Kind.MISSING_GIT_SOURCE,
-    }
-)
+# fmt: off
+ONLINE_RECOVERABLE = frozenset((
+    Kind.CACHE_MISS, Kind.OFFLINE_RESOLUTION, Kind.MISSING_PYTHON,
+    Kind.MISSING_GIT_SOURCE,
+))
+# fmt: on
 
 ADVICE = {
     Kind.CACHE_MISS: "a required file is not in the uv cache",
@@ -487,7 +475,7 @@ def _query_cache_dir(uv: str, env: dict[str, str]) -> str:
 def _cache_location(
     environ: cabc.Mapping[str, str], uv: str, env: dict[str, str]
 ) -> Path:
-    """Return the absolute global cache directory, or refuse.
+    """Return the absolute global cache directory, created, or refuse.
 
     On GitHub Actions the ``UV_CACHE_DIR`` that ``setup-uv`` and ``setup-rust``
     restore and save is used, because any other directory would be a cache that
@@ -500,6 +488,11 @@ def _cache_location(
     if not cache.is_absolute():
         message = f"the uv cache location {str(cache)!r} is not an absolute path"
         raise GateError(message)
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        message = f"cannot create the uv cache directory {cache}: {exc}"
+        raise GateError(message) from exc
     return cache
 
 
@@ -514,16 +507,6 @@ def _locate_uv(env: cabc.Mapping[str, str]) -> str:
         raise GateError(message) from exc
     message = "uv is not available on the cleaned PATH; install uv and retry"
     raise GateError(message)
-
-
-def _ensure_cache(cache: Path) -> Path:
-    """Create the cache directory, or refuse."""
-    try:
-        cache.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        message = f"cannot create the uv cache directory {cache}: {exc}"
-        raise GateError(message) from exc
-    return cache
 
 
 def _with_git_shim(context: Context) -> Context:
@@ -570,7 +553,7 @@ def build_context(
     """
     env = clean_environment(environ, home or Path.home())
     uv = _locate_uv(env)
-    cache = _ensure_cache(_cache_location(environ, uv, env))
+    cache = _cache_location(environ, uv, env)
     env["UV_CACHE_DIR"] = str(cache)
     configured = env.get("UV_PROJECT_ENVIRONMENT")
     environment_path = (repo / configured) if configured else repo / ".venv"
@@ -692,14 +675,16 @@ def _refuse_forbidden(arguments: cabc.Sequence[str]) -> None:
 
 
 def _offline_then_online(
-    ctx: Context, offline: list[str], online: list[str], where: str, action: str
+    ctx: Context, offline: list[str], online: list[str], action: str
 ) -> int:
     """Run ``offline``, then ``online`` once, only for a proven recoverable miss.
 
-    ``where`` names the online command in reports (the offline one adds
-    ``--offline``), and ``action`` is what is said before the online attempt.
+    Reports name the online command by its first words after ``uv`` (``sync
+    --locked`` or ``tool run``; the offline one adds ``--offline``), and
+    ``action`` is what is said before the online attempt.
     ``UV_GATE_ALLOW_ONLINE=0`` forbids that attempt.
     """
+    where = f"uv {online[1]} {online[2]}"
     status, text = _run_streaming(offline, ctx.env)
     if status == 0:
         return 0
@@ -740,7 +725,6 @@ def prepare(ctx: Context, sync_args: cabc.Sequence[str]) -> int:
         ctx,
         [ctx.uv, "sync", "--locked", "--offline", *sync_args],
         [ctx.uv, "sync", "--locked", *sync_args],
-        "uv sync --locked",
         "running one online `uv sync --locked`",
     )
 
@@ -873,7 +857,6 @@ def tool(
         ctx,
         [*base, "--offline", *tool_args, *command],
         [*base, *tool_args, *command],
-        "uv tool run",
         f"warming {describe_spec(spec)} online once",
     )
 

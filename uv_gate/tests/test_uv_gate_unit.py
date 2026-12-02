@@ -627,14 +627,15 @@ def test_a_cache_answer_without_colour_is_what_the_gate_uses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Escape codes around uv's answer are stripped; a relative one is refused."""
-    answers = iter(["\x1b[36m/abs/cache\x1b[0m\n", "relative/cache\n"])
+    cache = tmp_path / "cache"
+    answers = iter([f"\x1b[36m{cache}\x1b[0m\n", "relative/cache\n"])
 
     done = types.SimpleNamespace(
         returncode=0, communicate=lambda timeout: (next(answers), "")
     )
 
     monkeypatch.setattr(uv_gate.subprocess, "Popen", lambda *_a, **_k: done)
-    assert uv_gate._cache_location({}, "uv", {}) == pathlib.Path("/abs/cache")
+    assert uv_gate._cache_location({}, "uv", {}) == cache
     with pytest.raises(uv_gate.GateError, match="not an absolute path"):
         uv_gate._cache_location({}, "uv", {})
 

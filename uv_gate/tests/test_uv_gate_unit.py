@@ -6,6 +6,7 @@ import os
 import pathlib
 import stat
 import sys
+import types
 import typing as typ
 
 import pytest
@@ -622,14 +623,23 @@ def test_is_pinned_reads_the_revision_before_a_query_string() -> None:
     assert uv_gate.is_pinned(f"git+https://example.invalid/o/r.git@{SHA}?x=1")
 
 
-def test_escape_codes_are_stripped_from_a_cache_answer() -> None:
-    """Colour codes around uv's answer never reach the path."""
-    answer = "\x1b[36m/abs/cache\x1b[0m"
-    assert uv_gate._plain_text(answer) == "/abs/cache"
+def test_a_cache_answer_without_colour_is_what_the_gate_uses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escape codes around uv's answer are stripped; a relative one is refused."""
+    answers = iter(["\x1b[36m/abs/cache\x1b[0m\n", "relative/cache\n"])
 
+    done = types.SimpleNamespace(
+        returncode=0, communicate=lambda timeout: (next(answers), "")
+    )
 
-@pytest.mark.parametrize("answer", ["relative/cache", ".uv-cache", "\x1b[36mx"])
-def test_a_relative_cache_answer_is_refused(answer: str) -> None:
-    """Only an absolute path is accepted as a cache location."""
+    monkeypatch.setattr(uv_gate.subprocess, "Popen", lambda *_a, **_k: done)
+    assert uv_gate._cache_location({}, "uv", {}) == pathlib.Path("/abs/cache")
     with pytest.raises(uv_gate.GateError, match="not an absolute path"):
-        uv_gate._absolute_cache(uv_gate._plain_text(answer), "uv")
+        uv_gate._cache_location({}, "uv", {})
+
+
+def test_a_url_that_cannot_be_parsed_is_not_a_pin_and_leaks_nothing() -> None:
+    """A parse failure reads as unpinned and raises nothing that holds a credential."""
+    spec = "git+https://user:secret@example.invalid\uff1a443/repo.git@" + SHA
+    assert not uv_gate.is_pinned(spec)

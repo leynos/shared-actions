@@ -449,17 +449,12 @@ class Context:
             self._shim_dir = None
 
 
-def _plain_text(text: str) -> str:
-    """Return ``text`` without terminal escape sequences."""
-    return ANSI_ESCAPE.sub("", text)
-
-
-def _query_cache_dir(uv: str, env: dict[str, str]) -> Path:
+def _query_cache_dir(uv: str, env: dict[str, str]) -> str:
     """Ask uv for the global cache directory with no config and no override.
 
     uv's colour switches could wrap the path in escape codes, so the query runs
-    with ``NO_COLOR=1`` (which uv ranks above ``FORCE_COLOR``), any escape is
-    stripped defensively, and a path that is not absolute is refused.
+    with ``NO_COLOR=1`` (which uv ranks above ``FORCE_COLOR``) and any escape is
+    stripped defensively.
     """
     try:
         process = subprocess.Popen(  # noqa: S603  # fixed argv, no shell
@@ -486,33 +481,26 @@ def _query_cache_dir(uv: str, env: dict[str, str]) -> Path:
             f"{stderr.strip()}"
         )
         raise GateError(message)
-    return _absolute_cache(_plain_text(stdout).strip(), f"`{uv} --no-config cache dir`")
+    return ANSI_ESCAPE.sub("", stdout).strip()
 
 
-def _absolute_cache(answer: str, source: str) -> Path:
-    """Return ``answer`` as a path, refusing one that is not absolute."""
-    cache = Path(answer)
+def _cache_location(
+    environ: cabc.Mapping[str, str], uv: str, env: dict[str, str]
+) -> Path:
+    """Return the absolute global cache directory, or refuse.
+
+    On GitHub Actions the ``UV_CACHE_DIR`` that ``setup-uv`` and ``setup-rust``
+    restore and save is used, because any other directory would be a cache that
+    is never saved. Elsewhere an inherited value is ignored, as a stale override
+    would defeat the global cache, and uv is asked.
+    """
+    inherited = environ.get("UV_CACHE_DIR", "").strip()
+    in_ci = environ.get("GITHUB_ACTIONS") == "true"
+    cache = Path(inherited if in_ci and inherited else _query_cache_dir(uv, env))
     if not cache.is_absolute():
-        message = f"{source} gave {answer!r}, which is not an absolute path"
+        message = f"the uv cache location {str(cache)!r} is not an absolute path"
         raise GateError(message)
     return cache
-
-
-def _ci_cache_dir(environ: cabc.Mapping[str, str]) -> Path | None:
-    """Return the cache location CI provided, when running on GitHub Actions.
-
-    ``setup-uv`` and ``setup-rust`` restore and save uv's cache at
-    ``UV_CACHE_DIR``. Using any other directory in CI would write to a cache
-    that is never saved, so an absolute value is honoured there. Outside CI an
-    inherited value stays ignored, as a stale override would defeat the global
-    cache.
-    """
-    if environ.get("GITHUB_ACTIONS") != "true":
-        return None
-    value = environ.get("UV_CACHE_DIR", "").strip()
-    if not value:
-        return None
-    return _absolute_cache(value, "UV_CACHE_DIR")
 
 
 def _locate_uv(env: cabc.Mapping[str, str]) -> str:
@@ -582,7 +570,7 @@ def build_context(
     """
     env = clean_environment(environ, home or Path.home())
     uv = _locate_uv(env)
-    cache = _ensure_cache(_ci_cache_dir(environ) or _query_cache_dir(uv, env))
+    cache = _ensure_cache(_cache_location(environ, uv, env))
     env["UV_CACHE_DIR"] = str(cache)
     configured = env.get("UV_PROJECT_ENVIRONMENT")
     environment_path = (repo / configured) if configured else repo / ".venv"
@@ -703,6 +691,35 @@ def _refuse_forbidden(arguments: cabc.Sequence[str]) -> None:
             raise GateError(message)
 
 
+def _offline_then_online(
+    ctx: Context, offline: list[str], online: list[str], where: str, action: str
+) -> int:
+    """Run ``offline``, then ``online`` once, only for a proven recoverable miss.
+
+    ``where`` names the online command in reports (the offline one adds
+    ``--offline``), and ``action`` is what is said before the online attempt.
+    ``UV_GATE_ALLOW_ONLINE=0`` forbids that attempt.
+    """
+    status, text = _run_streaming(offline, ctx.env)
+    if status == 0:
+        return 0
+    kind = classify(text)
+    if kind not in ONLINE_RECOVERABLE:
+        _report(kind, status, where=f"{where} --offline")
+        return status
+    if not _online_allowed(ctx.env):
+        say(
+            f"{kind.value}: {ADVICE[kind]}; the online retry is disabled by "
+            f"{ALLOW_ONLINE_VARIABLE}=0."
+        )
+        return status
+    say(f"{kind.value}: {ADVICE[kind]}; {action}.")
+    status, text = _run_streaming(online, ctx.env)
+    if status != 0:
+        _report(classify(text), status, where=where)
+    return status
+
+
 def prepare(ctx: Context, sync_args: cabc.Sequence[str]) -> int:
     """Prepare dependencies offline, going online once for a proven miss.
 
@@ -719,26 +736,13 @@ def prepare(ctx: Context, sync_args: cabc.Sequence[str]) -> int:
     int
         uv's exit status.
     """
-    offline = [ctx.uv, "sync", "--locked", "--offline", *sync_args]
-    status, text = _run_streaming(offline, ctx.env)
-    if status == 0:
-        return 0
-    kind = classify(text)
-    if kind not in ONLINE_RECOVERABLE:
-        _report(kind, status, where="uv sync --locked --offline")
-        return status
-    if not _online_allowed(ctx.env):
-        say(
-            f"{kind.value}: {ADVICE[kind]}; the online retry is disabled by "
-            f"{ALLOW_ONLINE_VARIABLE}=0."
-        )
-        return status
-    say(f"{kind.value}: {ADVICE[kind]}; running one online `uv sync --locked`.")
-    online = [ctx.uv, "sync", "--locked", *sync_args]
-    status, text = _run_streaming(online, ctx.env)
-    if status != 0:
-        _report(classify(text), status, where="uv sync --locked")
-    return status
+    return _offline_then_online(
+        ctx,
+        [ctx.uv, "sync", "--locked", "--offline", *sync_args],
+        [ctx.uv, "sync", "--locked", *sync_args],
+        "uv sync --locked",
+        "running one online `uv sync --locked`",
+    )
 
 
 def run_gate(
@@ -826,7 +830,10 @@ def is_pinned(spec: str) -> bool:
     if spec.startswith("git+"):
         # The revision is the text after the last `@` of the URL's path; an `@`
         # in a query string or fragment never names one.
-        location = urlparse.urlsplit(spec).path
+        try:
+            location = urlparse.urlsplit(spec).path
+        except ValueError:  # never echo the message: it can hold a credential
+            return False
         _, found, ref = location.rpartition("@")
         return bool(found and FULL_SHA.fullmatch(ref))
     return any(_is_exact_pin(spec, separator) for separator in ("==", "@"))
@@ -862,24 +869,13 @@ def tool(
     """
     spec = tool_spec(tool_args, command)
     base = [ctx.uv, "tool", "run"]
-    status, text = _run_streaming([*base, "--offline", *tool_args, *command], ctx.env)
-    if status == 0:
-        return 0
-    kind = classify(text)
-    if kind not in ONLINE_RECOVERABLE:
-        _report(kind, status, where="uv tool run --offline")
-        return status
-    if not _online_allowed(ctx.env):
-        say(
-            f"{kind.value}: {ADVICE[kind]}; the online retry is disabled by "
-            f"{ALLOW_ONLINE_VARIABLE}=0."
-        )
-        return status
-    say(f"{kind.value}: {ADVICE[kind]}; warming {describe_spec(spec)} online once.")
-    status, text = _run_streaming([*base, *tool_args, *command], ctx.env)
-    if status != 0:
-        _report(classify(text), status, where="uv tool run")
-    return status
+    return _offline_then_online(
+        ctx,
+        [*base, "--offline", *tool_args, *command],
+        [*base, *tool_args, *command],
+        "uv tool run",
+        f"warming {describe_spec(spec)} online once",
+    )
 
 
 USAGE = """\

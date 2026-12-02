@@ -24,6 +24,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import _cargo_runner
+import _coverage_command
 import typer
 from _build_only import (
     SHOW_ENV_LEAKS,
@@ -853,12 +854,29 @@ def main(
         with_default=selection.with_default,
         all_features=selection.all_features,
     )
+    command = env.get("INPUT_COVERAGE_COMMAND", "").strip()
+    _coverage_command.check_selection(
+        command,
+        targets.fmt,
+        _coverage_command.Conflicts(
+            features=selection.features,
+            all_features=selection.all_features,
+            all_targets=selection.all_targets,
+            doctests=selection.doctests,
+            cucumber_requested=cucumber.requested,
+            build_only=selection.build_only,
+        ),
+    )
     if selection.build_only:
         build_instrumented_tests(targets, selection)
         return
     targets.out.parent.mkdir(parents=True, exist_ok=True)
 
-    stdout = _run_coverage(targets, selection, cucumber)
+    if command:
+        _coverage_command.run_command(command, targets.out, targets.fmt)
+        stdout = ""
+    else:
+        stdout = _run_coverage(targets, selection, cucumber)
     percent = _compute_coverage_percent(targets.fmt, targets.out, stdout)
     previous = read_previous_coverage(targets.baseline_file)
     _report_coverage(percent, previous, targets.github_output, targets.out)

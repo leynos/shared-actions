@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add a `coverage-command` input: a shell command that produces the Rust
+  coverage report in place of the action's own `cargo llvm-cov` run, for a
+  repository whose suite a bare `cargo llvm-cov --workspace` cannot measure
+  (excluded crates, composed passes, a test driver, per-target compiler flags).
+  The command receives the report path in `GC_COVERAGE_OUTPUT` and the format in
+  `GC_COVERAGE_FORMAT` and must leave a non-empty `lcov` or `cobertura` report
+  there. The action keeps the percentage, ratchet, baseline, artefact and
+  hand-over logic. The cargo-driven inputs that the command would ignore are
+  refused alongside it. The default (empty) changes nothing.
+
 - Add a `ratchet-floor` input (default 85, a number from 0 to 100 with at most
   two decimals). A baseline above the floor no longer ratchets: a run passes
   while coverage is at or above the floor, the baseline tracks the current

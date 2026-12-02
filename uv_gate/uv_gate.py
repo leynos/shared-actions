@@ -469,7 +469,7 @@ def _query_cache_dir(uv: str, env: dict[str, str]) -> str:
             f"{stderr.strip()}"
         )
         raise GateError(message)
-    return ANSI_ESCAPE.sub("", stdout).strip()
+    return ANSI_ESCAPE.sub("", stdout).rstrip("\r\n")
 
 
 def _cache_location(
@@ -482,7 +482,7 @@ def _cache_location(
     is never saved. Elsewhere an inherited value is ignored, as a stale override
     would defeat the global cache, and uv is asked.
     """
-    inherited = environ.get("UV_CACHE_DIR", "").strip()
+    inherited = environ.get("UV_CACHE_DIR", "")
     in_ci = environ.get("GITHUB_ACTIONS") == "true"
     cache = Path(inherited if in_ci and inherited else _query_cache_dir(uv, env))
     if not cache.is_absolute():

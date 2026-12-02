@@ -77,3 +77,27 @@ def test_tool_warms_online_once_after_an_unsatisfiable_offline_resolve(
     result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
     assert result.status == 0
     assert len(result.argvs()) == 2
+
+
+def test_ci_cache_location_keeps_a_trailing_space(harness: Harness) -> None:
+    """Whitespace is part of the path: the cache CI saves is used exactly."""
+    ci_cache = harness.root / "ci cache "
+    result = harness.run(
+        ["prepare"],
+        [rule(OFFLINE_SYNC, response(0))],
+        env={"GITHUB_ACTIONS": "true", "UV_CACHE_DIR": str(ci_cache)},
+    )
+    assert result.status == 0
+    assert result.uv_calls()[0]["env"]["UV_CACHE_DIR"] == str(ci_cache)
+    assert ci_cache.is_dir()
+
+
+def test_ci_cache_location_with_a_leading_space_is_relative(harness: Harness) -> None:
+    """A value that only looks absolute after trimming is refused, not trimmed."""
+    result = harness.run(
+        ["prepare"],
+        [rule(OFFLINE_SYNC, response(0))],
+        env={"GITHUB_ACTIONS": "true", "UV_CACHE_DIR": f" {harness.root}/cache"},
+    )
+    assert result.status == 2
+    assert "not an absolute path" in result.stderr

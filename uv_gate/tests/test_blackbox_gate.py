@@ -166,6 +166,7 @@ ALL_FAILURES = [
     ("cache_miss", "cache-miss"),
     ("stale_offline_ambiguous", "offline-resolution"),
     ("offline_registry_download", "offline-resolution"),
+    ("offline_tool_resolve", "offline-resolution"),
     ("stale_lock_online", "stale-lock"),
     ("missing_lock", "missing-lock"),
     ("missing_package", "missing-package"),
@@ -280,7 +281,7 @@ def test_version_is_a_subprocess_contract(harness: Harness, flag: str) -> None:
     """Run for real, the switch prints one exact line, no stderr, and calls no uv."""
     result = harness.run([flag], [])
     assert result.status == 0
-    assert result.stdout == "uv_gate 0.2.3\n"
+    assert result.stdout == "uv_gate 0.2.4\n"
     assert result.stderr == ""
     assert result.uv_calls() == []
 
@@ -305,6 +306,7 @@ def test_tool_online_warm_is_bounded(harness: Harness) -> None:
             "cache_miss",
             "stale_offline_ambiguous",
             "offline_registry_download",
+            "offline_tool_resolve",
             "missing_python",
             "missing_git_source",
         }
@@ -706,3 +708,71 @@ def test_resolving_the_uv_path_can_fail_cleanly(
     environ = {"PATH": f"{harness.bin}{os.pathsep}/usr/bin:/bin"}
     with pytest.raises(uv_gate.GateError, match="cannot look for uv"):
         uv_gate.build_context(environ, harness.repo, harness.home)
+
+
+def test_a_forced_colour_cache_answer_never_creates_a_junk_directory(
+    harness: Harness,
+) -> None:
+    """With FORCE_COLOR set, the cache is the plain path and the repo stays clean."""
+    result = harness.run(
+        ["prepare"], [rule(OFFLINE_SYNC, response(0))], env={"FORCE_COLOR": "1"}
+    )
+    assert result.status == 0
+    assert result.uv_calls()[0]["env"]["UV_CACHE_DIR"] == str(harness.cache)
+    assert harness.cache.is_dir()
+    assert [entry.name for entry in harness.repo.iterdir()] == []
+
+
+def test_a_relative_cache_answer_is_refused_by_name(harness: Harness) -> None:
+    """A cache path that is not absolute ends the run with a named refusal."""
+    result = harness.run(
+        ["prepare"],
+        [rule(OFFLINE_SYNC, response(0))],
+        env={"FAKE_UV_CACHE": "relative/cache"},
+    )
+    assert result.status == 2
+    assert "not an absolute path" in result.stderr
+    assert result.uv_calls() == []
+    assert list(harness.repo.iterdir()) == []
+
+
+def test_ci_cache_location_is_the_one_the_helper_uses(harness: Harness) -> None:
+    """On GitHub Actions the cache that setup-uv restores is used, not uv's own."""
+    ci_cache = harness.root / "ci-cache"
+    result = harness.run(
+        ["prepare"],
+        [rule(OFFLINE_SYNC, response(0))],
+        env={"GITHUB_ACTIONS": "true", "UV_CACHE_DIR": str(ci_cache)},
+    )
+    assert result.status == 0
+    assert result.uv_calls()[0]["env"]["UV_CACHE_DIR"] == str(ci_cache)
+    assert ci_cache.is_dir()
+    assert not harness.cache.exists()
+
+
+def test_ci_cache_location_must_be_absolute(harness: Harness) -> None:
+    """A relative UV_CACHE_DIR in CI is refused rather than made in the repo."""
+    result = harness.run(
+        ["prepare"],
+        [rule(OFFLINE_SYNC, response(0))],
+        env={"GITHUB_ACTIONS": "true", "UV_CACHE_DIR": ".uv-cache"},
+    )
+    assert result.status == 2
+    assert "not an absolute path" in result.stderr
+    assert list(harness.repo.iterdir()) == []
+
+
+def test_tool_warms_online_once_after_an_unsatisfiable_offline_resolve(
+    harness: Harness,
+) -> None:
+    """The plural wording of a tool resolve failure earns the one online attempt."""
+    rules = [
+        rule(
+            ["tool", "run", "--offline"],
+            response(1, fixture_text("offline_tool_resolve")),
+        ),
+        rule(["tool", "run"], response(0), without=("--offline",)),
+    ]
+    result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
+    assert result.status == 0
+    assert len(result.argvs()) == 2

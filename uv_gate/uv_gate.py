@@ -49,12 +49,13 @@ import sys
 import tempfile
 import threading
 import typing as typ
+import urllib.parse as urlparse
 from pathlib import Path
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 REFUSAL_STATUS = 2
 ALLOW_ONLINE_VARIABLE = "UV_GATE_ALLOW_ONLINE"
 SYSTEM_GIT = Path("/usr/bin/git")
@@ -97,6 +98,8 @@ FORBIDDEN_PREFIXES = ("--refresh", "--upgrade", "--reinstall")
 # Short aliases: ``-U`` (upgrade), ``-P`` (upgrade package), ``-n`` (no cache).
 FORBIDDEN_SHORT = "UPn"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
+# Terminal escape sequences (CSI): colour codes uv may add to its own output.
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 PINNED_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]+\])?")
 PINNED_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+!-]*")
 # PEP 508 direct reference to a Git URL: `name[extra] @ git+URL@ref`.
@@ -182,9 +185,10 @@ SIGNATURES: tuple[tuple[Kind, re.Pattern[str]], ...] = (
             r"not\s+found\s+in\s+the\s+cache(?s:.*)network\s+was\s+disabled"
             r"|network\s+was\s+disabled(?s:.*)not\s+found\s+in\s+the\s+cache"
             # The variant for a package that a requirement needs but the cache
-            # lacks: "needs to be downloaded from a registry" with the hint
+            # lacks: "needs to be downloaded from a registry" (uv says "need"
+            # for a list of ranges, as in a tool resolve) with the hint
             # "registry packages may only be read from the cache".
-            r"|needs\s+to\s+be\s+downloaded\s+from\s+a\s+registry"
+            r"|needs?\s+to\s+be\s+downloaded\s+from\s+a\s+registry"
             r"(?s:.*)network\s+was\s+disabled"
         ),
     ),
@@ -445,12 +449,22 @@ class Context:
             self._shim_dir = None
 
 
+def _plain_text(text: str) -> str:
+    """Return ``text`` without terminal escape sequences."""
+    return ANSI_ESCAPE.sub("", text)
+
+
 def _query_cache_dir(uv: str, env: dict[str, str]) -> Path:
-    """Ask uv for the global cache directory with no config and no override."""
+    """Ask uv for the global cache directory with no config and no override.
+
+    uv's colour switches could wrap the path in escape codes, so the query runs
+    with ``NO_COLOR=1`` (which uv ranks above ``FORCE_COLOR``), any escape is
+    stripped defensively, and a path that is not absolute is refused.
+    """
     try:
         process = subprocess.Popen(  # noqa: S603  # fixed argv, no shell
             [uv, "--no-config", "cache", "dir"],
-            env=env,
+            env={**env, "NO_COLOR": "1"},
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -472,7 +486,33 @@ def _query_cache_dir(uv: str, env: dict[str, str]) -> Path:
             f"{stderr.strip()}"
         )
         raise GateError(message)
-    return Path(stdout.strip())
+    return _absolute_cache(_plain_text(stdout).strip(), f"`{uv} --no-config cache dir`")
+
+
+def _absolute_cache(answer: str, source: str) -> Path:
+    """Return ``answer`` as a path, refusing one that is not absolute."""
+    cache = Path(answer)
+    if not cache.is_absolute():
+        message = f"{source} gave {answer!r}, which is not an absolute path"
+        raise GateError(message)
+    return cache
+
+
+def _ci_cache_dir(environ: cabc.Mapping[str, str]) -> Path | None:
+    """Return the cache location CI provided, when running on GitHub Actions.
+
+    ``setup-uv`` and ``setup-rust`` restore and save uv's cache at
+    ``UV_CACHE_DIR``. Using any other directory in CI would write to a cache
+    that is never saved, so an absolute value is honoured there. Outside CI an
+    inherited value stays ignored, as a stale override would defeat the global
+    cache.
+    """
+    if environ.get("GITHUB_ACTIONS") != "true":
+        return None
+    value = environ.get("UV_CACHE_DIR", "").strip()
+    if not value:
+        return None
+    return _absolute_cache(value, "UV_CACHE_DIR")
 
 
 def _locate_uv(env: cabc.Mapping[str, str]) -> str:
@@ -542,7 +582,7 @@ def build_context(
     """
     env = clean_environment(environ, home or Path.home())
     uv = _locate_uv(env)
-    cache = _ensure_cache(_query_cache_dir(uv, env))
+    cache = _ensure_cache(_ci_cache_dir(environ) or _query_cache_dir(uv, env))
     env["UV_CACHE_DIR"] = str(cache)
     configured = env.get("UV_PROJECT_ENVIRONMENT")
     environment_path = (repo / configured) if configured else repo / ".venv"
@@ -784,7 +824,9 @@ def is_pinned(spec: str) -> bool:
     if direct is not None:
         return is_pinned(direct.group("url"))
     if spec.startswith("git+"):
-        location = spec.split("#", 1)[0]
+        # The revision is the text after the last `@` of the URL's path; an `@`
+        # in a query string or fragment never names one.
+        location = urlparse.urlsplit(spec).path
         _, found, ref = location.rpartition("@")
         return bool(found and FULL_SHA.fullmatch(ref))
     return any(_is_exact_pin(spec, separator) for separator in ("==", "@"))

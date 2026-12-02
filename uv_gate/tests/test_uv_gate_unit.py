@@ -27,6 +27,7 @@ SEP = os.pathsep
         ("cache_miss", uv_gate.Kind.CACHE_MISS),
         ("stale_offline_ambiguous", uv_gate.Kind.OFFLINE_RESOLUTION),
         ("offline_registry_download", uv_gate.Kind.OFFLINE_RESOLUTION),
+        ("offline_tool_resolve", uv_gate.Kind.OFFLINE_RESOLUTION),
         ("stale_lock_online", uv_gate.Kind.STALE_LOCK),
         ("missing_lock", uv_gate.Kind.MISSING_LOCK),
         ("missing_package", uv_gate.Kind.MISSING_PACKAGE),
@@ -556,9 +557,9 @@ def test_the_version_is_reported(flag: str, capsys: pytest.CaptureFixture[str]) 
     """Either switch prints exactly the helper's version, nothing else, and exits 0."""
     assert uv_gate.main([flag]) == 0
     captured = capsys.readouterr()
-    assert captured.out == "uv_gate 0.2.3\n"
+    assert captured.out == "uv_gate 0.2.4\n"
     assert captured.err == ""
-    assert uv_gate.VERSION == "0.2.3"
+    assert uv_gate.VERSION == "0.2.4"
 
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -601,3 +602,36 @@ def test_is_pinned_rejects_a_direct_reference_that_is_not_a_full_commit(
 ) -> None:
     """A branch, a tag, a short or long SHA, no ref, or a non-Git URL is no pin."""
     assert not uv_gate.is_pinned(spec)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        f"git+https://example.invalid/o/r.git?x=@{SHA}",
+        f"git+https://example.invalid/o/r.git?ref=main&x=@{SHA}#egg=r",
+        f"tool[extra] @ git+https://example.invalid/o/r.git?x=@{SHA}",
+    ],
+)
+def test_is_pinned_ignores_a_revision_that_sits_in_the_query_string(spec: str) -> None:
+    """An `@<sha>` after `?` is not the ref the URL names, so it is no pin."""
+    assert not uv_gate.is_pinned(spec)
+
+
+def test_is_pinned_reads_the_revision_before_a_query_string() -> None:
+    """The path's own revision still pins when a query string follows it."""
+    assert uv_gate.is_pinned(f"git+https://example.invalid/o/r.git@{SHA}?x=1")
+
+
+def test_the_cache_query_is_stripped_of_colour_and_must_be_absolute(
+    tmp_path: Path,
+) -> None:
+    """Escape codes are removed from uv's answer; a relative answer is refused."""
+    fake = tmp_path / "uv"
+    fake.write_text(f"#!{sys.executable}\nprint('\\x1b[36m/abs/cache\\x1b[0m')\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    assert uv_gate._query_cache_dir(str(fake), {"PATH": "/usr/bin:/bin"}) == (
+        pathlib.Path("/abs/cache")
+    )
+    fake.write_text(f"#!{sys.executable}\nprint('relative/cache')\n")
+    with pytest.raises(uv_gate.GateError, match="absolute"):
+        uv_gate._query_cache_dir(str(fake), {"PATH": "/usr/bin:/bin"})

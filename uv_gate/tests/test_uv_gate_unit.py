@@ -622,16 +622,14 @@ def test_is_pinned_reads_the_revision_before_a_query_string() -> None:
     assert uv_gate.is_pinned(f"git+https://example.invalid/o/r.git@{SHA}?x=1")
 
 
-def test_the_cache_query_is_stripped_of_colour_and_must_be_absolute(
-    tmp_path: Path,
-) -> None:
-    """Escape codes are removed from uv's answer; a relative answer is refused."""
-    fake = tmp_path / "uv"
-    fake.write_text(f"#!{sys.executable}\nprint('\\x1b[36m/abs/cache\\x1b[0m')\n")
-    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-    assert uv_gate._query_cache_dir(str(fake), {"PATH": "/usr/bin:/bin"}) == (
-        pathlib.Path("/abs/cache")
-    )
-    fake.write_text(f"#!{sys.executable}\nprint('relative/cache')\n")
-    with pytest.raises(uv_gate.GateError, match="absolute"):
-        uv_gate._query_cache_dir(str(fake), {"PATH": "/usr/bin:/bin"})
+def test_escape_codes_are_stripped_from_a_cache_answer() -> None:
+    """Colour codes around uv's answer never reach the path."""
+    answer = "\x1b[36m/abs/cache\x1b[0m"
+    assert uv_gate._plain_text(answer) == "/abs/cache"
+
+
+@pytest.mark.parametrize("answer", ["relative/cache", ".uv-cache", "\x1b[36mx"])
+def test_a_relative_cache_answer_is_refused(answer: str) -> None:
+    """Only an absolute path is accepted as a cache location."""
+    with pytest.raises(uv_gate.GateError, match="not an absolute path"):
+        uv_gate._absolute_cache(uv_gate._plain_text(answer), "uv")

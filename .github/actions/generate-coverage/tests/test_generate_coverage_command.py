@@ -12,11 +12,15 @@ from __future__ import annotations
 
 import os
 import shlex
+import subprocess
 import sys
 import time
+import typing as typ
 from pathlib import Path
 
 import pytest
+import typer
+from _coverage_test_support import _load_module
 from test_scripts import run_script
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_rust.py"
@@ -447,3 +451,97 @@ def _is_alive(pid: int) -> bool:
         return False  # reaped between the probe and the read
     # The state follows the parenthesised command name.
     return stat.rsplit(")", 1)[1].split()[0] != "Z"
+
+
+@pytest.fixture
+def coverage_command(monkeypatch: pytest.MonkeyPatch) -> typ.Any:  # noqa: ANN401
+    """Return the ``_coverage_command`` module, loaded fresh."""
+    return _load_module(monkeypatch, "_coverage_command")
+
+
+def _leader(command: str) -> subprocess.Popen[bytes]:
+    """Start *command* as the leader of a group of its own, like the wrapper."""
+    return subprocess.Popen(  # noqa: S603 - a fixed shell, a test's own command
+        ["/bin/sh", "-c", command],
+        start_new_session=True,
+    )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX-only")
+def test_the_leader_stays_unreaped_while_its_group_is_signalled(
+    coverage_command: typ.Any,  # noqa: ANN401
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The group ID is never signalled after the leader's PID could be recycled.
+
+    The leader exits on SIGTERM at once; a TERM-ignoring member keeps the group
+    alive. Every ``killpg`` must find the leader still unreaped, so its PID, the
+    group's ID, cannot have passed to a stranger.
+    """
+    proc = _leader("(trap '' TERM; sleep 300) & trap 'exit 0' TERM; wait")
+    time.sleep(0.5)  # let the shell start its member and install the trap
+    seen: list[int | None] = []
+    real_killpg = os.killpg
+
+    def spy(pgid: int, sig: int) -> None:
+        """Record whether the leader is still unreaped, then signal."""
+        seen.append(proc.returncode)
+        real_killpg(pgid, sig)
+
+    monkeypatch.setattr(coverage_command.os, "killpg", spy)
+    monkeypatch.setattr(coverage_command, "_TERM_GRACE", 1.0)
+
+    coverage_command._stop_tree(proc)
+
+    assert len(seen) >= 2, "expected a TERM and a KILL to the group"
+    assert all(code is None for code in seen), f"leader reaped before a signal: {seen}"
+    assert proc.returncode is not None
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc")
+def test_the_process_table_is_read_without_starting_a_helper(
+    coverage_command: typ.Any,  # noqa: ANN401
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On Linux no ``ps`` runs, so no reaped helper can appear as a stale PID."""
+
+    def forbidden() -> None:
+        """Fail the test: ``ps`` must not be used where ``/proc`` is."""
+        pytest.fail("the process table was read through ps")
+
+    monkeypatch.setattr(coverage_command, "_ps_table", forbidden)
+    proc = _leader("exit 0")
+    time.sleep(0.3)  # the leader exits and stays a zombie, unreaped
+
+    done = coverage_command._sweep(
+        proc,
+        coverage_command._kill_adopted,
+        set(),
+    )
+
+    assert done, "an exited leader with no members should be a finished tree"
+    proc.wait()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_group_member_gets_its_grace_when_no_subreaper_is_available(
+    tmp_path: Path,
+    coverage_command: typ.Any,  # noqa: ANN401
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without adoption the leader exiting does not cut a member's grace short."""
+    marker = tmp_path / "handled.txt"
+    handler = f"sleep 2; echo done > {shlex.quote(str(marker))}; exit 0"
+    member = f"trap {shlex.quote(handler)} TERM; sleep 300 & wait"
+    monkeypatch.setattr(coverage_command, "_become_subreaper", lambda: False)
+    monkeypatch.setenv("INPUT_CARGO_WAIT_TIMEOUT", "1")
+
+    with pytest.raises(typer.Exit):
+        coverage_command.run_command(
+            f"sh -c {shlex.quote(member)} & wait",
+            tmp_path / "cov.lcov",
+            "lcov",
+            env=dict(os.environ),
+        )
+
+    assert marker.exists(), "the member was killed before its handler finished"

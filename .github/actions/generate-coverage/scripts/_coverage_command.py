@@ -24,6 +24,7 @@ import subprocess
 import sys
 import time
 import typing as typ
+from pathlib import Path
 
 import typer
 from _cargo_runner import _resolve_wait_timeout
@@ -31,7 +32,6 @@ from plumbum import local
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-    from pathlib import Path
 
 #: Report formats whose percentage the action can read from the file itself.
 REPORT_FORMATS: typ.Final = ("lcov", "cobertura")
@@ -168,99 +168,142 @@ def _become_subreaper() -> bool:
 
 
 def _signal_group(proc: subprocess.Popen[bytes], sig: int) -> None:
-    """Send *sig* to *proc*'s process group, if any member is left."""
+    """Send *sig* to *proc*'s process group, if any member is left.
+
+    The group ID is the leader's PID. While the leader stays unreaped (a zombie
+    at worst) that PID cannot be recycled, so the group cannot be a stranger's.
+    """
     with contextlib.suppress(ProcessLookupError):
         os.killpg(proc.pid, sig)
 
 
-def _own_children() -> list[int]:
-    """Return the unreaped children of this process, found in the process table.
+class _Entry(typ.NamedTuple):
+    """One row of the process table."""
 
-    Only children are returned: a PID listed with this process as its parent
-    and not yet reaped cannot have been recycled, so it is safe to signal.
+    pid: int
+    ppid: int
+    pgid: int
+    zombie: bool
+
+
+def _proc_table() -> list[_Entry] | None:
+    """Read the process table from ``/proc``, or ``None`` where it is absent.
+
+    Reading files starts no process, so the table never lists a helper of its
+    own that has already been reaped by the time it is used.
     """
-    _, table, _ = local["ps"]["-A", "-o", "pid=,ppid="].run(retcode=None)
-    me = os.getpid()
-    rows = (line.split() for line in table.splitlines())
-    return [
-        int(pid)
-        for pid, ppid in (row for row in rows if len(row) == 2)
-        if pid.isdigit() and ppid.isdigit() and int(ppid) == me
-    ]
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:
+        return None
+    rows: list[_Entry] = []
+    for entry in entries:
+        name = entry.name
+        if not name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text(encoding="utf-8")
+        except OSError:
+            continue  # exited between the listing and the read
+        state, ppid, pgid = stat.rsplit(")", 1)[1].split()[:3]
+        rows.append(_Entry(int(name), int(ppid), int(pgid), state == "Z"))
+    return rows
 
 
-def _reap(
+def _ps_table() -> list[_Entry]:
+    """Read the process table with ``ps``, for a platform without ``/proc``."""
+    _, text, _ = local["ps"]["-A", "-o", "pid=,ppid=,pgid=,stat="].run(retcode=None)
+    rows: list[_Entry] = []
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) == 4 and all(field.isdigit() for field in fields[:3]):
+            pid, ppid, pgid = (int(field) for field in fields[:3])
+            rows.append(_Entry(pid, ppid, pgid, fields[3].startswith("Z")))
+    return rows
+
+
+def _leader_exited(proc: subprocess.Popen[bytes]) -> bool:
+    """Return whether the leader has exited, without reaping it.
+
+    An unreaped leader keeps its PID, so its process group stays the command's
+    own for as long as the shutdown signals it. Where ``waitid`` is missing
+    the leader is reaped by the check, which is the weaker guarantee.
+    """
+    waitid = getattr(os, "waitid", None)
+    if waitid is None:
+        return proc.poll() is not None
+    try:
+        return (
+            waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        )
+    except ChildProcessError:
+        return True
+
+
+def _term_adopted(proc: subprocess.Popen[bytes], child: _Entry, told: set[int]) -> None:
+    """SIGTERM an adopted orphan that left the command's group, once.
+
+    A worker in a session of its own never receives the group signal, so its
+    handler runs only if it is told directly. Only an unreaped child of this
+    process is signalled, so its PID cannot have been recycled.
+    """
+    if child.pid in told:
+        return
+    told.add(child.pid)
+    if child.pgid != proc.pid:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(child.pid, signal.SIGTERM)
+
+
+def _kill_adopted(
+    _proc: subprocess.Popen[bytes], child: _Entry, _told: set[int]
+) -> None:
+    """SIGKILL an adopted child; it is unreaped, so its PID is still its own."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(child.pid, signal.SIGKILL)
+
+
+def _sweep(
     proc: subprocess.Popen[bytes],
-    deadline: float,
-    on_pass: cabc.Callable[[], None] | None = None,
+    act: cabc.Callable[[subprocess.Popen[bytes], _Entry, set[int]], None],
+    told: set[int],
 ) -> bool:
-    """Reap every child that has exited, until none is left or *deadline* passes.
+    """Run one pass over the tree and return whether it has all gone.
 
-    The command's own leader is reaped through *proc*, so its exit status is
-    kept; every other child (an adopted orphan) is reaped directly. *on_pass*
-    runs once per pass, so a caller can reach orphans adopted along the way.
-    Returns whether no child of this process remains.
+    Exited children are reaped by PID, never by ``waitpid(-1)``, so the leader
+    stays unreaped as the anchor of its process group. *act* is applied to each
+    live child of this process (an adopted orphan, where subreaping worked).
+    The tree is gone once the leader has exited and neither a child of this
+    process nor another member of the leader's group is still running.
     """
-    while True:
-        proc.poll()
-        try:
-            os.waitpid(-1, os.WNOHANG)
-        except ChildProcessError:
-            return True
-        if time.monotonic() >= deadline:
-            return False
-        if on_pass is not None:
-            on_pass()
-        time.sleep(_POLL_INTERVAL)
-
-
-def _term_adopted(proc: subprocess.Popen[bytes], told: set[int]) -> None:
-    """SIGTERM each adopted orphan outside the command's group, once.
-
-    A worker that left the group (``setsid``) never receives the group signal,
-    so its handler would not run unless it is told directly. Only unreaped
-    children of this process are signalled, so no PID can have been recycled.
-    """
-    for pid in _own_children():
-        if pid == proc.pid or pid in told:
+    exact = _proc_table()
+    rows = exact if exact is not None else _ps_table()
+    me = os.getpid()
+    standing = any(
+        r.pgid == proc.pid and r.pid != proc.pid and not r.zombie for r in rows
+    )
+    for row in rows if exact is not None else ():
+        if row.ppid != me or row.pid == proc.pid:
             continue
-        told.add(pid)
-        try:
-            if os.getpgid(pid) != proc.pid:
-                os.kill(pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            continue
-
-
-def _kill_stragglers(proc: subprocess.Popen[bytes]) -> None:
-    """SIGKILL the group and every child still standing, until none is left.
-
-    Killing a child reparents its own children to this process, so the sweep
-    repeats, one pass per poll interval, until no child of ours remains or the
-    grace runs out. A pass never waits longer than that interval, so a chain of
-    nested workers is peeled one level per pass, not one level per second.
-    """
-    deadline = time.monotonic() + _KILL_GRACE
-    while True:
-        _signal_group(proc, signal.SIGKILL)
-        for pid in _own_children():
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.kill(pid, signal.SIGKILL)
-        if _reap(proc, 0.0) or time.monotonic() >= deadline:
-            return
-        time.sleep(_POLL_INTERVAL)
+        if row.zombie:
+            with contextlib.suppress(ChildProcessError):
+                os.waitpid(row.pid, os.WNOHANG)
+        else:
+            standing = True
+            act(proc, row, told)
+    return _leader_exited(proc) and not standing
 
 
 def _stop_tree(proc: subprocess.Popen[bytes]) -> None:
     """Stop *proc* and everything it started, then reap it.
 
     The group gets SIGTERM, so a test runner can shut down and forward the
-    signal. Every process then gets `_TERM_GRACE` seconds to exit, not only the
-    group leader: the leader exiting early does not start the SIGKILL clock for
-    a child still handling the signal. After that the group and every adopted
-    orphan are killed and reaped. Nothing is signalled by a saved PID: only the
-    group, and children this process has not yet reaped. An adopted worker
-    outside the group is sent SIGTERM directly, since the group signal misses it.
+    signal, and each adopted worker outside the group is told directly. The
+    tree then gets `_TERM_GRACE` seconds to exit: the leader exiting early
+    does not start the SIGKILL clock for a member still handling the signal.
+    After that the group and every adopted child are killed. The leader is
+    reaped last, so the group ID stays its own throughout, and nothing is
+    signalled by a saved PID: only the group and children not yet reaped.
     """
     if os.name != "posix":
         proc.kill()
@@ -268,15 +311,16 @@ def _stop_tree(proc: subprocess.Popen[bytes]) -> None:
         return
     _signal_group(proc, signal.SIGTERM)
     told: set[int] = set()
-    _reap(
-        proc,
-        time.monotonic() + _TERM_GRACE,
-        lambda: _term_adopted(proc, told),
-    )
-    # Even with no child left to reap (no subreaper on this platform, so
-    # orphans were never adopted), a member of the group may still stand.
-    _kill_stragglers(proc)
-    proc.poll()
+    deadline = time.monotonic() + _TERM_GRACE
+    while not _sweep(proc, _term_adopted, told) and time.monotonic() < deadline:
+        time.sleep(_POLL_INTERVAL)
+    deadline = time.monotonic() + _KILL_GRACE
+    while True:
+        _signal_group(proc, signal.SIGKILL)
+        if _sweep(proc, _kill_adopted, told) or time.monotonic() >= deadline:
+            break
+        time.sleep(_POLL_INTERVAL)
+    proc.poll()  # reap the leader now that nothing depends on its PID
 
 
 def _wait_within(proc: subprocess.Popen[bytes], budget: float) -> int:

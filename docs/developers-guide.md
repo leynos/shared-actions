@@ -863,7 +863,11 @@ crate commits its `Cargo.lock`, and the build must not resolve or fetch while
 it holds the package-cache lock, so the dependencies have to be in the cache
 already. `.config/nextest.toml` bounds that test with a serial
 `nested-cargo-builds` group, a 60-second slow-timeout terminating after ten
-periods, and a 30-minute global timeout. No workflow runs nextest today
+periods, and a 30-minute global timeout. A setup script, `warm-manpage-build`,
+runs the same build once before the test starts, with no kill timer of its own:
+on a saturated host the wait for a compile slot can outlast any fixed
+allowance, and a timer on it cancels the run with no test executed, so the
+global timeout is its only bound. No workflow runs nextest today
 (`use-cargo-nextest: 'false'`); the file records the bound for anyone who does,
 via `--config-file ../.config/nextest.toml` from the crate directory.
 

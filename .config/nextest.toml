@@ -14,13 +14,16 @@ experimental = ["setup-scripts"]
 
 # `manpage_generation` runs `cargo build --frozen` in its own timed body. On a
 # cold target directory that build compiles the build script and its
-# dependencies there, and the test's allowance then pays for it. This script
-# runs the same command once before any test starts, outside the timed body, so
-# the test finds the build done. It runs in the crate directory, as the test
-# does, with the same profile and no features.
+# dependencies there, and the test's allowance would then pay for it. This
+# script runs the same command once before any test starts, outside the timed
+# body, so the test finds the build done. It runs in the crate directory, as the
+# test does, with the same profile and no features. It carries no `slow-timeout`
+# of its own: a kill timer on the wait for a compile slot cancels the whole run
+# with no test executed, so the run-wide `global-timeout` below is the only
+# bound on it. A failing build fails the script, and nextest then reports that
+# failure rather than running the suite.
 [scripts.setup.warm-manpage-build]
 command = "cargo build --frozen"
-slow-timeout = { period = "600s", terminate-after = 1 }
 
 [[profile.default.scripts]]
 filter = 'binary(=manpage_generation)'
@@ -30,7 +33,8 @@ setup = "warm-manpage-build"
 # Surface hangs without failing legitimately slow tests. Warn after 60 s and
 # terminate a test that has run for five warning periods (300 s).
 slow-timeout = { period = "60s", terminate-after = 5 }
-# The whole run; strictly above the largest per-test allowance (600 s, below).
+# The whole run, setup scripts included; strictly above the largest per-test
+# allowance (600 s, below), and the only bound on the warm-up script above.
 global-timeout = "30m"
 
 [test-groups.nested-cargo-builds]

@@ -467,7 +467,7 @@ def _leader(command: str) -> subprocess.Popen[bytes]:
     )
 
 
-@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX-only")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc")
 def test_the_leader_stays_unreaped_while_its_group_is_signalled(
     coverage_command: typ.Any,  # noqa: ANN401
     monkeypatch: pytest.MonkeyPatch,

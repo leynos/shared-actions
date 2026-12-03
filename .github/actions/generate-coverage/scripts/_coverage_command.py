@@ -173,7 +173,8 @@ def _signal_group(proc: subprocess.Popen[bytes], sig: int) -> None:
     The group ID is the leader's PID. While the leader stays unreaped (a zombie
     at worst) that PID cannot be recycled, so the group cannot be a stranger's.
     """
-    with contextlib.suppress(ProcessLookupError):
+    # macOS answers a group holding only a zombie leader with EPERM, not ESRCH.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(proc.pid, sig)
 
 

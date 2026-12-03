@@ -372,6 +372,36 @@ def test_a_term_ignoring_worker_in_the_group_is_killed_after_the_leader_exits(
     assert not _is_alive(pid), f"worker {pid} survived (exit {code}): {stderr}"
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs subreaper")
+def test_a_worker_started_during_the_grace_period_does_not_survive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A descendant born after the timeout, outside the group, is still killed.
+
+    The leader's TERM handler starts a TERM-ignoring worker in a new session
+    with a child of its own, long after any snapshot taken at the timeout. Only
+    adoption reaches it once the leader is killed.
+    """
+    worker_pid = tmp_path / "late-worker.pid"
+    sleeper_pid = tmp_path / "late-sleeper.pid"
+    inner = (
+        f"trap '' TERM; echo $$ > {shlex.quote(str(worker_pid))}; "
+        f"sleep 300 & echo $! > {shlex.quote(str(sleeper_pid))}; wait"
+    )
+    handler = f"setsid sh -c {shlex.quote(inner)} & sleep 300 & wait"
+    command = f"trap {shlex.quote(handler)} TERM; sleep 300 & wait"
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    for pid_file in (worker_pid, sleeper_pid):
+        pid = int(pid_file.read_text(encoding="utf-8"))
+        deadline = time.monotonic() + 15
+        while _is_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert not _is_alive(pid), f"{pid_file.name} {pid} survived: {stderr}"
+
+
 @pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
 def test_a_child_still_handling_sigterm_gets_its_grace_after_the_leader_exits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

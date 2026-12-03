@@ -236,8 +236,9 @@ def _kill_stragglers(proc: subprocess.Popen[bytes]) -> None:
     """SIGKILL the group and every child still standing, until none is left.
 
     Killing a child reparents its own children to this process, so the sweep
-    repeats until the process table shows no child of ours, or the grace runs
-    out.
+    repeats, one pass per poll interval, until no child of ours remains or the
+    grace runs out. A pass never waits longer than that interval, so a chain of
+    nested workers is peeled one level per pass, not one level per second.
     """
     deadline = time.monotonic() + _KILL_GRACE
     while True:
@@ -245,10 +246,9 @@ def _kill_stragglers(proc: subprocess.Popen[bytes]) -> None:
         for pid in _own_children():
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, signal.SIGKILL)
-        if _reap(proc, min(deadline, time.monotonic() + _POLL_INTERVAL * 10)):
+        if _reap(proc, 0.0) or time.monotonic() >= deadline:
             return
-        if time.monotonic() >= deadline:
-            return
+        time.sleep(_POLL_INTERVAL)
 
 
 def _stop_tree(proc: subprocess.Popen[bytes]) -> None:

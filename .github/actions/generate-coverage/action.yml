@@ -56,6 +56,24 @@ inputs:
   cargo-manifest:
     description: Optional path to Cargo.toml when the repository root has none
     required: false
+  coverage-command:
+    description: >-
+      A shell command that produces the Rust coverage report in place of the
+      action's own `cargo llvm-cov` run, for a repository whose suite a bare
+      `cargo llvm-cov --workspace` cannot measure (excluded crates, several
+      composed passes, a test driver, per-target compiler flags). It runs under
+      `bash -euo pipefail` from the step's working directory and receives the report
+      path in `GC_COVERAGE_OUTPUT` and the format in `GC_COVERAGE_FORMAT`
+      (`lcov` or `cobertura`); it must leave a non-empty report of that format
+      there. The action keeps everything after the run: the percentage, the
+      ratchet, the baseline, the artefact and the baseline hand-over. The
+      cargo-driven inputs `features`, `all-features`, `all-targets`,
+      `doctests`, `with-cucumber-rs` and `build-only` are refused alongside it,
+      because the command would ignore them. `cargo-wait-timeout` bounds it.
+      The Python half of a mixed project is unaffected. Empty (the default)
+      runs `cargo llvm-cov` as before.
+    required: false
+    default: ''
   use-cargo-nextest:
     description: Use cargo-nextest for Rust coverage runs
     required: false
@@ -351,6 +369,7 @@ runs:
         INPUT_DOCTESTS: ${{ inputs.doctests }}
         INPUT_BUILD_ONLY: ${{ inputs.build-only }}
         INPUT_USE_CARGO_NEXTEST: ${{ inputs.use-cargo-nextest }}
+        INPUT_COVERAGE_COMMAND: ${{ inputs.coverage-command }}
         INPUT_WITH_CUCUMBER_RS: ${{ inputs.with-cucumber-rs }}
         INPUT_CUCUMBER_RS_FEATURES: ${{ inputs.cucumber-rs-features }}
         INPUT_CUCUMBER_RS_ARGS: ${{ inputs.cucumber-rs-args }}

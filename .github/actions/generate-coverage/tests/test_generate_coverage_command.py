@@ -1,0 +1,320 @@
+"""Specify the ``coverage-command`` input of ``run_rust.py``.
+
+The command stands in for ``cargo llvm-cov``. These tests run the script as the
+action does, as a child process reading ``INPUT_*`` variables, with a shell
+command that writes a report (or fails to), so the contract is exercised at the
+boundary callers depend on: the report path and format reach the command, the
+percentage is read from what it wrote, a failing or silent command fails the
+step, and a cargo-driven input the command would ignore is refused.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from test_scripts import run_script
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_rust.py"
+
+LCOV_HALF = "SF:src/lib.rs\nDA:1,1\nDA:2,0\nLF:2\nLH:1\nend_of_record\n"
+
+
+def _environment(tmp_path: Path, command: str, **extra: str) -> dict[str, str]:
+    """Return the variables the action's Rust step passes to the script."""
+    return {
+        "INPUT_OUTPUT_PATH": str(tmp_path / "out" / "cov.lcov"),
+        "DETECTED_LANG": "rust",
+        "DETECTED_FMT": "lcov",
+        "DETECTED_CARGO_MANIFEST": "Cargo.toml",
+        "INPUT_FEATURES": "",
+        "INPUT_WITH_DEFAULT_FEATURES": "true",
+        "INPUT_USE_CARGO_NEXTEST": "true",
+        "INPUT_COVERAGE_COMMAND": command,
+        "GITHUB_OUTPUT": str(tmp_path / "gh.txt"),
+        **extra,
+    }
+
+
+def _run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, **extra: str
+) -> tuple[int, str, str]:
+    """Run the script in *tmp_path* and return its exit code and streams."""
+    monkeypatch.chdir(tmp_path)
+    return run_script(SCRIPT, _environment(tmp_path, command, **extra))
+
+
+def test_the_commands_report_is_measured_and_handed_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The command writes to ``$GC_COVERAGE_OUTPUT`` and the action reads it."""
+    command = (
+        'mkdir -p "$(dirname "$GC_COVERAGE_OUTPUT")"; '
+        f"printf '%s' '{LCOV_HALF}' > \"$GC_COVERAGE_OUTPUT\""
+    )
+
+    code, stdout, stderr = _run(tmp_path, monkeypatch, command)
+
+    assert code == 0, stderr
+    assert "Current coverage: 50.00%" in stdout
+    outputs = (tmp_path / "gh.txt").read_text(encoding="utf-8")
+    assert f"file={tmp_path / 'out' / 'cov.lcov'}" in outputs
+    assert "percent=50.00" in outputs
+
+
+def test_the_command_is_told_the_format(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``GC_COVERAGE_FORMAT`` names the format the action will read."""
+    seen = tmp_path / "format.txt"
+    command = (
+        f'printf "%s" "$GC_COVERAGE_FORMAT" > {seen}; '
+        f"printf '%s' '{LCOV_HALF}' > \"$GC_COVERAGE_OUTPUT\""
+    )
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command)
+
+    assert code == 0, stderr
+    assert seen.read_text(encoding="utf-8") == "lcov"
+
+
+def test_a_failing_command_fails_the_step_with_its_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A non-zero exit is the run's exit, so a ratchet never reads a stale file."""
+    code, _, stderr = _run(tmp_path, monkeypatch, "exit 7")
+
+    assert code == 7, stderr
+    assert "coverage-command exited with status 7" in stderr, stderr
+
+
+def test_a_command_that_writes_no_report_fails_the_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Success without a report is an error, not zero coverage."""
+    code, _, stderr = _run(tmp_path, monkeypatch, "true")
+
+    assert code == 1, stderr
+    assert "left no lcov report" in stderr, stderr
+
+
+def test_an_empty_report_fails_the_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A zero-byte report is not a measurement."""
+    code, _, stderr = _run(tmp_path, monkeypatch, ': > "$GC_COVERAGE_OUTPUT"')
+
+    assert code == 1, stderr
+    assert "left no lcov report" in stderr, stderr
+
+
+def test_a_command_past_the_wait_budget_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``cargo-wait-timeout`` bounds the command like the cargo run it replaces."""
+    code, _, stderr = _run(
+        tmp_path, monkeypatch, "sleep 30", INPUT_CARGO_WAIT_TIMEOUT="1"
+    )
+
+    assert code == 1
+    assert "ran longer than 1.0s" in stderr
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        pytest.param({"INPUT_FEATURES": "serde"}, "features", id="features"),
+        pytest.param({"INPUT_ALL_FEATURES": "true"}, "all-features", id="all-features"),
+        pytest.param({"INPUT_ALL_TARGETS": "true"}, "all-targets", id="all-targets"),
+        pytest.param({"INPUT_DOCTESTS": "true"}, "doctests", id="doctests"),
+        pytest.param({"INPUT_BUILD_ONLY": "true"}, "build-only", id="build-only"),
+        pytest.param(
+            {
+                "INPUT_WITH_CUCUMBER_RS": "true",
+                "INPUT_CUCUMBER_RS_FEATURES": "tests/features",
+            },
+            "with-cucumber-rs",
+            id="cucumber",
+        ),
+        pytest.param(
+            {"INPUT_WITH_CUCUMBER_RS": "true"},
+            "with-cucumber-rs",
+            id="cucumber-without-features",
+        ),
+    ],
+)
+def test_a_cargo_driven_input_the_command_would_ignore_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra: dict[str, str],
+    named: str,
+) -> None:
+    """A silently ignored input is a trap, so it fails before anything runs."""
+    marker = tmp_path / "ran"
+
+    code, _, stderr = _run(tmp_path, monkeypatch, f"touch {marker}", **extra)
+
+    assert code == 1
+    assert named in stderr
+    assert not marker.exists()
+
+
+def test_a_format_the_action_cannot_read_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The percentage comes from the report, so the format must be readable."""
+    code, _, stderr = _run(tmp_path, monkeypatch, "true", DETECTED_FMT="html")
+
+    assert code == 1
+    assert "lcov or cobertura" in stderr
+
+
+def test_the_cobertura_format_is_measured_from_the_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Cobertura report is read for its line rate."""
+    xml = (
+        '<?xml version="1.0"?><coverage><packages><package><classes>'
+        '<class filename="a.rs"><lines><line number="1" hits="1"/>'
+        '<line number="2" hits="1"/><line number="3" hits="0"/>'
+        '<line number="4" hits="0"/></lines></class></classes></package>'
+        "</packages></coverage>"
+    )
+    command = f"printf '%s' '{xml}' > \"$GC_COVERAGE_OUTPUT\""
+
+    code, stdout, stderr = _run(
+        tmp_path, monkeypatch, command, DETECTED_FMT="cobertura"
+    )
+
+    assert code == 0, stderr
+    assert "Current coverage: 50.00%" in stdout
+
+
+def test_a_stale_report_is_not_taken_for_the_commands_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report left by an earlier run is removed before the command starts."""
+    stale = tmp_path / "out" / "cov.lcov"
+    stale.parent.mkdir()
+    stale.write_text(LCOV_HALF, encoding="utf-8")
+
+    code, _, stderr = _run(tmp_path, monkeypatch, "true")
+
+    assert code == 1, stderr
+    assert "left no lcov report" in stderr, stderr
+    assert not stale.exists(), "the stale report was left in place"
+
+
+_STRICT_REPORT = "printf '%s' '' > \"$GC_COVERAGE_OUTPUT\""
+
+
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        pytest.param("false", "errexit", id="errexit"),
+        pytest.param("false | true", "pipefail", id="pipefail"),
+        pytest.param('printf "%s" "$UNSET_COVERAGE_VAR"', "nounset", id="nounset"),
+    ],
+)
+def test_the_command_runs_under_a_strict_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str, why: str
+) -> None:
+    """A failing statement stops the command before it can write a report."""
+    code, _, stderr = _run(tmp_path, monkeypatch, f"{body}; {_STRICT_REPORT}")
+
+    assert code != 0, f"{why} was not enforced: {stderr}"
+    assert "coverage-command exited with status" in stderr, stderr
+
+
+def test_the_command_runs_in_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step's working directory is the command's, so relative paths hold."""
+    seen = tmp_path / "cwd.txt"
+    command = (
+        f"pwd -P > {shlex.quote(str(seen))}; "
+        f"printf '%s' '{LCOV_HALF}' > \"$GC_COVERAGE_OUTPUT\""
+    )
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command)
+
+    assert code == 0, stderr
+    assert seen.read_text(encoding="utf-8").strip() == str(tmp_path.resolve())
+
+
+def _separate_group_worker(pid_file: Path) -> str:
+    """Return a command whose worker leads a process group of its own."""
+    code = (
+        "import subprocess, sys; "
+        "p = subprocess.Popen(['sleep', '300'], process_group=0); "
+        f"open({str(pid_file)!r}, 'w').write(str(p.pid)); "
+        "p.wait()"
+    )
+    return f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX-only")
+@pytest.mark.parametrize("placement", ["same-group", "own-group"])
+def test_a_timeout_stops_the_commands_descendants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, placement: str
+) -> None:
+    """The whole process tree goes, including a worker in a group of its own."""
+    pid_file = tmp_path / "child.pid"
+    quoted = shlex.quote(str(pid_file))
+    command = (
+        _separate_group_worker(pid_file)
+        if placement == "own-group"
+        else f"sleep 300 & echo $! > {quoted}; wait"
+    )
+
+    started = time.monotonic()
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    # A survivor holds the inherited streams open, so the run would not return
+    # before its own 300 s are up.
+    assert time.monotonic() - started < 60, "a descendant held the streams open"
+    child = int(pid_file.read_text(encoding="utf-8"))
+    # Reaped by init once its parent is gone; a zombie awaiting that is dead.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if not _is_alive(child):
+            return
+        time.sleep(0.2)
+    pytest.fail(f"descendant {child} survived the timeout: {stderr}")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_timeout_lets_the_command_shut_down_on_sigterm_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command that traps SIGTERM runs its handler before any SIGKILL."""
+    marker = tmp_path / "terminated.txt"
+    command = (
+        f"trap 'echo done > {shlex.quote(str(marker))}; exit 0' TERM; sleep 300 & wait"
+    )
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    assert marker.exists(), f"the TERM handler never ran: {stderr}"
+
+
+def _is_alive(pid: int) -> bool:
+    """Return whether *pid* names a running process (a zombie is not running)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    if not Path("/proc/self/stat").exists():
+        return True  # no procfs to tell a zombie apart; the probe said it exists
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False  # reaped between the probe and the read
+    # The state follows the parenthesised command name.
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"

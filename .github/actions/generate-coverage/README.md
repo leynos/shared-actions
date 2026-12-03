@@ -142,6 +142,7 @@ Known limitations:
 | doctests               | Run `cargo test --doc --workspace` after the instrumented run, uninstrumented.                                                                                                                                                                      | no       | `false`                     |
 | language               | Coverage language scope: `auto`, `rust`, `python`, or `mixed`. `auto` keeps manifest-based detection; explicit values force the scope and fail fast when its prerequisites are missing. See below.                                                  | no       | `auto`                      |
 | cargo-manifest         | Optional path to Cargo.toml if root Cargo.toml is missing                                                                                                                                                                                           | no       |                             |
+| coverage-command       | A shell command that writes the Rust report to `$GC_COVERAGE_OUTPUT` (format in `$GC_COVERAGE_FORMAT`, `lcov` or `cobertura`) in place of `cargo llvm-cov`; the ratchet, baseline and artefacts still apply. See below                              | no       | ''                          |
 | use-cargo-nextest      | Use cargo-nextest for Rust coverage runs (default); set to `false` to use `cargo llvm-cov` directly                                                                                                                                                 | no       | `true`                      |
 | allow-no-tests         | Let a workspace with no tests report zero coverage. nextest exits 4 when it finds nothing to run, so this passes `--no-tests=pass`. Only with nextest; a repository that has tests should leave it off, or an empty test selection passes silently. | no       | `false`                     |
 | output-path            | Output file path                                                                                                                                                                                                                                    | yes      |                             |
@@ -609,6 +610,24 @@ fails the run; a rise of more than one point above the baseline advances the
 baseline. Under the default `publish-baseline: auto`, only a push to
 `refs/heads/main` persists the advanced baseline to the Actions cache; every
 run restores it, so the baseline tracks the latest trunk coverage.
+
+### A caller-supplied coverage command
+
+`coverage-command` is for a repository whose suite a bare
+`cargo llvm-cov --workspace` cannot measure: crates excluded from the test run,
+several passes composed into one report, a test driver, or per-target compiler
+flags. The caller owns the instrumented run; the action keeps everything after
+it. The command runs under `bash -euo pipefail` from the step's working
+directory (the checkout root unless the caller changes it), receives the report
+path in `GC_COVERAGE_OUTPUT` and the format in `GC_COVERAGE_FORMAT`, and must
+leave a non-empty report of that format (`lcov` or `cobertura`) there.
+`cargo-wait-timeout` bounds it. The percentage, the ratchet (`with-ratchet`,
+`ratchet-floor`), the baseline, the artefact and the baseline hand-over all
+behave as for the built-in run. `features`, `all-features`, `all-targets`,
+`doctests`, `with-cucumber-rs` and `build-only` are refused with the command,
+because it would ignore them; `format` other than `lcov` or `cobertura` is
+refused, because the action reads the percentage from the report. The Python
+half of a mixed project is not affected.
 
 The `ratchet-floor` input (a number from 0 to 100 with at most two decimal
 places, default `85`) relaxes this for a baseline above the floor. There the

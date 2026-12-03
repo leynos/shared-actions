@@ -12,11 +12,15 @@ from __future__ import annotations
 
 import os
 import shlex
+import subprocess
 import sys
 import time
+import typing as typ
 from pathlib import Path
 
 import pytest
+import typer
+from _coverage_test_support import _load_module
 from test_scripts import run_script
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "run_rust.py"
@@ -258,7 +262,19 @@ def _separate_group_worker(pid_file: Path) -> str:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX-only")
-@pytest.mark.parametrize("placement", ["same-group", "own-group"])
+@pytest.mark.parametrize(
+    "placement",
+    [
+        "same-group",
+        pytest.param(
+            "own-group",
+            marks=pytest.mark.skipif(
+                not sys.platform.startswith("linux"),
+                reason="only Linux can adopt a worker that left the group",
+            ),
+        ),
+    ],
+)
 def test_a_timeout_stops_the_commands_descendants(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, placement: str
 ) -> None:
@@ -304,6 +320,135 @@ def test_a_timeout_lets_the_command_shut_down_on_sigterm_first(
     assert marker.exists(), f"the TERM handler never ran: {stderr}"
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs subreaper")
+def test_a_term_ignoring_worker_in_its_own_session_is_killed_after_the_grace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker that leaves the group and ignores SIGTERM does not outlive the run.
+
+    Its parent (the command's shell) dies on SIGTERM, so the worker and its own
+    child are orphans no group signal or earlier snapshot reaches; the wrapper
+    adopts them, and SIGKILL follows the grace period.
+    """
+    worker_pid = tmp_path / "worker.pid"
+    sleeper_pid = tmp_path / "sleeper.pid"
+    inner = (
+        f"trap '' TERM; echo $$ > {shlex.quote(str(worker_pid))}; "
+        f"sleep 300 & echo $! > {shlex.quote(str(sleeper_pid))}; wait"
+    )
+    command = f"setsid sh -c {shlex.quote(inner)} & wait"
+
+    started = time.monotonic()
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    assert time.monotonic() - started < 60, "a survivor held the streams open"
+    for pid_file in (worker_pid, sleeper_pid):
+        pid = int(pid_file.read_text(encoding="utf-8"))
+        deadline = time.monotonic() + 15
+        while _is_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert not _is_alive(pid), f"{pid_file.name} {pid} survived: {stderr}"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs subreaper")
+def test_a_worker_outside_the_group_gets_sigterm_before_sigkill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An adopted worker that left the group runs its TERM handler.
+
+    The group signal cannot reach it, so the wrapper tells it directly.
+    """
+    marker = tmp_path / "handled.txt"
+    handler = f"echo done > {shlex.quote(str(marker))}; exit 0"
+    inner = f"trap {shlex.quote(handler)} TERM; sleep 300 & wait"
+    command = f"setsid sh -c {shlex.quote(inner)} & wait"
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    assert marker.exists(), f"the worker was never told to stop: {stderr}"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_term_ignoring_worker_in_the_group_is_killed_after_the_leader_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A group member that ignores SIGTERM is killed even once the leader is gone."""
+    pid_file = tmp_path / "worker.pid"
+    worker = f"trap '' TERM; echo $$ > {shlex.quote(str(pid_file))}; sleep 300"
+    command = f"sh -c {shlex.quote(worker)} & sleep 1; kill -TERM $$"
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="1")
+
+    pid = int(pid_file.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 15
+    while _is_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not _is_alive(pid), f"worker {pid} survived (exit {code}): {stderr}"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs subreaper")
+def test_a_worker_started_during_the_grace_period_does_not_survive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A descendant born after the timeout, outside the group, is still killed.
+
+    The leader's TERM handler starts a TERM-ignoring worker in a new session
+    with a child of its own, long after any snapshot taken at the timeout. Only
+    adoption reaches it once the leader is killed.
+    """
+    worker_pid = tmp_path / "late-worker.pid"
+    sleeper_pid = tmp_path / "late-sleeper.pid"
+    inner = (
+        f"trap '' TERM; echo $$ > {shlex.quote(str(worker_pid))}; "
+        f"sleep 300 & echo $! > {shlex.quote(str(sleeper_pid))}; wait"
+    )
+    handler = f"setsid sh -c {shlex.quote(inner)} & sleep 300 & wait"
+    command = f"trap {shlex.quote(handler)} TERM; sleep 300 & wait"
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    for pid_file in (worker_pid, sleeper_pid):
+        pid = int(pid_file.read_text(encoding="utf-8"))
+        deadline = time.monotonic() + 15
+        while _is_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert not _is_alive(pid), f"{pid_file.name} {pid} survived: {stderr}"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_child_still_handling_sigterm_gets_its_grace_after_the_leader_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The SIGKILL clock does not start when the group leader exits.
+
+    The leader dies at once on SIGTERM, but a child in the group takes two
+    seconds to run its handler. It must finish, not be killed beside the leader.
+    """
+    marker = tmp_path / "handled.txt"
+    handler = f"sleep 2; echo done > {shlex.quote(str(marker))}; exit 0"
+    child = f"trap {shlex.quote(handler)} TERM; sleep 300 & wait"
+    command = f"sh -c {shlex.quote(child)} & wait"
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    assert marker.exists(), f"the child was killed before it finished: {stderr}"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_command_killed_by_a_signal_reports_the_shell_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A signal death is 128 plus the signal, as a shell reports it, not -15."""
+    code, _, stderr = _run(tmp_path, monkeypatch, "kill -TERM $$")
+
+    assert code == 143, stderr
+    assert "exited with status 143" in stderr, stderr
+
+
 def _is_alive(pid: int) -> bool:
     """Return whether *pid* names a running process (a zombie is not running)."""
     try:
@@ -318,3 +463,112 @@ def _is_alive(pid: int) -> bool:
         return False  # reaped between the probe and the read
     # The state follows the parenthesised command name.
     return stat.rsplit(")", 1)[1].split()[0] != "Z"
+
+
+@pytest.fixture
+def coverage_command(monkeypatch: pytest.MonkeyPatch) -> typ.Any:  # noqa: ANN401
+    """Return the ``_coverage_command`` module, loaded fresh."""
+    return _load_module(monkeypatch, "_coverage_command")
+
+
+def _leader(command: str) -> subprocess.Popen[bytes]:
+    """Start *command* as the leader of a group of its own, like the wrapper."""
+    return subprocess.Popen(  # noqa: S603 - a fixed shell, a test's own command
+        ["/bin/sh", "-c", command],
+        start_new_session=True,
+    )
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc")
+def test_the_leader_stays_unreaped_while_its_group_is_signalled(
+    coverage_command: typ.Any,  # noqa: ANN401
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The group ID is never signalled after the leader's PID could be recycled.
+
+    The leader exits on SIGTERM at once; a TERM-ignoring member keeps the group
+    alive. Every ``killpg`` must find the leader still unreaped, so its PID, the
+    group's ID, cannot have passed to a stranger.
+    """
+    proc = _leader("(trap '' TERM; sleep 300) & trap 'exit 0' TERM; wait")
+    time.sleep(0.5)  # let the shell start its member and install the trap
+    seen: list[int | None] = []
+    real_killpg = os.killpg
+
+    def spy(pgid: int, sig: int) -> None:
+        """Record whether the leader is still unreaped, then signal."""
+        seen.append(0 if Path(f"/proc/{proc.pid}").exists() else None)
+        real_killpg(pgid, sig)
+
+    monkeypatch.setattr(coverage_command.os, "killpg", spy)
+    monkeypatch.setattr(coverage_command, "_TERM_GRACE", 1.0)
+
+    coverage_command._stop_tree(proc)
+
+    assert len(seen) >= 2, "expected a TERM and a KILL to the group"
+    assert all(code == 0 for code in seen), f"leader reaped before a signal: {seen}"
+    assert proc.returncode is not None
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc")
+def test_the_process_table_is_read_without_starting_a_helper(
+    coverage_command: typ.Any,  # noqa: ANN401
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On Linux no ``ps`` runs, so no reaped helper can appear as a stale PID."""
+
+    def forbidden() -> None:
+        """Fail the test: ``ps`` must not be used where ``/proc`` is."""
+        pytest.fail("the process table was read through ps")
+
+    monkeypatch.setattr(coverage_command, "_ps_table", forbidden)
+    proc = _leader("exit 0")
+    time.sleep(0.3)  # the leader exits and stays a zombie, unreaped
+
+    done = coverage_command._sweep(
+        proc,
+        coverage_command._kill_adopted,
+        set(),
+    )
+
+    assert done, "an exited leader with no members should be a finished tree"
+    proc.wait()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_group_member_gets_its_grace_when_no_subreaper_is_available(
+    tmp_path: Path,
+    coverage_command: typ.Any,  # noqa: ANN401
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without adoption the leader exiting does not cut a member's grace short."""
+    marker = tmp_path / "handled.txt"
+    handler = f"sleep 2; echo done > {shlex.quote(str(marker))}; exit 0"
+    member = f"trap {shlex.quote(handler)} TERM; sleep 300 & wait"
+    monkeypatch.setattr(coverage_command, "_become_subreaper", lambda: False)
+    monkeypatch.setenv("INPUT_CARGO_WAIT_TIMEOUT", "1")
+
+    with pytest.raises(typer.Exit):
+        coverage_command.run_command(
+            f"sh -c {shlex.quote(member)} & wait",
+            tmp_path / "cov.lcov",
+            "lcov",
+            env=dict(os.environ),
+        )
+
+    assert marker.exists(), "the member was killed before its handler finished"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc")
+def test_a_forgotten_child_can_be_told_again_if_its_pid_is_reused(
+    coverage_command: typ.Any,  # noqa: ANN401
+) -> None:
+    """A PID noted as told, once no longer a child, is dropped from the record."""
+    proc = _leader("exit 0")
+    time.sleep(0.3)
+    told = {2_000_000_000}
+
+    coverage_command._sweep(proc, coverage_command._term_adopted, told)
+
+    assert told == set()
+    proc.wait()

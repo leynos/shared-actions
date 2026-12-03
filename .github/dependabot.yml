@@ -45,7 +45,10 @@ updates:
       semver-major-days: 14
 
   # The cv005-contracts package locks with its own uv.lock, which the pip
-  # ecosystem above does not update.
+  # ecosystem above does not update. Its tests run only for changes under the
+  # package, so no required check covers an update and automerge could merge one
+  # that fails them; the `dependencies` label that automerge reads is left off,
+  # which leaves these updates for a manual merge.
   - package-ecosystem: "uv"
     directory: "/packages/cv005-contracts"
     groups:
@@ -57,7 +60,6 @@ updates:
           - "patch"
     open-pull-requests-limit: 5
     labels:
-      - "dependencies"
       - "python"
     schedule:
       interval: "daily"

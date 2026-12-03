@@ -304,6 +304,68 @@ def test_a_timeout_lets_the_command_shut_down_on_sigterm_first(
     assert marker.exists(), f"the TERM handler never ran: {stderr}"
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs subreaper")
+def test_a_term_ignoring_worker_in_its_own_session_is_killed_after_the_grace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker that leaves the group and ignores SIGTERM does not outlive the run.
+
+    Its parent (the command's shell) dies on SIGTERM, so the worker and its own
+    child are orphans no group signal or earlier snapshot reaches; the wrapper
+    adopts them, and SIGKILL follows the grace period.
+    """
+    worker_pid = tmp_path / "worker.pid"
+    sleeper_pid = tmp_path / "sleeper.pid"
+    inner = (
+        f"trap '' TERM; echo $$ > {shlex.quote(str(worker_pid))}; "
+        f"sleep 300 & echo $! > {shlex.quote(str(sleeper_pid))}; wait"
+    )
+    command = f"setsid sh -c {shlex.quote(inner)} & wait"
+
+    started = time.monotonic()
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    assert time.monotonic() - started < 60, "a survivor held the streams open"
+    for pid_file in (worker_pid, sleeper_pid):
+        pid = int(pid_file.read_text(encoding="utf-8"))
+        deadline = time.monotonic() + 15
+        while _is_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert not _is_alive(pid), f"{pid_file.name} {pid} survived: {stderr}"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_child_still_handling_sigterm_gets_its_grace_after_the_leader_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The SIGKILL clock does not start when the group leader exits.
+
+    The leader dies at once on SIGTERM, but a child in the group takes two
+    seconds to run its handler. It must finish, not be killed beside the leader.
+    """
+    marker = tmp_path / "handled.txt"
+    handler = f"sleep 2; echo done > {shlex.quote(str(marker))}; exit 0"
+    child = f"trap {shlex.quote(handler)} TERM; sleep 300 & wait"
+    command = f"sh -c {shlex.quote(child)} & wait"
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    assert marker.exists(), f"the child was killed before it finished: {stderr}"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_command_killed_by_a_signal_reports_the_shell_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A signal death is 128 plus the signal, as a shell reports it, not -15."""
+    code, _, stderr = _run(tmp_path, monkeypatch, "kill -TERM $$")
+
+    assert code == 143, stderr
+    assert "exited with status 143" in stderr, stderr
+
+
 def _is_alive(pid: int) -> bool:
     """Return whether *pid* names a running process (a zombie is not running)."""
     try:

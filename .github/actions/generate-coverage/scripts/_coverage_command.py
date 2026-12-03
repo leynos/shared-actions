@@ -17,9 +17,12 @@ flags, target directories) belongs to the command.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import os
 import signal
 import subprocess
+import sys
+import time
 import typing as typ
 
 import typer
@@ -134,56 +137,112 @@ def command_for(
 #: Seconds a stopped command gets to shut down on SIGTERM before SIGKILL.
 _TERM_GRACE: typ.Final = 10.0
 
+#: Seconds to keep reaping after SIGKILL before giving up on a straggler.
+_KILL_GRACE: typ.Final = 5.0
 
-def _descendants(root: int) -> list[int]:
-    """Return every process below *root*, found by walking the parent links.
+#: Seconds between reaping passes while waiting for the tree to exit.
+_POLL_INTERVAL: typ.Final = 0.05
 
-    A worker that starts its own process group (nextest does for its tests) is
-    outside the command's group, so only its ancestry reaches it. An unreadable
-    process table yields nothing, which leaves the group signal as the cover.
+#: ``prctl`` option that makes this process adopt its orphaned descendants.
+_PR_SET_CHILD_SUBREAPER: typ.Final = 36
+
+
+def _become_subreaper() -> bool:
+    """Adopt orphaned descendants, so the whole tree stays reachable.
+
+    A worker that starts its own session (nextest does for its tests) leaves
+    the command's process group, and its parent may exit before it does.
+    Reparented to init it could no longer be found or reaped. As a child
+    subreaper this process receives every such orphan as its own child, which
+    is the one kind of process whose identity it can prove: an unreaped child
+    cannot have had its PID reused. Linux only; elsewhere, or if the call is
+    refused, the group signal is the cover and ``False`` is returned.
     """
-    _, table, _ = local["ps"]["-A", "-o", "pid=,ppid="].run(retcode=None)
-    children: dict[int, list[int]] = {}
-    for line in table.splitlines():
-        fields = line.split()
-        if len(fields) == 2 and all(field.isdigit() for field in fields):
-            children.setdefault(int(fields[1]), []).append(int(fields[0]))
-    found: list[int] = []
-    pending = [root]
-    while pending:
-        for child in children.get(pending.pop(), []):
-            found.append(child)
-            pending.append(child)
-    return found
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.prctl(_PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0
+    except (OSError, AttributeError):
+        return False
 
 
-def _signal_family(proc: subprocess.Popen[bytes], family: list[int], sig: int) -> None:
-    """Send *sig* to *proc*'s process group and to each listed descendant."""
+def _signal_group(proc: subprocess.Popen[bytes], sig: int) -> None:
+    """Send *sig* to *proc*'s process group, if any member is left."""
     with contextlib.suppress(ProcessLookupError):
         os.killpg(proc.pid, sig)
-    for pid in family:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.kill(pid, sig)
+
+
+def _own_children() -> list[int]:
+    """Return the unreaped children of this process, found in the process table.
+
+    Only children are returned: a PID listed with this process as its parent
+    and not yet reaped cannot have been recycled, so it is safe to signal.
+    """
+    _, table, _ = local["ps"]["-A", "-o", "pid=,ppid="].run(retcode=None)
+    me = os.getpid()
+    rows = (line.split() for line in table.splitlines())
+    return [
+        int(pid)
+        for pid, ppid in (row for row in rows if len(row) == 2)
+        if pid.isdigit() and ppid.isdigit() and int(ppid) == me
+    ]
+
+
+def _reap(proc: subprocess.Popen[bytes], deadline: float) -> bool:
+    """Reap every child that has exited, until none is left or *deadline* passes.
+
+    The command's own leader is reaped through *proc*, so its exit status is
+    kept; every other child (an adopted orphan) is reaped directly. Returns
+    whether no child of this process remains.
+    """
+    while True:
+        proc.poll()
+        try:
+            os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(_POLL_INTERVAL)
+
+
+def _kill_stragglers(proc: subprocess.Popen[bytes]) -> None:
+    """SIGKILL the group and every child still standing, until none is left.
+
+    Killing a child reparents its own children to this process, so the sweep
+    repeats until the process table shows no child of ours, or the grace runs
+    out.
+    """
+    deadline = time.monotonic() + _KILL_GRACE
+    while time.monotonic() < deadline:
+        _signal_group(proc, signal.SIGKILL)
+        for pid in _own_children():
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+        if _reap(proc, min(deadline, time.monotonic() + _POLL_INTERVAL * 10)):
+            return
 
 
 def _stop_tree(proc: subprocess.Popen[bytes]) -> None:
     """Stop *proc* and everything it started, then reap it.
 
-    On POSIX the descendants are listed first, because they reparent to init
-    once the shell dies. They get SIGTERM, so a test runner can shut down and
-    forward the signal, and SIGKILL after `_TERM_GRACE` seconds, in the group and
-    in any group of their own.
+    The group gets SIGTERM, so a test runner can shut down and forward the
+    signal. Every process then gets `_TERM_GRACE` seconds to exit, not only the
+    group leader: the leader exiting early does not start the SIGKILL clock for
+    a child still handling the signal. After that the group and every adopted
+    orphan are killed and reaped. Nothing is signalled by a saved PID: only the
+    group, and children this process has not yet reaped.
     """
     if os.name != "posix":
         proc.kill()
         proc.wait()
         return
-    family = _descendants(proc.pid)
-    _signal_family(proc, family, signal.SIGTERM)
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        proc.wait(timeout=_TERM_GRACE)
-    _signal_family(proc, family, signal.SIGKILL)
-    proc.wait()
+    _signal_group(proc, signal.SIGTERM)
+    if _reap(proc, time.monotonic() + _TERM_GRACE):
+        return
+    _kill_stragglers(proc)
+    proc.poll()
 
 
 def _wait_within(proc: subprocess.Popen[bytes], budget: float) -> int:
@@ -243,6 +302,7 @@ def run_command(
     # A report left by an earlier run must not pass for this run's output.
     out.unlink(missing_ok=True)
     typer.echo("Running the caller-supplied coverage command")
+    _become_subreaper()
     # Inherit the job's streams, so the command's output is the step's output.
     # A POSIX child leads its own process group so a timeout can stop the whole
     # tree (make, cargo, test binaries), not only the shell. plumbum's stub
@@ -259,6 +319,10 @@ def run_command(
         ),
     )
     status = _wait_within(proc, budget)
+    if status < 0:
+        # Killed by a signal: report it as a shell does, 128 plus the signal,
+        # because a negative status would reach the job as a wrapped byte.
+        status = 128 - status
     if status != 0:
         typer.echo(
             f"::error::coverage-command exited with status {status}",

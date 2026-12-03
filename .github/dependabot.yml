@@ -44,6 +44,27 @@ updates:
       default-days: 7
       semver-major-days: 14
 
+  # The cv005-contracts package locks with its own uv.lock, which the pip
+  # ecosystem above does not update.
+  - package-ecosystem: "uv"
+    directory: "/packages/cv005-contracts"
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+
   # Enable version updates for Cargo (rust-toy-app test crate)
   - package-ecosystem: "cargo"
     directory: "/rust-toy-app"

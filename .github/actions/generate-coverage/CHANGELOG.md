@@ -8,7 +8,8 @@
   period, not only the group leader, and only then are the group and remaining
   children killed and reaped. No saved PID is ever signalled, so a recycled PID
   cannot be hit. A command killed by a signal now reports 128 plus the signal,
-  as a shell does, not a wrapped negative status.
+  as a shell does, not a wrapped negative status. Only Linux can adopt a worker
+  that left the group; elsewhere the group signal is the only cover.
 
 - Add a `prepare-command` input: a shell command that runs once before the
   timed coverage step, for a repository whose tests start nested builds that

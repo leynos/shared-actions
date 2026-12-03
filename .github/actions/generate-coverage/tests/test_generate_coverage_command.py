@@ -262,7 +262,19 @@ def _separate_group_worker(pid_file: Path) -> str:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX-only")
-@pytest.mark.parametrize("placement", ["same-group", "own-group"])
+@pytest.mark.parametrize(
+    "placement",
+    [
+        "same-group",
+        pytest.param(
+            "own-group",
+            marks=pytest.mark.skipif(
+                not sys.platform.startswith("linux"),
+                reason="only Linux can adopt a worker that left the group",
+            ),
+        ),
+    ],
+)
 def test_a_timeout_stops_the_commands_descendants(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, placement: str
 ) -> None:

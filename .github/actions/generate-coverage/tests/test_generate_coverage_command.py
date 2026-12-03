@@ -485,7 +485,7 @@ def test_the_leader_stays_unreaped_while_its_group_is_signalled(
 
     def spy(pgid: int, sig: int) -> None:
         """Record whether the leader is still unreaped, then signal."""
-        seen.append(proc.returncode)
+        seen.append(0 if Path(f"/proc/{proc.pid}").exists() else None)
         real_killpg(pgid, sig)
 
     monkeypatch.setattr(coverage_command.os, "killpg", spy)
@@ -494,7 +494,7 @@ def test_the_leader_stays_unreaped_while_its_group_is_signalled(
     coverage_command._stop_tree(proc)
 
     assert len(seen) >= 2, "expected a TERM and a KILL to the group"
-    assert all(code is None for code in seen), f"leader reaped before a signal: {seen}"
+    assert all(code == 0 for code in seen), f"leader reaped before a signal: {seen}"
     assert proc.returncode is not None
 
 
@@ -545,3 +545,18 @@ def test_a_group_member_gets_its_grace_when_no_subreaper_is_available(
         )
 
     assert marker.exists(), "the member was killed before its handler finished"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc")
+def test_a_forgotten_child_can_be_told_again_if_its_pid_is_reused(
+    coverage_command: typ.Any,  # noqa: ANN401
+) -> None:
+    """A PID noted as told, once no longer a child, is dropped from the record."""
+    proc = _leader("exit 0")
+    time.sleep(0.3)
+    told = {2_000_000_000}
+
+    coverage_command._sweep(proc, coverage_command._term_adopted, told)
+
+    assert told == set()
+    proc.wait()

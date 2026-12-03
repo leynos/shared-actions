@@ -222,24 +222,6 @@ def _ps_table() -> list[_Entry]:
     return rows
 
 
-def _leader_exited(proc: subprocess.Popen[bytes]) -> bool:
-    """Return whether the leader has exited, without reaping it.
-
-    An unreaped leader keeps its PID, so its process group stays the command's
-    own for as long as the shutdown signals it. Where ``waitid`` is missing
-    the leader is reaped by the check, which is the weaker guarantee.
-    """
-    waitid = getattr(os, "waitid", None)
-    if waitid is None:
-        return proc.poll() is not None
-    try:
-        return (
-            waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
-        )
-    except ChildProcessError:
-        return True
-
-
 def _term_adopted(proc: subprocess.Popen[bytes], child: _Entry, told: set[int]) -> None:
     """SIGTERM an adopted orphan that left the command's group, once.
 
@@ -263,6 +245,47 @@ def _kill_adopted(
         os.kill(child.pid, signal.SIGKILL)
 
 
+def _leader_exited(proc: subprocess.Popen[bytes], rows: list[_Entry]) -> bool:
+    """Return whether the leader has exited, judged from *rows*, unreaped.
+
+    An exited leader is a zombie until reaped, and it is reaped only at the end
+    of the shutdown, so its PID, which is its group's ID, stays its own while
+    the group is signalled. A leader missing from the table was reaped already.
+    """
+    return all(row.zombie for row in rows if row.pid == proc.pid)
+
+
+def _group_standing(proc: subprocess.Popen[bytes], rows: list[_Entry]) -> bool:
+    """Return whether a live process other than the leader is in its group."""
+    return any(
+        row.pgid == proc.pid and row.pid != proc.pid and not row.zombie for row in rows
+    )
+
+
+def _visit_children(
+    proc: subprocess.Popen[bytes],
+    children: list[_Entry],
+    act: cabc.Callable[[subprocess.Popen[bytes], _Entry, set[int]], None],
+    told: set[int],
+) -> bool:
+    """Reap the exited children, apply *act* to the live ones, report any live.
+
+    Children are reaped by PID, never by ``waitpid(-1)``, so the leader stays
+    unreaped. A PID recorded in *told* that is no longer a child is forgotten,
+    so a later process that reuses it is treated as new.
+    """
+    told.intersection_update(child.pid for child in children)
+    live = False
+    for child in children:
+        if child.zombie:
+            with contextlib.suppress(ChildProcessError):
+                os.waitpid(child.pid, os.WNOHANG)
+        else:
+            live = True
+            act(proc, child, told)
+    return live
+
+
 def _sweep(
     proc: subprocess.Popen[bytes],
     act: cabc.Callable[[subprocess.Popen[bytes], _Entry, set[int]], None],
@@ -270,28 +293,21 @@ def _sweep(
 ) -> bool:
     """Run one pass over the tree and return whether it has all gone.
 
-    Exited children are reaped by PID, never by ``waitpid(-1)``, so the leader
-    stays unreaped as the anchor of its process group. *act* is applied to each
-    live child of this process (an adopted orphan, where subreaping worked).
     The tree is gone once the leader has exited and neither a child of this
-    process nor another member of the leader's group is still running.
+    process (an adopted orphan, where subreaping worked) nor another member of
+    the leader's group is still running.
     """
     exact = _proc_table()
     rows = exact if exact is not None else _ps_table()
     me = os.getpid()
-    standing = any(
-        r.pgid == proc.pid and r.pid != proc.pid and not r.zombie for r in rows
+    # Children come only from /proc: a ps listing would include ps itself.
+    children = (
+        [r for r in exact if r.ppid == me and r.pid != proc.pid]
+        if exact is not None
+        else []
     )
-    for row in rows if exact is not None else ():
-        if row.ppid != me or row.pid == proc.pid:
-            continue
-        if row.zombie:
-            with contextlib.suppress(ChildProcessError):
-                os.waitpid(row.pid, os.WNOHANG)
-        else:
-            standing = True
-            act(proc, row, told)
-    return _leader_exited(proc) and not standing
+    live = _visit_children(proc, children, act, told)
+    return _leader_exited(proc, rows) and not live and not _group_standing(proc, rows)
 
 
 def _stop_tree(proc: subprocess.Popen[bytes]) -> None:

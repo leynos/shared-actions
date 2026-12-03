@@ -166,6 +166,7 @@ ALL_FAILURES = [
     ("cache_miss", "cache-miss"),
     ("stale_offline_ambiguous", "offline-resolution"),
     ("offline_registry_download", "offline-resolution"),
+    ("offline_tool_resolve", "offline-resolution"),
     ("stale_lock_online", "stale-lock"),
     ("missing_lock", "missing-lock"),
     ("missing_package", "missing-package"),
@@ -280,7 +281,7 @@ def test_version_is_a_subprocess_contract(harness: Harness, flag: str) -> None:
     """Run for real, the switch prints one exact line, no stderr, and calls no uv."""
     result = harness.run([flag], [])
     assert result.status == 0
-    assert result.stdout == "uv_gate 0.2.3\n"
+    assert result.stdout == "uv_gate 0.2.4\n"
     assert result.stderr == ""
     assert result.uv_calls() == []
 
@@ -305,6 +306,7 @@ def test_tool_online_warm_is_bounded(harness: Harness) -> None:
             "cache_miss",
             "stale_offline_ambiguous",
             "offline_registry_download",
+            "offline_tool_resolve",
             "missing_python",
             "missing_git_source",
         }

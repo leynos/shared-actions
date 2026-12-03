@@ -4,6 +4,23 @@ All notable changes to `uv_gate` will be documented in this file.
 
 ## Unreleased
 
+## 0.2.4
+
+- Read the cache location without colour: `uv --no-config cache dir` runs with
+  `NO_COLOR=1`, escape sequences are stripped from its answer, and an answer
+  that is not an absolute path is refused with a named error. With
+  `FORCE_COLOR=1` set, 0.2.3 created a directory named after the escape codes
+  in the repository root.
+- Treat uv's resolver failure for a tool whose registry packages are not cached
+  (`need to be downloaded from a registry` with the offline hint) as
+  `offline-resolution`, so `tool` makes its one online attempt. 0.2.3 matched
+  only the singular `needs`.
+- Use the cache that CI saves: on GitHub Actions an absolute inherited
+  `UV_CACHE_DIR` is honoured instead of the `uv cache dir` answer. Elsewhere it
+  is still ignored.
+- Read a Git pin's revision from the URL path only, so `git+URL?x=@<40 hex>`
+  is no longer a pin (shared-actions issue 715).
+
 ## 0.2.3
 
 - Keep draining the child's standard error when forwarding it fails. A closed

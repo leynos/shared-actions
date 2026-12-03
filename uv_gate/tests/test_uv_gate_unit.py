@@ -6,6 +6,7 @@ import os
 import pathlib
 import stat
 import sys
+import types
 import typing as typ
 
 import pytest
@@ -27,6 +28,7 @@ SEP = os.pathsep
         ("cache_miss", uv_gate.Kind.CACHE_MISS),
         ("stale_offline_ambiguous", uv_gate.Kind.OFFLINE_RESOLUTION),
         ("offline_registry_download", uv_gate.Kind.OFFLINE_RESOLUTION),
+        ("offline_tool_resolve", uv_gate.Kind.OFFLINE_RESOLUTION),
         ("stale_lock_online", uv_gate.Kind.STALE_LOCK),
         ("missing_lock", uv_gate.Kind.MISSING_LOCK),
         ("missing_package", uv_gate.Kind.MISSING_PACKAGE),
@@ -556,9 +558,9 @@ def test_the_version_is_reported(flag: str, capsys: pytest.CaptureFixture[str]) 
     """Either switch prints exactly the helper's version, nothing else, and exits 0."""
     assert uv_gate.main([flag]) == 0
     captured = capsys.readouterr()
-    assert captured.out == "uv_gate 0.2.3\n"
+    assert captured.out == "uv_gate 0.2.4\n"
     assert captured.err == ""
-    assert uv_gate.VERSION == "0.2.3"
+    assert uv_gate.VERSION == "0.2.4"
 
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -600,4 +602,45 @@ def test_is_pinned_rejects_a_direct_reference_that_is_not_a_full_commit(
     spec: str,
 ) -> None:
     """A branch, a tag, a short or long SHA, no ref, or a non-Git URL is no pin."""
+    assert not uv_gate.is_pinned(spec)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        f"git+https://example.invalid/o/r.git?x=@{SHA}",
+        f"git+https://example.invalid/o/r.git?ref=main&x=@{SHA}#egg=r",
+        f"tool[extra] @ git+https://example.invalid/o/r.git?x=@{SHA}",
+    ],
+)
+def test_is_pinned_ignores_a_revision_that_sits_in_the_query_string(spec: str) -> None:
+    """An `@<sha>` after `?` is not the ref the URL names, so it is no pin."""
+    assert not uv_gate.is_pinned(spec)
+
+
+def test_is_pinned_reads_the_revision_before_a_query_string() -> None:
+    """The path's own revision still pins when a query string follows it."""
+    assert uv_gate.is_pinned(f"git+https://example.invalid/o/r.git@{SHA}?x=1")
+
+
+def test_a_cache_answer_without_colour_is_what_the_gate_uses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escape codes around uv's answer are stripped; a relative one is refused."""
+    cache = tmp_path / "cache"
+    answers = iter([f"\x1b[36m{cache}\x1b[0m\n", "relative/cache\n"])
+
+    done = types.SimpleNamespace(
+        returncode=0, communicate=lambda timeout: (next(answers), "")
+    )
+
+    monkeypatch.setattr(uv_gate.subprocess, "Popen", lambda *_a, **_k: done)
+    assert uv_gate._cache_location({}, "uv", {}) == cache
+    with pytest.raises(uv_gate.GateError, match="not an absolute path"):
+        uv_gate._cache_location({}, "uv", {})
+
+
+def test_a_url_that_cannot_be_parsed_is_not_a_pin_and_leaks_nothing() -> None:
+    """A parse failure reads as unpinned and raises nothing that holds a credential."""
+    spec = "git+https://user:secret@example.invalid\uff1a443/repo.git@" + SHA
     assert not uv_gate.is_pinned(spec)

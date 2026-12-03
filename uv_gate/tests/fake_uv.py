@@ -45,7 +45,10 @@ with log.open("a", encoding="utf-8") as handle:
     handle.write(json.dumps(entry) + "\n")
 
 if argv[:3] == ["--no-config", "cache", "dir"]:
-    sys.stdout.write(os.environ["FAKE_UV_CACHE"] + "\n")
+    answer = os.environ["FAKE_UV_CACHE"]
+    if os.environ.get("FORCE_COLOR") and not os.environ.get("NO_COLOR"):
+        answer = f"\x1b[36m{answer}\x1b[0m"  # uv ranks NO_COLOR above FORCE_COLOR
+    sys.stdout.write(answer + "\n")
     sys.exit(0)
 
 

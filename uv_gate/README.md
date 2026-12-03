@@ -48,8 +48,13 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
    `~/.lody` and its children from `PATH`, sets `GIT_TERMINAL_PROMPT=0`, and
    puts a one-file shim directory first on `PATH` so `git` is `/usr/bin/git`.
 3. Finds `uv` on that cleaned `PATH`.
-4. Asks `uv --no-config cache dir` for the global cache, creates it, and sets
-   `UV_CACHE_DIR` to it. There is no per-repository `.uv-cache`.
+4. Selects the global cache, creates it, and sets `UV_CACHE_DIR` to it. On
+   GitHub Actions (`GITHUB_ACTIONS=true`) an absolute `UV_CACHE_DIR` provided by
+   `setup-uv` or `setup-rust` is honoured, so the cache that CI restores and
+   saves is the one the helper uses. Everywhere else the inherited value is
+   ignored and the helper asks `uv --no-config cache dir` (run with
+   `NO_COLOR=1`, escapes stripped), refusing an answer that is not an absolute
+   path. There is no per-repository `.uv-cache`.
 5. Compares the cache's device with the project's virtual environment
    (`UV_PROJECT_ENVIRONMENT` or `.venv`, symlinks resolved; the repository when
    it does not exist yet) and sets `UV_LINK_MODE=copy` when they differ.

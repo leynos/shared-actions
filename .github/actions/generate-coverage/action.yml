@@ -62,7 +62,7 @@ inputs:
       action's own `cargo llvm-cov` run, for a repository whose suite a bare
       `cargo llvm-cov --workspace` cannot measure (excluded crates, several
       composed passes, a test driver, per-target compiler flags). It runs under
-      `bash -euo pipefail` from the repository root and receives the report
+      `bash -euo pipefail` from the step's working directory and receives the report
       path in `GC_COVERAGE_OUTPUT` and the format in `GC_COVERAGE_FORMAT`
       (`lcov` or `cobertura`); it must leave a non-empty report of that format
       there. The action keeps everything after the run: the percentage, the

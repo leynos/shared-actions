@@ -11,6 +11,8 @@ step, and a cargo-driven input the command would ignore is refused.
 from __future__ import annotations
 
 import os
+import shlex
+import sys
 import time
 from pathlib import Path
 
@@ -86,8 +88,8 @@ def test_a_failing_command_fails_the_step_with_its_status(
     """A non-zero exit is the run's exit, so a ratchet never reads a stale file."""
     code, _, stderr = _run(tmp_path, monkeypatch, "exit 7")
 
-    assert code == 7
-    assert "coverage-command exited with status 7" in stderr
+    assert code == 7, stderr
+    assert "coverage-command exited with status 7" in stderr, stderr
 
 
 def test_a_command_that_writes_no_report_fails_the_step(
@@ -96,8 +98,8 @@ def test_a_command_that_writes_no_report_fails_the_step(
     """Success without a report is an error, not zero coverage."""
     code, _, stderr = _run(tmp_path, monkeypatch, "true")
 
-    assert code == 1
-    assert "left no lcov report" in stderr
+    assert code == 1, stderr
+    assert "left no lcov report" in stderr, stderr
 
 
 def test_an_empty_report_fails_the_step(
@@ -106,8 +108,8 @@ def test_an_empty_report_fails_the_step(
     """A zero-byte report is not a measurement."""
     code, _, stderr = _run(tmp_path, monkeypatch, ': > "$GC_COVERAGE_OUTPUT"')
 
-    assert code == 1
-    assert "left no lcov report" in stderr
+    assert code == 1, stderr
+    assert "left no lcov report" in stderr, stderr
 
 
 def test_a_command_past_the_wait_budget_is_stopped(
@@ -202,30 +204,104 @@ def test_a_stale_report_is_not_taken_for_the_commands_output(
 
     code, _, stderr = _run(tmp_path, monkeypatch, "true")
 
-    assert code == 1
-    assert "left no lcov report" in stderr
-    assert not stale.exists()
+    assert code == 1, stderr
+    assert "left no lcov report" in stderr, stderr
+    assert not stale.exists(), "the stale report was left in place"
+
+
+_STRICT_REPORT = "printf '%s' '' > \"$GC_COVERAGE_OUTPUT\""
+
+
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        pytest.param("false", "errexit", id="errexit"),
+        pytest.param("false | true", "pipefail", id="pipefail"),
+        pytest.param('printf "%s" "$UNSET_COVERAGE_VAR"', "nounset", id="nounset"),
+    ],
+)
+def test_the_command_runs_under_a_strict_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str, why: str
+) -> None:
+    """A failing statement stops the command before it can write a report."""
+    code, _, stderr = _run(tmp_path, monkeypatch, f"{body}; {_STRICT_REPORT}")
+
+    assert code != 0, f"{why} was not enforced: {stderr}"
+    assert "coverage-command exited with status" in stderr, stderr
+
+
+def test_the_command_runs_in_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step's working directory is the command's, so relative paths hold."""
+    seen = tmp_path / "cwd.txt"
+    command = (
+        f"pwd -P > {shlex.quote(str(seen))}; "
+        f"printf '%s' '{LCOV_HALF}' > \"$GC_COVERAGE_OUTPUT\""
+    )
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command)
+
+    assert code == 0, stderr
+    assert seen.read_text(encoding="utf-8").strip() == str(tmp_path.resolve())
+
+
+def _separate_group_worker(pid_file: Path) -> str:
+    """Return a command whose worker leads a process group of its own."""
+    code = (
+        "import subprocess, sys; "
+        "p = subprocess.Popen(['sleep', '300'], process_group=0); "
+        f"open({str(pid_file)!r}, 'w').write(str(p.pid)); "
+        "p.wait()"
+    )
+    return f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX-only")
+@pytest.mark.parametrize("placement", ["same-group", "own-group"])
 def test_a_timeout_stops_the_commands_descendants(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, placement: str
 ) -> None:
-    """The whole process tree goes, not only the shell the action started."""
+    """The whole process tree goes, including a worker in a group of its own."""
     pid_file = tmp_path / "child.pid"
-    command = f"sleep 300 & echo $! > {pid_file}; wait"
+    quoted = shlex.quote(str(pid_file))
+    command = (
+        _separate_group_worker(pid_file)
+        if placement == "own-group"
+        else f"sleep 300 & echo $! > {quoted}; wait"
+    )
 
-    code, _, _ = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+    started = time.monotonic()
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
 
-    assert code == 1
+    assert code == 1, stderr
+    # A survivor holds the inherited streams open, so the run would not return
+    # before its own 300 s are up.
+    assert time.monotonic() - started < 60, "a descendant held the streams open"
     child = int(pid_file.read_text(encoding="utf-8"))
     # Reaped by init once its parent is gone; a zombie awaiting that is dead.
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         if not _is_alive(child):
             return
         time.sleep(0.2)
-    pytest.fail(f"descendant {child} survived the timeout")
+    pytest.fail(f"descendant {child} survived the timeout: {stderr}")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_timeout_lets_the_command_shut_down_on_sigterm_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command that traps SIGTERM runs its handler before any SIGKILL."""
+    marker = tmp_path / "terminated.txt"
+    command = (
+        f"trap 'echo done > {shlex.quote(str(marker))}; exit 0' TERM; sleep 300 & wait"
+    )
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    assert marker.exists(), f"the TERM handler never ran: {stderr}"
 
 
 def _is_alive(pid: int) -> bool:
@@ -234,8 +310,11 @@ def _is_alive(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    stat = Path(f"/proc/{pid}/stat")
-    if stat.exists():
-        # The state follows the parenthesised command name.
-        return stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
-    return True
+    if not Path("/proc/self/stat").exists():
+        return True  # no procfs to tell a zombie apart; the probe said it exists
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False  # reaped between the probe and the read
+    # The state follows the parenthesised command name.
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"

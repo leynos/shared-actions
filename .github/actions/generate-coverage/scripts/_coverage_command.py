@@ -7,10 +7,11 @@ report. This module runs that command and hands its report back to the action,
 which keeps its own ratchet, baseline, artefact and hand-over logic.
 
 The contract is deliberately small. The command runs under ``bash`` from the
-repository root. It receives the report path in ``GC_COVERAGE_OUTPUT`` and the
-format in ``GC_COVERAGE_FORMAT`` (``lcov`` or ``cobertura``), and must leave a
-non-empty report of that format at the path. Everything else (crates, passes,
-filters, flags, target directories) belongs to the command.
+step's working directory, which is the checkout root unless the caller changes
+it. It receives the report path in ``GC_COVERAGE_OUTPUT`` and the format in
+``GC_COVERAGE_FORMAT`` (``lcov`` or ``cobertura``), and must leave a non-empty
+report of that format at the path. Everything else (crates, passes, filters,
+flags, target directories) belongs to the command.
 """
 
 from __future__ import annotations
@@ -130,13 +131,58 @@ def command_for(
     return command
 
 
+#: Seconds a stopped command gets to shut down on SIGTERM before SIGKILL.
+_TERM_GRACE: typ.Final = 10.0
+
+
+def _descendants(root: int) -> list[int]:
+    """Return every process below *root*, found by walking the parent links.
+
+    A worker that starts its own process group (nextest does for its tests) is
+    outside the command's group, so only its ancestry reaches it. An unreadable
+    process table yields nothing, which leaves the group signal as the cover.
+    """
+    _, table, _ = local["ps"]["-A", "-o", "pid=,ppid="].run(retcode=None)
+    children: dict[int, list[int]] = {}
+    for line in table.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and all(field.isdigit() for field in fields):
+            children.setdefault(int(fields[1]), []).append(int(fields[0]))
+    found: list[int] = []
+    pending = [root]
+    while pending:
+        for child in children.get(pending.pop(), []):
+            found.append(child)
+            pending.append(child)
+    return found
+
+
+def _signal_family(proc: subprocess.Popen[bytes], family: list[int], sig: int) -> None:
+    """Send *sig* to *proc*'s process group and to each listed descendant."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, sig)
+    for pid in family:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, sig)
+
+
 def _stop_tree(proc: subprocess.Popen[bytes]) -> None:
-    """Kill *proc* and, on POSIX, every process in its group, then reap it."""
-    if os.name == "posix":
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
-    else:
+    """Stop *proc* and everything it started, then reap it.
+
+    On POSIX the descendants are listed first, because they reparent to init
+    once the shell dies. They get SIGTERM, so a test runner can shut down and
+    forward the signal, and SIGKILL after `_TERM_GRACE` seconds, in the group and
+    in any group of their own.
+    """
+    if os.name != "posix":
         proc.kill()
+        proc.wait()
+        return
+    family = _descendants(proc.pid)
+    _signal_family(proc, family, signal.SIGTERM)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=_TERM_GRACE)
+    _signal_family(proc, family, signal.SIGKILL)
     proc.wait()
 
 

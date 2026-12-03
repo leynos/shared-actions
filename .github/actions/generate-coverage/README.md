@@ -617,16 +617,17 @@ run restores it, so the baseline tracks the latest trunk coverage.
 `cargo llvm-cov --workspace` cannot measure: crates excluded from the test run,
 several passes composed into one report, a test driver, or per-target compiler
 flags. The caller owns the instrumented run; the action keeps everything after
-it. The command runs under `bash -euo pipefail` from the repository root,
-receives the report path in `GC_COVERAGE_OUTPUT` and the format in
-`GC_COVERAGE_FORMAT`, and must leave a non-empty report of that format (`lcov`
-or `cobertura`) there. `cargo-wait-timeout` bounds it. The percentage, the
-ratchet (`with-ratchet`, `ratchet-floor`), the baseline, the artefact and the
-baseline hand-over all behave as for the built-in run. `features`,
-`all-features`, `all-targets`, `doctests`, `with-cucumber-rs` and `build-only`
-are refused with the command, because it would ignore them; `format` other than
-`lcov` or `cobertura` is refused, because the action reads the percentage from
-the report. The Python half of a mixed project is not affected.
+it. The command runs under `bash -euo pipefail` from the step's working
+directory (the checkout root unless the caller changes it), receives the report
+path in `GC_COVERAGE_OUTPUT` and the format in `GC_COVERAGE_FORMAT`, and must
+leave a non-empty report of that format (`lcov` or `cobertura`) there.
+`cargo-wait-timeout` bounds it. The percentage, the ratchet (`with-ratchet`,
+`ratchet-floor`), the baseline, the artefact and the baseline hand-over all
+behave as for the built-in run. `features`, `all-features`, `all-targets`,
+`doctests`, `with-cucumber-rs` and `build-only` are refused with the command,
+because it would ignore them; `format` other than `lcov` or `cobertura` is
+refused, because the action reads the percentage from the report. The Python
+half of a mixed project is not affected.
 
 The `ratchet-floor` input (a number from 0 to 100 with at most two decimal
 places, default `85`) relaxes this for a baseline above the floor. There the

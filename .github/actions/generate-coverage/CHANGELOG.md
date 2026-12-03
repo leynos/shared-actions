@@ -10,7 +10,9 @@
   `GC_COVERAGE_FORMAT` and must leave a non-empty `lcov` or `cobertura` report
   there. The action keeps the percentage, ratchet, baseline, artefact and
   hand-over logic. The cargo-driven inputs that the command would ignore are
-  refused alongside it. The default (empty) changes nothing.
+  refused alongside it. A command past `cargo-wait-timeout` gets SIGTERM, then
+  SIGKILL after ten seconds, in its process group and in every descendant, even
+  one in a group of its own. The default (empty) changes nothing.
 
 - Add a `ratchet-floor` input (default 85, a number from 0 to 100 with at most
   two decimals). A baseline above the floor no longer ratchets: a run passes

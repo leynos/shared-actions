@@ -335,6 +335,43 @@ def test_a_term_ignoring_worker_in_its_own_session_is_killed_after_the_grace(
         assert not _is_alive(pid), f"{pid_file.name} {pid} survived: {stderr}"
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs subreaper")
+def test_a_worker_outside_the_group_gets_sigterm_before_sigkill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An adopted worker that left the group runs its TERM handler.
+
+    The group signal cannot reach it, so the wrapper tells it directly.
+    """
+    marker = tmp_path / "handled.txt"
+    handler = f"echo done > {shlex.quote(str(marker))}; exit 0"
+    inner = f"trap {shlex.quote(handler)} TERM; sleep 300 & wait"
+    command = f"setsid sh -c {shlex.quote(inner)} & wait"
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1, stderr
+    assert marker.exists(), f"the worker was never told to stop: {stderr}"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
+def test_a_term_ignoring_worker_in_the_group_is_killed_after_the_leader_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A group member that ignores SIGTERM is killed even once the leader is gone."""
+    pid_file = tmp_path / "worker.pid"
+    worker = f"trap '' TERM; echo $$ > {shlex.quote(str(pid_file))}; sleep 300"
+    command = f"sh -c {shlex.quote(worker)} & sleep 1; kill -TERM $$"
+
+    code, _, stderr = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="1")
+
+    pid = int(pid_file.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 15
+    while _is_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not _is_alive(pid), f"worker {pid} survived (exit {code}): {stderr}"
+
+
 @pytest.mark.skipif(os.name != "posix", reason="signals are POSIX-only")
 def test_a_child_still_handling_sigterm_gets_its_grace_after_the_leader_exits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

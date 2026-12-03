@@ -189,12 +189,17 @@ def _own_children() -> list[int]:
     ]
 
 
-def _reap(proc: subprocess.Popen[bytes], deadline: float) -> bool:
+def _reap(
+    proc: subprocess.Popen[bytes],
+    deadline: float,
+    on_pass: cabc.Callable[[], None] | None = None,
+) -> bool:
     """Reap every child that has exited, until none is left or *deadline* passes.
 
     The command's own leader is reaped through *proc*, so its exit status is
-    kept; every other child (an adopted orphan) is reaped directly. Returns
-    whether no child of this process remains.
+    kept; every other child (an adopted orphan) is reaped directly. *on_pass*
+    runs once per pass, so a caller can reach orphans adopted along the way.
+    Returns whether no child of this process remains.
     """
     while True:
         proc.poll()
@@ -204,7 +209,27 @@ def _reap(proc: subprocess.Popen[bytes], deadline: float) -> bool:
             return True
         if time.monotonic() >= deadline:
             return False
+        if on_pass is not None:
+            on_pass()
         time.sleep(_POLL_INTERVAL)
+
+
+def _term_adopted(proc: subprocess.Popen[bytes], told: set[int]) -> None:
+    """SIGTERM each adopted orphan outside the command's group, once.
+
+    A worker that left the group (``setsid``) never receives the group signal,
+    so its handler would not run unless it is told directly. Only unreaped
+    children of this process are signalled, so no PID can have been recycled.
+    """
+    for pid in _own_children():
+        if pid == proc.pid or pid in told:
+            continue
+        told.add(pid)
+        try:
+            if os.getpgid(pid) != proc.pid:
+                os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            continue
 
 
 def _kill_stragglers(proc: subprocess.Popen[bytes]) -> None:
@@ -215,12 +240,14 @@ def _kill_stragglers(proc: subprocess.Popen[bytes]) -> None:
     out.
     """
     deadline = time.monotonic() + _KILL_GRACE
-    while time.monotonic() < deadline:
+    while True:
         _signal_group(proc, signal.SIGKILL)
         for pid in _own_children():
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, signal.SIGKILL)
         if _reap(proc, min(deadline, time.monotonic() + _POLL_INTERVAL * 10)):
+            return
+        if time.monotonic() >= deadline:
             return
 
 
@@ -232,15 +259,22 @@ def _stop_tree(proc: subprocess.Popen[bytes]) -> None:
     group leader: the leader exiting early does not start the SIGKILL clock for
     a child still handling the signal. After that the group and every adopted
     orphan are killed and reaped. Nothing is signalled by a saved PID: only the
-    group, and children this process has not yet reaped.
+    group, and children this process has not yet reaped. An adopted worker
+    outside the group is sent SIGTERM directly, since the group signal misses it.
     """
     if os.name != "posix":
         proc.kill()
         proc.wait()
         return
     _signal_group(proc, signal.SIGTERM)
-    if _reap(proc, time.monotonic() + _TERM_GRACE):
-        return
+    told: set[int] = set()
+    _reap(
+        proc,
+        time.monotonic() + _TERM_GRACE,
+        lambda: _term_adopted(proc, told),
+    )
+    # Even with no child left to reap (no subreaper on this platform, so
+    # orphans were never adopted), a member of the group may still stand.
     _kill_stragglers(proc)
     proc.poll()
 

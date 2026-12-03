@@ -140,6 +140,37 @@ def _stop_tree(proc: subprocess.Popen[bytes]) -> None:
     proc.wait()
 
 
+def _wait_within(proc: subprocess.Popen[bytes], budget: float) -> int:
+    """Return the exit status of *proc*, stopping its tree past *budget* seconds.
+
+    Raises
+    ------
+    typer.Exit
+        When the command overruns the budget.
+    """
+    try:
+        return proc.wait(timeout=budget)
+    except subprocess.TimeoutExpired as exc:
+        _stop_tree(proc)
+        typer.echo(
+            f"::error::coverage-command ran longer than {budget}s "
+            "(cargo-wait-timeout) and was stopped",
+            err=True,
+        )
+        raise typer.Exit(1) from exc
+
+
+def _require_report(out: Path, fmt: str) -> None:
+    """Fail unless *out* is a non-empty file the command left behind."""
+    if not out.is_file() or out.stat().st_size == 0:
+        typer.echo(
+            f"::error::coverage-command left no {fmt} report at {out}; write it "
+            "to $GC_COVERAGE_OUTPUT",
+            err=True,
+        )
+        raise typer.Exit(1)
+
+
 def run_command(
     command: str,
     out: Path,
@@ -181,26 +212,11 @@ def run_command(
             start_new_session=os.name == "posix",
         ),
     )
-    try:
-        status = proc.wait(timeout=budget)
-    except subprocess.TimeoutExpired as exc:
-        _stop_tree(proc)
-        typer.echo(
-            f"::error::coverage-command ran longer than {budget}s "
-            "(cargo-wait-timeout) and was stopped",
-            err=True,
-        )
-        raise typer.Exit(1) from exc
+    status = _wait_within(proc, budget)
     if status != 0:
         typer.echo(
             f"::error::coverage-command exited with status {status}",
             err=True,
         )
         raise typer.Exit(status)
-    if not out.is_file() or out.stat().st_size == 0:
-        typer.echo(
-            f"::error::coverage-command left no {fmt} report at {out}; write it "
-            "to $GC_COVERAGE_OUTPUT",
-            err=True,
-        )
-        raise typer.Exit(1)
+    _require_report(out, fmt)

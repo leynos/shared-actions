@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add a `prepare-command` input: a shell command that runs once before the
+  timed coverage step, for a repository whose tests start nested builds that
+  can wait a long time for a shared compile slot. The step has no wall-clock
+  cap of its own, so that wait is no longer charged to `cargo-wait-timeout`,
+  which exists to catch a hang; the job's `timeout-minutes` still bounds it. It
+  runs under `bash -euo pipefail` in the job's environment, and a non-zero exit
+  fails the step before any coverage run starts. Empty (the default) changes
+  nothing. Callers that delegate a nextest setup-script warm-up to a Make
+  target pass `prepare-command: make prepare-nested-builds`, so the delegated
+  warm-up finds the work done. See issue 736.
+
 - Add a `coverage-command` input: a shell command that produces the Rust
   coverage report in place of the action's own `cargo llvm-cov` run, for a
   repository whose suite a bare `cargo llvm-cov --workspace` cannot measure

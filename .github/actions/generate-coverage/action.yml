@@ -97,6 +97,20 @@ inputs:
       0 switches the floor off, restoring the plain ratchet.
     required: false
     default: "85"
+  prepare-command:
+    description: >-
+      A shell command that runs once before the timed coverage step, for a
+      repository whose tests start nested builds (`trybuild` fixture trees, a
+      child `cargo build`) that can wait a long time for a shared compile slot.
+      The step has no wall-clock cap of its own, so that wait is not charged to
+      `cargo-wait-timeout`, which exists to catch a hang; the job's
+      `timeout-minutes` still bounds it. It runs under `bash -euo pipefail` from
+      the step's working directory, in the job's environment (not the
+      instrumented flags `cargo llvm-cov` exports), and a non-zero exit fails
+      the step with that status before any coverage run starts. It applies to
+      Rust and mixed projects, and not to a `build-only` run. Empty (the
+      default) runs nothing.
+    required: false
   cargo-wait-timeout:
     description: >-
       Seconds cargo may run before the watchdog kills it. The watchdog exists
@@ -353,6 +367,12 @@ runs:
     #  if: inputs.with-cucumber-rs == 'true' && (steps.detect.outputs.lang == 'rust' || steps.detect.outputs.lang == 'mixed')
     #  run: cargo install cargo-cucumber --force
     #  shell: bash
+    - name: Prepare nested builds
+      if: inputs.prepare-command != '' && inputs.build-only != 'true' && (steps.detect.outputs.lang == 'rust' || steps.detect.outputs.lang == 'mixed')
+      run: uv run --script "${{ github.action_path }}/scripts/run_prepare.py"
+      env:
+        INPUT_PREPARE_COMMAND: ${{ inputs.prepare-command }}
+      shell: bash
     - id: rust
       if: steps.detect.outputs.lang == 'rust' || steps.detect.outputs.lang == 'mixed'
       run: uv run --script "${{ github.action_path }}/scripts/run_rust.py"

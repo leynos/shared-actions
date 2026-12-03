@@ -143,6 +143,7 @@ Known limitations:
 | language               | Coverage language scope: `auto`, `rust`, `python`, or `mixed`. `auto` keeps manifest-based detection; explicit values force the scope and fail fast when its prerequisites are missing. See below.                                                  | no       | `auto`                      |
 | cargo-manifest         | Optional path to Cargo.toml if root Cargo.toml is missing                                                                                                                                                                                           | no       |                             |
 | coverage-command       | A shell command that writes the Rust report to `$GC_COVERAGE_OUTPUT` (format in `$GC_COVERAGE_FORMAT`, `lcov` or `cobertura`) in place of `cargo llvm-cov`; the ratchet, baseline and artefacts still apply. See below                              | no       | ''                          |
+| prepare-command | A shell command that runs once before the timed coverage step, with no wall-clock cap of its own (the job `timeout-minutes` still bounds it), so a nested build that waits for a compile slot is not charged to `cargo-wait-timeout`; empty (the default) runs nothing |
 | use-cargo-nextest      | Use cargo-nextest for Rust coverage runs (default); set to `false` to use `cargo llvm-cov` directly                                                                                                                                                 | no       | `true`                      |
 | allow-no-tests         | Let a workspace with no tests report zero coverage. nextest exits 4 when it finds nothing to run, so this passes `--no-tests=pass`. Only with nextest; a repository that has tests should leave it off, or an empty test selection passes silently. | no       | `false`                     |
 | output-path            | Output file path                                                                                                                                                                                                                                    | yes      |                             |
@@ -431,6 +432,29 @@ The budget is reported before cargo starts, as
 how to raise it. Raise the input for a slower suite. Lower it only when a hang
 must be caught sooner than the build can legitimately finish, and know that you
 are trading a false failure for a faster one.
+
+### Warming nested builds outside the budget
+
+A suite whose tests start nested builds (`trybuild` fixture trees, a child
+`cargo build`) pays for them inside the watchdog's budget, and on a busy host
+the wait for a shared compile slot can outlast it. Pass `prepare-command` to
+pay for them first:
+
+```yaml
+- uses: leynos/shared-actions/.github/actions/generate-coverage@<sha>
+  with:
+    prepare-command: make prepare-nested-builds
+```
+
+The command runs once before the coverage step, under `bash -euo pipefail` from
+the step's working directory, with no wall-clock cap of its own: the job's
+`timeout-minutes` bounds it, and `cargo-wait-timeout` does not count it. A
+non-zero exit fails the step before any coverage run starts. It runs in the
+job's environment, not under the instrumented flags `cargo llvm-cov` exports,
+which suits builds that do not depend on them (`trybuild` strips `RUSTFLAGS`
+from its child Cargo). A nextest setup script that delegates to the same target
+then finds the work done and returns in seconds. It applies to Rust and mixed
+projects and is skipped for a `build-only` run.
 
 When it expires, the step prints:
 

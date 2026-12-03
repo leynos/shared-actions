@@ -10,6 +10,8 @@ step, and a cargo-driven input the command would ignore is refused.
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -136,6 +138,11 @@ def test_a_command_past_the_wait_budget_is_stopped(
             "with-cucumber-rs",
             id="cucumber",
         ),
+        pytest.param(
+            {"INPUT_WITH_CUCUMBER_RS": "true"},
+            "with-cucumber-rs",
+            id="cucumber-without-features",
+        ),
     ],
 )
 def test_a_cargo_driven_input_the_command_would_ignore_is_refused(
@@ -183,3 +190,52 @@ def test_the_cobertura_format_is_measured_from_the_report(
 
     assert code == 0, stderr
     assert "Current coverage: 50.00%" in stdout
+
+
+def test_a_stale_report_is_not_taken_for_the_commands_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report left by an earlier run is removed before the command starts."""
+    stale = tmp_path / "out" / "cov.lcov"
+    stale.parent.mkdir()
+    stale.write_text(LCOV_HALF, encoding="utf-8")
+
+    code, _, stderr = _run(tmp_path, monkeypatch, "true")
+
+    assert code == 1
+    assert "left no lcov report" in stderr
+    assert not stale.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX-only")
+def test_a_timeout_stops_the_commands_descendants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole process tree goes, not only the shell the action started."""
+    pid_file = tmp_path / "child.pid"
+    command = f"sleep 300 & echo $! > {pid_file}; wait"
+
+    code, _, _ = _run(tmp_path, monkeypatch, command, INPUT_CARGO_WAIT_TIMEOUT="2")
+
+    assert code == 1
+    child = int(pid_file.read_text(encoding="utf-8"))
+    # Reaped by init once its parent is gone; a zombie awaiting that is dead.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if not _is_alive(child):
+            return
+        time.sleep(0.2)
+    pytest.fail(f"descendant {child} survived the timeout")
+
+
+def _is_alive(pid: int) -> bool:
+    """Return whether *pid* names a running process (a zombie is not running)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat = Path(f"/proc/{pid}/stat")
+    if stat.exists():
+        # The state follows the parenthesised command name.
+        return stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
+    return True

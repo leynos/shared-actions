@@ -803,6 +803,23 @@ def _run_coverage(
     return stdout
 
 
+def _produce_report(
+    command: str,
+    targets: CoverageTargets,
+    selection: FeatureSelection,
+    cucumber: CucumberSelection,
+) -> str:
+    """Write the report with the caller's command, or with cargo llvm-cov.
+
+    Returns the captured stdout of the instrumented run, which is empty for a
+    caller's command because its percentage is read from the report.
+    """
+    if command:
+        _coverage_command.run_command(command, targets.out, targets.fmt)
+        return ""
+    return _run_coverage(targets, selection, cucumber)
+
+
 def main(
     output_path: typ.Annotated[Path | None, typer.Option()] = None,
     features: typ.Annotated[str, typer.Option()] = "",
@@ -854,29 +871,13 @@ def main(
         with_default=selection.with_default,
         all_features=selection.all_features,
     )
-    command = env.get("INPUT_COVERAGE_COMMAND", "").strip()
-    _coverage_command.check_selection(
-        command,
-        targets.fmt,
-        _coverage_command.Conflicts(
-            features=selection.features,
-            all_features=selection.all_features,
-            all_targets=selection.all_targets,
-            doctests=selection.doctests,
-            cucumber_requested=cucumber.requested,
-            build_only=selection.build_only,
-        ),
-    )
+    command = _coverage_command.command_for(env, targets.fmt, selection, cucumber)
     if selection.build_only:
         build_instrumented_tests(targets, selection)
         return
     targets.out.parent.mkdir(parents=True, exist_ok=True)
 
-    if command:
-        _coverage_command.run_command(command, targets.out, targets.fmt)
-        stdout = ""
-    else:
-        stdout = _run_coverage(targets, selection, cucumber)
+    stdout = _produce_report(command, targets, selection, cucumber)
     percent = _compute_coverage_percent(targets.fmt, targets.out, stdout)
     previous = read_previous_coverage(targets.baseline_file)
     _report_coverage(percent, previous, targets.github_output, targets.out)

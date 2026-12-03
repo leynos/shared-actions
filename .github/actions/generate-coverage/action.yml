@@ -369,7 +369,15 @@ runs:
     #  shell: bash
     - name: Prepare nested builds
       if: inputs.prepare-command != '' && inputs.build-only != 'true' && (steps.detect.outputs.lang == 'rust' || steps.detect.outputs.lang == 'mixed')
-      run: uv run --script "${{ github.action_path }}/scripts/run_prepare.py"
+      # Plain Bash, not a `uv run --script` wrapper: uv would prepend its script
+      # environment to PATH and set VIRTUAL_ENV, so the command would not see
+      # the job's interpreter. The input travels in `env`, never interpolated
+      # into the script text, and the step has no `timeout-minutes` of its own:
+      # the job's bounds it, and `cargo-wait-timeout` only governs the `rust`
+      # step below.
+      run: |
+        echo "Running the caller-supplied prepare command"
+        bash -euo pipefail -c "$INPUT_PREPARE_COMMAND"
       env:
         INPUT_PREPARE_COMMAND: ${{ inputs.prepare-command }}
       shell: bash

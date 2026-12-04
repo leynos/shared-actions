@@ -632,13 +632,33 @@ class TestForkFallbackResolution:
 class TestArtifactServerPort:
     """Concurrent act runs must not share act's fixed artifact-server port."""
 
-    def test_each_invocation_names_a_port_of_its_own_choosing(
-        self, tmp_path: Path
+    def test_a_run_outside_xdist_keeps_acts_default(self) -> None:
+        """With no worker named, the port is act's own default."""
+        assert conftest._artifact_server_port({}) == "34567", (
+            "expected act's default port outside xdist"
+        )
+
+    def test_each_worker_has_a_port_of_its_own(self) -> None:
+        """Distinct xdist workers never share a port."""
+        ports = [
+            conftest._artifact_server_port({"PYTEST_XDIST_WORKER": f"gw{index}"})
+            for index in range(8)
+        ]
+        assert len(set(ports)) == len(ports), f"expected distinct ports; got {ports}"
+
+    def test_an_unrecognised_worker_name_keeps_the_default(self) -> None:
+        """A name that is not ``gw<N>`` is not read as an offset."""
+        port = conftest._artifact_server_port({"PYTEST_XDIST_WORKER": "master"})
+        assert port == "34567", f"expected the default port; got {port}"
+
+    def test_the_port_reaches_act_as_a_flag(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The port is passed explicitly, so act's fixed default is never used."""
+        """The command line carries the worker's port exactly once."""
+        monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw3")
+
         args = conftest._build_act_args(_invocation(tmp_path))
 
-        ports = _flag_values(args, "--artifact-server-port")
-        assert len(ports) == 1, f"expected exactly one port flag; got {ports}"
-        assert ports[0].isdigit(), f"expected a numeric port; got {ports[0]!r}"
-        assert ports[0] != "34567", "expected a port other than act's default 34567"
+        assert _flag_values(args, "--artifact-server-port") == ["34570"], (
+            f"expected the gw3 port on the command line; got {args}"
+        )

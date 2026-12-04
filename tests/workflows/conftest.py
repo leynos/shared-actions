@@ -697,16 +697,24 @@ def _platform_images() -> list[str]:
     return [f"{label}={_ACT_IMAGE}" for label in sorted(_LINUX_PLATFORMS)]
 
 
-def _free_port() -> str:
-    """Return a TCP port the kernel has just reported free, as a string.
+#: act's own default artifact-server port. A run outside xdist keeps it.
+_ACT_ARTIFACT_SERVER_PORT = 34567
+_XDIST_WORKER_PATTERN = re.compile(r"gw(?P<index>\d+)")
+
+
+def _artifact_server_port(environ: cabc.Mapping[str, str]) -> str:
+    """Return the artifact-server port for the pytest worker named in *environ*.
 
     act's artifact server listens on a fixed port (34567) unless told
     otherwise, so two concurrent act runs, such as two pytest-xdist workers,
-    would fight over it. Each invocation takes its own port instead.
+    would fight over it. Each xdist worker gets the port at its own offset from
+    act's default instead. A worker runs one case at a time, so a port is never
+    contended by two runs, and no probe-then-bind window exists for another
+    process to claim it. Outside xdist the default is kept.
     """
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return str(probe.getsockname()[1])
+    match = _XDIST_WORKER_PATTERN.fullmatch(environ.get("PYTEST_XDIST_WORKER", ""))
+    offset = int(match["index"]) if match else 0
+    return str(_ACT_ARTIFACT_SERVER_PORT + offset)
 
 
 def _build_act_args(invocation: ActInvocation) -> list[str]:
@@ -730,7 +738,7 @@ def _build_act_args(invocation: ActInvocation) -> list[str]:
             "--artifact-server-path",
             str(invocation.artefact_dir),
             "--artifact-server-port",
-            _free_port(),
+            _artifact_server_port(os.environ),
             "--json",
             "-b",
         ]

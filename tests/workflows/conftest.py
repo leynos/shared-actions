@@ -717,6 +717,23 @@ def _artifact_server_port(environ: cabc.Mapping[str, str]) -> str:
     return str(_ACT_ARTIFACT_SERVER_PORT + offset)
 
 
+def _action_cache_args(environ: cabc.Mapping[str, str]) -> list[str]:
+    """Return act's ``--action-cache-path`` flag for the xdist worker in *environ*.
+
+    act clones each action into one cache directory and removes stale files
+    from it while it prepares a run, so two act processes sharing the default
+    directory can delete files the other is about to execute (observed in CI as
+    ``remove .../dist/restore/index.js: no such file or directory``). Each xdist
+    worker therefore gets a cache directory of its own. Outside xdist act's
+    default is kept.
+    """
+    worker = environ.get("PYTEST_XDIST_WORKER", "")
+    if _XDIST_WORKER_PATTERN.fullmatch(worker) is None:
+        return []
+    base = Path(environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return ["--action-cache-path", str(base / f"act-{worker}")]
+
+
 def _build_act_args(invocation: ActInvocation) -> list[str]:
     """Build the list of arguments for the act command."""
     args = [
@@ -741,6 +758,7 @@ def _build_act_args(invocation: ActInvocation) -> list[str]:
             _artifact_server_port(os.environ),
             "--json",
             "-b",
+            *_action_cache_args(os.environ),
         ]
     )
     for key, value in invocation.container_env.items():

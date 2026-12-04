@@ -662,3 +662,39 @@ class TestArtifactServerPort:
         assert _flag_values(args, "--artifact-server-port") == ["34570"], (
             f"expected the gw3 port on the command line; got {args}"
         )
+
+
+class TestActionCachePath:
+    """Concurrent act runs must not share one action cache directory."""
+
+    def test_a_run_outside_xdist_keeps_acts_default(self) -> None:
+        """With no worker named, act's own cache directory is used."""
+        assert conftest._action_cache_args({}) == [], "expected no flag outside xdist"
+
+    def test_each_worker_has_a_cache_directory_of_its_own(self) -> None:
+        """Distinct xdist workers never share a cache directory."""
+        paths = [
+            conftest._action_cache_args(
+                {"PYTEST_XDIST_WORKER": f"gw{index}", "XDG_CACHE_HOME": "/cache"}
+            )
+            for index in range(4)
+        ]
+        assert all(flag[0] == "--action-cache-path" for flag in paths), (
+            f"expected the cache flag for every worker; got {paths}"
+        )
+        assert len({flag[1] for flag in paths}) == len(paths), (
+            f"expected distinct cache directories; got {paths}"
+        )
+
+    def test_the_flag_reaches_act(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The command line carries the worker's cache directory once."""
+        monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+
+        args = conftest._build_act_args(_invocation(tmp_path))
+
+        assert _flag_values(args, "--action-cache-path") == [
+            str(tmp_path / "cache" / "act-gw1")
+        ], f"expected the gw1 cache directory on the command line; got {args}"

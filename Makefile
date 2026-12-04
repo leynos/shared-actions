@@ -136,8 +136,11 @@ endif
 # which would leave it silently running nothing.
 test-act: export ACT := $(ACT)
 test-act: override ACT_WORKFLOW_TESTS := 1
+# Parallel: each act run takes its own artifact-server port (see
+# `_build_act_args` in tests/workflows/conftest.py), so the cases are
+# independent and can share the runner.
 test-act: .venv ## Run the act workflow lane, independently of the plain suite
-	$(UV) run --with typer --with packaging --with plumbum --with pyyaml --with pytest-xdist --with pytest-bdd --with syrupy --with hypothesis pytest tests/workflows -v
+	$(UV) run --with typer --with packaging --with plumbum --with pyyaml --with pytest-xdist --with pytest-bdd --with syrupy --with hypothesis pytest tests/workflows -n auto --dist worksteal -v
 
 .venv:
 	$(UV) venv

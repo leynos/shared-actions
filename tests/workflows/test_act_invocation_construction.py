@@ -627,3 +627,18 @@ class TestForkFallbackResolution:
             },
         }
         assert not conftest._resolves_to_one_platform(job)
+
+
+class TestArtifactServerPort:
+    """Concurrent act runs must not share act's fixed artifact-server port."""
+
+    def test_each_invocation_names_a_port_of_its_own_choosing(
+        self, tmp_path: Path
+    ) -> None:
+        """The port is passed explicitly, so act's fixed default is never used."""
+        args = conftest._build_act_args(_invocation(tmp_path))
+
+        ports = _flag_values(args, "--artifact-server-port")
+        assert len(ports) == 1, f"expected exactly one port flag; got {ports}"
+        assert ports[0].isdigit(), f"expected a numeric port; got {ports[0]!r}"
+        assert ports[0] != "34567", "expected a port other than act's default 34567"

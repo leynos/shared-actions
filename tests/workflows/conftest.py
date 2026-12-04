@@ -697,6 +697,18 @@ def _platform_images() -> list[str]:
     return [f"{label}={_ACT_IMAGE}" for label in sorted(_LINUX_PLATFORMS)]
 
 
+def _free_port() -> str:
+    """Return a TCP port the kernel has just reported free, as a string.
+
+    act's artifact server listens on a fixed port (34567) unless told
+    otherwise, so two concurrent act runs, such as two pytest-xdist workers,
+    would fight over it. Each invocation takes its own port instead.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return str(probe.getsockname()[1])
+
+
 def _build_act_args(invocation: ActInvocation) -> list[str]:
     """Build the list of arguments for the act command."""
     args = [
@@ -717,6 +729,8 @@ def _build_act_args(invocation: ActInvocation) -> list[str]:
         [
             "--artifact-server-path",
             str(invocation.artefact_dir),
+            "--artifact-server-port",
+            _free_port(),
             "--json",
             "-b",
         ]

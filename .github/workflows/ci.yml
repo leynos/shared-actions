@@ -259,12 +259,11 @@ jobs:
           # No-op for a Python-detected project (the Rust coverage leg never
           # runs); kept explicit per the first-run checklist.
           use-cargo-nextest: 'false'
-          # ci.yml runs the suite serially (`uv run pytest`); keep the
-          # coverage run serial too for deterministic coverage and a stable
-          # ratchet baseline. Follow-up 4 can adopt pytest-xdist (`make test`
-          # already runs `-n auto`) once determinism under slipcover is
-          # confirmed.
-          pytest-workers: ''
+          # The coverage run is parallel, like `make test` (`-n auto`);
+          # slipcover 1.0.18+ merges the per-worker coverage, and the tests
+          # live outside the measured package, so its `--omit` regression
+          # does not apply.
+          pytest-workers: auto
           with-ratchet: 'true'
           # `python-source: workflow_scripts` narrows the measured population, so
           # the percentages in the unscoped baseline written by earlier main runs

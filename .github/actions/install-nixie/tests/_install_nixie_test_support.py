@@ -26,6 +26,7 @@ BINSTALL_ACTION_PIN = "8f137732cada3c067cb574fe3537fedfe2a6451d"
 BINSTALL_VERSION = "1.22.0"
 SUPPORTED_TARGETS = {
     ("Linux", "X64"): "x86_64-unknown-linux-gnu",
+    ("Linux", "ARM64"): "aarch64-unknown-linux-gnu",
     ("macOS", "ARM64"): "aarch64-apple-darwin",
     ("macOS", "X64"): "x86_64-apple-darwin",
     ("Windows", "X64"): "x86_64-pc-windows-msvc",

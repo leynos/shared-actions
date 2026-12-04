@@ -8,7 +8,7 @@ inputs:
   merman-version:
     description: Merman CLI version to install
     required: false
-    default: "0.7.0"
+    default: "0.8.0"
   python-version:
     description: Python version used by uv to install Nixie
     required: false
@@ -102,6 +102,11 @@ runs:
         case "${RUNNER_OS:-}/${RUNNER_ARCH:-}" in
           Linux/X64)
             merman_target="x86_64-unknown-linux-gnu"
+            merman_executable="merman-cli"
+            nixie_executable="nixie"
+            ;;
+          Linux/ARM64)
+            merman_target="aarch64-unknown-linux-gnu"
             merman_executable="merman-cli"
             nixie_executable="nixie"
             ;;

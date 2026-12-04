@@ -131,7 +131,7 @@ def test_manifest_preserves_input_defaults_and_selects_binary_only_merman() -> N
 
     assert manifest["runs"]["using"] == "composite"
     assert manifest["inputs"]["nixie-version"]["default"] == "1.1.0"
-    assert manifest["inputs"]["merman-version"]["default"] == "0.7.0"
+    assert manifest["inputs"]["merman-version"]["default"] == "0.8.0"
     assert manifest["inputs"]["python-version"]["default"] == "3.14"
     assert "cargo binstall" in script
     assert "--no-confirm" in script
@@ -417,6 +417,7 @@ def test_install_script_rejects_non_numeric_merman_versions_before_binstall(
     ("runner_os", "runner_arch", "target"),
     [
         pytest.param("Linux", "X64", "x86_64-unknown-linux-gnu", id="linux-x64"),
+        pytest.param("Linux", "ARM64", "aarch64-unknown-linux-gnu", id="linux-arm64"),
         pytest.param("macOS", "ARM64", "aarch64-apple-darwin", id="macos-arm64"),
         pytest.param("macOS", "X64", "x86_64-apple-darwin", id="macos-x64"),
         pytest.param("Windows", "X64", "x86_64-pc-windows-msvc", id="windows-x64"),
@@ -517,7 +518,7 @@ def test_install_script_rejects_an_unsupported_runner_target(tmp_path: Path) -> 
     """Report unsupported operating-system and architecture pairs clearly."""
     result = _run_install_script(
         tmp_path,
-        _InstallOptions(merman_cached=False, runner_arch="ARM64"),
+        _InstallOptions(merman_cached=False, runner_os="Windows", runner_arch="ARM64"),
     )
 
     assert result.returncode == 1

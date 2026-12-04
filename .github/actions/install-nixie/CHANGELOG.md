@@ -6,8 +6,12 @@
   before installing Nixie through uv.
 - Add pinned Nixie and Merman command-line interface (CLI) installation.
 - Support the Windows/X64 Merman release and executable shims.
+- Support Linux/ARM64 runners through Merman's `aarch64-unknown-linux-gnu`
+  release.
+- Default `merman-version` to `0.8.0`, the first stable release that publishes
+  binaries for every supported target (the `0.7.0` default is replaced).
 - Install Merman with `cargo-binstall`, using only prebuilt binaries and exact
-  version requirements. The default `0.7.0` pin publishes binaries for every
+  version requirements. The default `0.8.0` pin publishes binaries for every
   supported target; unsupported versions and platforms, or a version without a
   compatible prebuilt release, fail closed instead of building from source.
 - Verify a Merman install only by running the executable and confirming that it

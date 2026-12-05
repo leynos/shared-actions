@@ -64,8 +64,8 @@ def test_caller_token_reaches_cargo_binstall_and_nothing_else(
 
     assert result.returncode == 0, result.stderr
     assert _calls(tmp_path)[0] == _expected_binstall_call(
-        tmp_path / "cache-home" / "merman" / "0.7.0" / "bin",
-        "0.7.0",
+        tmp_path / "cache-home" / "merman" / "0.8.0" / "bin",
+        "0.8.0",
         SUPPORTED_TARGETS[("Linux", "X64")],
         disable_token_discovery=False,
     )
@@ -99,8 +99,8 @@ def test_a_job_without_a_token_disables_runner_credential_discovery(
 
     assert result.returncode == 0, result.stderr
     assert _calls(tmp_path)[0] == _expected_binstall_call(
-        tmp_path / "cache-home" / "merman" / "0.7.0" / "bin",
-        "0.7.0",
+        tmp_path / "cache-home" / "merman" / "0.8.0" / "bin",
+        "0.8.0",
         SUPPORTED_TARGETS[("Linux", "X64")],
     )
     assert (tmp_path / "home" / ".git-credentials").is_file()
@@ -131,7 +131,7 @@ def test_manifest_preserves_input_defaults_and_selects_binary_only_merman() -> N
 
     assert manifest["runs"]["using"] == "composite"
     assert manifest["inputs"]["nixie-version"]["default"] == "1.1.0"
-    assert manifest["inputs"]["merman-version"]["default"] == "0.7.0"
+    assert manifest["inputs"]["merman-version"]["default"] == "0.8.0"
     assert manifest["inputs"]["python-version"]["default"] == "3.14"
     assert "cargo binstall" in script
     assert "--no-confirm" in script
@@ -265,7 +265,7 @@ def test_cached_merman_is_reused_only_when_it_reports_the_requested_version(
         "uv <tool dir --bin>",
     ]
     expected_path = (
-        f"{(tmp_path / 'cache-home' / 'merman' / '0.7.0' / 'bin').as_posix()}\n"
+        f"{(tmp_path / 'cache-home' / 'merman' / '0.8.0' / 'bin').as_posix()}\n"
         f"{(tmp_path / 'uv-bin').as_posix()}\n"
     )
     assert (tmp_path / "github-path").read_text(encoding="utf-8") == expected_path
@@ -275,13 +275,13 @@ def test_wrong_version_cache_is_reconciled_before_export(tmp_path: Path) -> None
     """Replace a cached executable that reports a different Merman version."""
     options = _InstallOptions(cached_merman_version="0.6.9")
     result = _run_install_script(tmp_path, options)
-    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.7.0" / "bin"
+    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.8.0" / "bin"
 
     assert result.returncode == 0, result.stderr
     assert "Merman cache refresh" in result.stdout
     assert _calls(tmp_path) == [
         _expected_binstall_call(
-            merman_bin_dir, "0.7.0", SUPPORTED_TARGETS[("Linux", "X64")]
+            merman_bin_dir, "0.8.0", SUPPORTED_TARGETS[("Linux", "X64")]
         ),
         "uv <tool install --python 3.14 nixie-cli==1.1.0>",
         "uv <tool dir --bin>",
@@ -295,11 +295,11 @@ def test_unusable_cached_executable_is_reinstalled(tmp_path: Path) -> None:
     """Repair a cache entry whose version command exits unsuccessfully."""
     options = _InstallOptions(cached_merman_exit_status=41)
     result = _run_install_script(tmp_path, options)
-    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.7.0" / "bin"
+    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.8.0" / "bin"
 
     assert result.returncode == 0, result.stderr
     assert _calls(tmp_path)[0] == _expected_binstall_call(
-        merman_bin_dir, "0.7.0", SUPPORTED_TARGETS[("Linux", "X64")]
+        merman_bin_dir, "0.8.0", SUPPORTED_TARGETS[("Linux", "X64")]
     )
 
 
@@ -309,12 +309,12 @@ def test_directory_at_cached_merman_path_is_removed_before_reinstalling(
     """Replace a directory occupying the cached executable path."""
     options = _InstallOptions(cached_merman_directory=True)
     result = _run_install_script(tmp_path, options)
-    merman_path = tmp_path / "cache-home" / "merman" / "0.7.0" / "bin" / "merman-cli"
+    merman_path = tmp_path / "cache-home" / "merman" / "0.8.0" / "bin" / "merman-cli"
 
     assert result.returncode == 0, result.stderr
     assert "Merman cache refresh" in result.stdout
     assert _calls(tmp_path)[0] == _expected_binstall_call(
-        merman_path.parent, "0.7.0", SUPPORTED_TARGETS[("Linux", "X64")]
+        merman_path.parent, "0.8.0", SUPPORTED_TARGETS[("Linux", "X64")]
     )
     assert merman_path.is_file()
 
@@ -326,12 +326,12 @@ def test_non_executable_cached_merman_is_reinstalled(tmp_path: Path) -> None:
     """A cached file without executable permission must not bypass installation."""
     options = _InstallOptions(cached_merman_executable=False)
     result = _run_install_script(tmp_path, options)
-    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.7.0" / "bin"
+    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.8.0" / "bin"
 
     assert result.returncode == 0, result.stderr
     assert "Merman cache refresh" in result.stdout
     assert _calls(tmp_path)[0] == _expected_binstall_call(
-        merman_bin_dir, "0.7.0", SUPPORTED_TARGETS[("Linux", "X64")]
+        merman_bin_dir, "0.8.0", SUPPORTED_TARGETS[("Linux", "X64")]
     )
 
 
@@ -396,7 +396,7 @@ def test_generated_malformed_merman_versions_fail_before_installation(
 
 @pytest.mark.parametrize(
     "merman_version",
-    ["0.7", "v0.7.0", "01.2.3", "0.7.0-rc.1", "not-a-version"],
+    ["0.7", "v0.8.0", "01.2.3", "0.8.0-rc.1", "not-a-version"],
 )
 def test_install_script_rejects_non_numeric_merman_versions_before_binstall(
     tmp_path: Path, merman_version: str
@@ -417,6 +417,7 @@ def test_install_script_rejects_non_numeric_merman_versions_before_binstall(
     ("runner_os", "runner_arch", "target"),
     [
         pytest.param("Linux", "X64", "x86_64-unknown-linux-gnu", id="linux-x64"),
+        pytest.param("Linux", "ARM64", "aarch64-unknown-linux-gnu", id="linux-arm64"),
         pytest.param("macOS", "ARM64", "aarch64-apple-darwin", id="macos-arm64"),
         pytest.param("macOS", "X64", "x86_64-apple-darwin", id="macos-x64"),
         pytest.param("Windows", "X64", "x86_64-pc-windows-msvc", id="windows-x64"),
@@ -435,16 +436,16 @@ def test_install_script_selects_a_published_binary_target_and_exports_its_direct
         else None,
     )
     result = _run_install_script(tmp_path, options)
-    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.7.0" / "bin"
+    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.8.0" / "bin"
 
     assert result.returncode == 0, result.stderr
     assert _calls(tmp_path)[0] == _expected_binstall_call(
-        merman_bin_dir, "0.7.0", target
+        merman_bin_dir, "0.8.0", target
     )
     path_lines = (tmp_path / "github-path").read_text(encoding="utf-8").splitlines()
     if runner_os == "Windows":
         assert path_lines == [
-            r"C:\runner\cache\merman\0.7.0\bin",
+            r"C:\runner\cache\merman\0.8.0\bin",
             r"C:\Users\runneradmin\.local\bin",
         ]
     else:
@@ -458,13 +459,13 @@ def test_install_failure_stops_nixie_and_does_not_export_path(tmp_path: Path) ->
     """A failed binary install must stop before Nixie and PATH publication."""
     options = _InstallOptions(merman_cached=False, merman_install_status=17)
     result = _run_install_script(tmp_path, options)
-    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.7.0" / "bin"
+    merman_bin_dir = tmp_path / "cache-home" / "merman" / "0.8.0" / "bin"
 
     assert result.returncode == 17
     assert "Merman binary installation failed" in result.stderr
     assert _calls(tmp_path) == [
         _expected_binstall_call(
-            merman_bin_dir, "0.7.0", SUPPORTED_TARGETS[("Linux", "X64")]
+            merman_bin_dir, "0.8.0", SUPPORTED_TARGETS[("Linux", "X64")]
         )
     ]
     _assert_github_path_empty(tmp_path)
@@ -517,7 +518,7 @@ def test_install_script_rejects_an_unsupported_runner_target(tmp_path: Path) -> 
     """Report unsupported operating-system and architecture pairs clearly."""
     result = _run_install_script(
         tmp_path,
-        _InstallOptions(merman_cached=False, runner_arch="ARM64"),
+        _InstallOptions(merman_cached=False, runner_os="Windows", runner_arch="ARM64"),
     )
 
     assert result.returncode == 1

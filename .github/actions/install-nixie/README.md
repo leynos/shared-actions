@@ -12,7 +12,7 @@ compiling Merman from source.
 | Name             | Type     | Description                           | Required | Default |
 | ---------------- | -------- | ------------------------------------- | -------- | ------- |
 | `nixie-version`  | `string` | Nixie CLI version to install          | no       | `1.1.0` |
-| `merman-version` | `string` | Numeric Merman CLI version to install | no       | `0.7.0` |
+| `merman-version` | `string` | Numeric Merman CLI version to install | no       | `0.8.0` |
 | `python-version` | `string` | Python version used to install Nixie  | no       | `3.14`  |
 
 ## Outputs
@@ -72,13 +72,13 @@ To override the Nixie and Python pins:
   zeroes except for a component equal to zero.
 - **Merman installation**: `merman-version` must have the numeric
   `major.minor.patch` form, with no leading zeroes except for a zero component.
-  The action recognizes `Linux/X64`, `macOS/X64`, `macOS/ARM64`, and
-  `Windows/X64`, and passes the corresponding target triple to cargo-binstall.
-  Merman `0.7.0` publishes binary assets for all four targets. Other accepted
-  versions must also publish a compatible prebuilt binary; otherwise
-  installation fails with a clear error. The action passes an exact version
-  requirement, disables cargo-binstall's `compile` strategy, and installs to
-  the version-specific directory
+  The action recognizes `Linux/X64`, `Linux/ARM64`, `macOS/X64`, `macOS/ARM64`,
+  and `Windows/X64`, and passes the corresponding target triple to
+  cargo-binstall. Merman `0.8.0` publishes binary assets for all five targets.
+  Other accepted versions must also publish a compatible prebuilt binary;
+  otherwise installation fails with a clear error. The action passes an exact
+  version requirement, disables cargo-binstall's `compile` strategy, and
+  installs to the version-specific directory
   `${XDG_CACHE_HOME:-${HOME}/.cache}/merman/<version>/bin` (`.exe` on Windows).
   Cache reuse requires an executable whose `--version` output contains the
   exact requested version token. A mismatched or unusable cache entry is

@@ -3412,20 +3412,21 @@ conditionally bootstraps cargo-binstall 1.22.0 through the pinned upstream
 action. The later CLI installation step checks for `uv` and Cargo, and fails
 before installing Merman or Nixie if either is absent. The action exposes three
 pins: `nixie-version` defaults to `1.1.0`, `merman-version` defaults to
-`0.7.0`, and `python-version` defaults to `3.14`. Keep those public inputs and
+`0.8.0`, and `python-version` defaults to `3.14`. Keep those public inputs and
 their defaults synchronized with the action README and users' guide.
 
 Merman is installed through `cargo-binstall`, with the strategy that compiles
 from source disabled. The action accepts any numeric `major.minor.patch`
-`merman-version`, maps `Linux/X64`, `macOS/X64`, `macOS/ARM64`, and
-`Windows/X64` to the matching target triple, and passes an exact `=` version
-requirement. A version with no compatible prebuilt release fails closed rather
-than compiling; do not add a source-build or `cargo install` fallback. The
-action stores Merman at `${XDG_CACHE_HOME:-${HOME}/.cache}/merman/<version>/bin`
-(`.exe` on Windows) and reuses an entry only when it runs and reports the
-exact requested version; a mismatched or unusable entry is removed and
-reconciled through `cargo-binstall`. Callers that persist the action's cache
-must include `${XDG_CACHE_HOME:-${HOME}/.cache}/merman`.
+`merman-version`, maps `Linux/X64`, `Linux/ARM64`, `macOS/X64`, `macOS/ARM64`,
+and `Windows/X64` to the matching target triple, and passes an exact `=`
+version requirement. A version with no compatible prebuilt release fails closed
+rather than compiling; do not add a source-build or `cargo install` fallback.
+The action stores Merman at
+`${XDG_CACHE_HOME:-${HOME}/.cache}/merman/<version>/bin` (`.exe` on Windows)
+and reuses an entry only when it runs and reports the exact requested version;
+a mismatched or unusable entry is removed and reconciled through
+`cargo-binstall`. Callers that persist the action's cache must include
+`${XDG_CACHE_HOME:-${HOME}/.cache}/merman`.
 
 The release lookup is authenticated with the job token, which the step maps
 under `MERMAN_GITHUB_TOKEN` rather than `GITHUB_TOKEN`. The fragment captures

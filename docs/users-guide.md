@@ -1008,7 +1008,7 @@ The repository must be checked out before invoking this local action. The
 optional `version` input names the exact release (0.5.1 or later; the default
 is 0.6.1). The optional `binstall-version` input is deprecated and ignored: the
 `cargo-binstall` installed when the runner has none is always the one pinned by
-shared-actions' shared installer (v1.19.1). The optional `bin-dir` input
+shared-actions' shared installer (v1.24.0). The optional `bin-dir` input
 defaults to `~/.local/bin`; the executable lands there and the directory is
 appended to `GITHUB_PATH`, so later steps call `mdtablefix` by name.
 
@@ -1772,7 +1772,7 @@ command-line interface (CLI) binary for Mermaid validation. The runner must
 provide `uv` and Cargo on `PATH`; Windows runners must also provide Git Bash's
 `cygpath`. Before installation, the action runs `cargo binstall -V` as its
 availability probe. Only if that command fails does it bootstrap
-`cargo-binstall` 1.19.1 through the shared `install_binstall.sh` script (also
+`cargo-binstall` 1.24.0 through the shared `install_binstall.sh` script (also
 behind the `install-binstall` action), which verifies the upstream installer's
 SHA-256 before running it. The later installation step checks for `uv` and
 Cargo; if either is absent, the bootstrap may already have run, but the action

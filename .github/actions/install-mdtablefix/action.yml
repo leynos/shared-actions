@@ -18,10 +18,10 @@ inputs:
   binstall-version:
     description: >-
       Deprecated and ignored. cargo-binstall is installed by shared-actions'
-      single pinned installer (v1.19.1, checksum-verified) when the runner has
+      single pinned installer (v1.24.0, checksum-verified) when the runner has
       none, whatever this says. Kept so existing callers do not break.
     required: false
-    default: "1.19.1"
+    default: "1.24.0"
   sha256:
     description: >-
       Optional SHA-256 (64 hexadecimal digits) of the mdtablefix executable

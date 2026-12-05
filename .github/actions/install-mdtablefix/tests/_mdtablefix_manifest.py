@@ -41,7 +41,7 @@ BINSTALL_FAILURE_STEP_NAME = "Report cargo-binstall provisioning failure"
 BINSTALL_SCRIPT_NAME = "install_binstall.sh"
 
 #: The cargo-binstall release that script installs.
-BINSTALL_ACTION_VERSION = "1.19.1"
+BINSTALL_ACTION_VERSION = "1.24.0"
 
 #: The CLI override that neutralizes mdtablefix 0.5.0's ``bin-dir = "."``.
 BIN_DIR_OVERRIDE = "{ bin }{ binary-ext }"

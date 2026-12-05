@@ -13,7 +13,7 @@ import yaml
 
 ACTION_PATH = Path(__file__).resolve().parents[1] / "action.yml"
 SCRIPT_PATH = Path(__file__).resolve().parents[3] / "scripts" / "install_binstall.sh"
-PINNED_VERSION = "1.19.1"
+PINNED_VERSION = "1.24.0"
 PINNED_SHA256 = "d3a93702160e0ec03e2a4e996855db1f01adee801fb84a43add24e0877ef8eae"
 
 _SHEBANG = "#!/usr/bin/env bash\nset -euo pipefail\n"

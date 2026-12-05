@@ -69,10 +69,10 @@ step: the downloaded installer runs in a child shell and reads
 `BINSTALL_VERSION` from the environment. A plain shell variable is not
 inherited, which makes the installer fall back to `releases/latest`. You can
 obtain the new checksum by replacing `VERSION` with the desired tag (for
-example, `v1.19.1`) and running:
+example, `v1.24.0`) and running:
 
 ```bash
-VERSION="v1.19.1"
+VERSION="v1.24.0"
 BASE_URL="https://raw.githubusercontent.com/cargo-bins/cargo-binstall"
 curl -fsSL "${BASE_URL}/${VERSION}/install-from-binstall-release.sh" \
   | shasum -a 256 | awk '{print $1}'

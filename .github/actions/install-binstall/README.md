@@ -40,5 +40,5 @@ Otherwise it downloads `install-from-binstall-release.sh` from the pinned
 cargo-binstall tag over TLS, refuses to run it unless its SHA-256 equals the
 pinned digest, runs it, puts `${CARGO_HOME:-$HOME/.cargo}/bin` on `PATH` and
 `GITHUB_PATH`, and fails unless `cargo-binstall -V` reports the pinned version
-(currently v1.19.1). To move the pin, change `BINSTALL_VERSION` and
+(currently v1.24.0). To move the pin, change `BINSTALL_VERSION` and
 `BINSTALL_SHA256` in the script together.

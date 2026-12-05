@@ -14,7 +14,7 @@ ACTION_PATH = Path(__file__).resolve().parents[1] / "action.yml"
 BINSTALL_SCRIPT_PATH = (
     Path(__file__).resolve().parents[3] / "scripts" / "install_binstall.sh"
 )
-PINNED_BINSTALL_VERSION = "1.19.1"
+PINNED_BINSTALL_VERSION = "1.24.0"
 PINNED_BINSTALL_TAG = f"v{PINNED_BINSTALL_VERSION}"
 PINNED_BINSTALL_SHA256 = (
     "d3a93702160e0ec03e2a4e996855db1f01adee801fb84a43add24e0877ef8eae"

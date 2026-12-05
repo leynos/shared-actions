@@ -114,7 +114,7 @@ name on `PATH`. A Cargo subcommand shim can exist and still be unusable, which
 is the presence-probe defect recorded in issue #420. When the probe fails, the
 shared installer script (`.github/scripts/install_binstall.sh`, also run by
 `setup-rust`, `install-binstall` and `install-nixie`) installs the one pinned
-cargo-binstall, v1.19.1, after verifying the installer's SHA-256. A composite
+cargo-binstall, v1.24.0, after verifying the installer's SHA-256. A composite
 action cannot make a step conditional on a shell result directly, so the probe
 publishes a step output and the install step carries an `if:` over it.
 
@@ -149,7 +149,7 @@ at most one `install-mdtablefix.checksum` line.
 | Name               | Type   | Description                                               | Required | Default        |
 | ------------------ | ------ | --------------------------------------------------------- | -------- | -------------- |
 | `version`          | string | Exact version to install; 0.5.1 or later                  | no       | `0.6.1`        |
-| `binstall-version` | string | Deprecated and ignored; the shared installer pins v1.19.1 | no       | `1.19.1`       |
+| `binstall-version` | string | Deprecated and ignored; the shared installer pins v1.24.0 | no       | `1.24.0`       |
 | `sha256`           | string | Executable's SHA-256 for this platform; else published    | no       | empty          |
 | `bin-dir`          | string | Directory receiving the executable, added to `PATH`       | no       | `~/.local/bin` |
 

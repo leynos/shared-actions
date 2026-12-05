@@ -19,7 +19,7 @@ not cryptographic verification of the executable's contents.
 
 - Probe `cargo binstall -V` and, only when the subcommand is unavailable, run
   the shared checksum-verified installer script
-  (`.github/scripts/install_binstall.sh`, cargo-binstall v1.19.1). It replaced
+  (`.github/scripts/install_binstall.sh`, cargo-binstall v1.24.0). It replaced
   the `cargo-bins/cargo-binstall` action so that one place installs
   cargo-binstall for every action here.
 - Install `merman-cli` at the exact validated numeric version and selected

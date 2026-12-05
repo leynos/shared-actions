@@ -20,7 +20,7 @@ set -euo pipefail
 # Keep BINSTALL_VERSION and BINSTALL_SHA256 in sync; update both together.
 # To refresh the checksum:
 #   curl -fsSL "$INSTALLER_URL" | shasum -a 256 | awk '{print $1}'
-export BINSTALL_VERSION="v1.19.1"
+export BINSTALL_VERSION="v1.24.0"
 BINSTALL_SHA256="d3a93702160e0ec03e2a4e996855db1f01adee801fb84a43add24e0877ef8eae"
 INSTALLER_URL="https://raw.githubusercontent.com/cargo-bins/cargo-binstall/${BINSTALL_VERSION}/install-from-binstall-release.sh"
 

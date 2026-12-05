@@ -3414,7 +3414,7 @@ which would run the whole test suite.
 
 The composite action boundary is `.github/actions/install-nixie/action.yml`. It
 requires `uv` and Cargo on `PATH`. It first probes `cargo binstall -V` and
-conditionally bootstraps cargo-binstall 1.19.1 through the shared
+conditionally bootstraps cargo-binstall 1.24.0 through the shared
 `.github/scripts/install_binstall.sh`, the one installer that `setup-rust`,
 `install-binstall`, `install-nixie` and `install-mdtablefix` all run. The later
 CLI installation step checks for `uv` and Cargo, and fails before installing
@@ -3543,7 +3543,7 @@ recorded in issue #420. A composite action cannot make a `uses:` step
 conditional on a shell result directly, so the probe writes an
 `install-binstall` step output and the install step carries an `if:` over it.
 The install step runs the shared `.github/scripts/install_binstall.sh`, which
-pins cargo-binstall v1.19.1 and the installer's SHA-256; the `binstall-version`
+pins cargo-binstall v1.24.0 and the installer's SHA-256; the `binstall-version`
 input is validated but ignored.
 
 That installer step is the only one whose failure the action cannot annotate

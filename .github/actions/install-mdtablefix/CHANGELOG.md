@@ -6,7 +6,7 @@ this file.
 ## Unreleased
 
 - Install cargo-binstall with shared-actions' one checksum-verified installer
-  script (v1.19.1) instead of the upstream `cargo-bins/cargo-binstall` action.
+  script (v1.24.0) instead of the upstream `cargo-bins/cargo-binstall` action.
   `binstall-version` is still accepted and validated but is ignored.
 
 - Default `version` to 0.6.1. A caller that omitted `version` got 0.5.1, which

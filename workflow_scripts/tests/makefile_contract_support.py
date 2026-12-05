@@ -20,15 +20,16 @@ import json
 import os
 import shlex
 import shutil
+import sys
 import typing as typ
 from pathlib import Path
 
+import pytest
 import yaml
 from plumbum import local
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-_MAKEUTIL_REVISION: typ.Final = "7ab9b7b73a8f50ef1d3df548c7def7b94db35ba2"
-_MAKEUTIL_TOOLCHAIN: typ.Final = "nightly-2026-05-28"
+_MAKEUTIL_VERSION: typ.Final = "0.1.2"
 _GNU_MAKE_INSTALL_TOKENS: typ.Final = (
     "choco",
     "install",
@@ -36,15 +37,8 @@ _GNU_MAKE_INSTALL_TOKENS: typ.Final = (
     "--no-progress",
     "--yes",
 )
-_MAKEUTIL_ACTION_REFERENCE: typ.Final = "./.github/actions/install-makeutil-from-source"
-_MAKEUTIL_ACTION_INPUTS: typ.Final = {
-    "makeutil-revision": "${{ env.MAKEUTIL_REVISION }}",
-    "makeutil-toolchain": "${{ env.MAKEUTIL_TOOLCHAIN }}",
-}
-_MAKEUTIL_ACTION_ENVIRONMENT: typ.Final = {
-    "MAKEUTIL_REVISION": "${{ inputs.makeutil-revision }}",
-    "MAKEUTIL_TOOLCHAIN": "${{ inputs.makeutil-toolchain }}",
-}
+_MAKEUTIL_ACTION_REFERENCE: typ.Final = "./.github/actions/install-makeutil"
+_MAKEUTIL_ACTION_INPUTS: typ.Final = {"version": _MAKEUTIL_VERSION}
 _TYPECHECK_COMMAND_PREFIX: typ.Final = (
     "$(UV)",
     "run",
@@ -109,25 +103,6 @@ _TYPECHECK_SECOND_RECIPE_TOKENS: typ.Final = (
     + _TYPECHECK_SECOND_EXTRA_PATH_TOKENS
     + _TYPECHECK_SECOND_SOURCE_PATHS
 )
-_MAKEUTIL_INSTALL_TOKENS: typ.Final = (
-    "rustup",
-    "toolchain",
-    "install",
-    "${MAKEUTIL_TOOLCHAIN}",
-    "--profile",
-    "minimal",
-    "RUSTFLAGS=-Zpolonius=next",
-    "cargo",
-    "+${MAKEUTIL_TOOLCHAIN}",
-    "install",
-    "--git",
-    "https://github.com/leynos/makeutil",
-    "--rev",
-    "${MAKEUTIL_REVISION}",
-    "--locked",
-    "--force",
-    "makeutil",
-)
 
 
 def _fail(message: str) -> typ.NoReturn:
@@ -167,6 +142,11 @@ def _makeutil_report() -> dict[str, object]:
     """Return Makeutil's complete Makefile parse report without caching it."""
     executable = shutil.which("makeutil")
     if executable is None:
+        if sys.platform != "linux":
+            pytest.skip(
+                "makeutil publishes Linux binaries only; the Makefile contract is "
+                "platform-independent and runs on the Linux legs"
+            )
         _fail("Makefile contract tests require makeutil on PATH")
     returncode, stdout, stderr = local[executable]["parse", "Makefile"].run(
         retcode=None, cwd=_REPOSITORY_ROOT
@@ -241,19 +221,6 @@ def _workflow_job(workflow_path: str, job_name: str) -> dict[str, object]:
     return _mapping(jobs.get(job_name), subject=f"{workflow_path} {job_name} job")
 
 
-def _makeutil_action() -> dict[str, object]:
-    """Return the local Makeutil composite-action manifest."""
-    return _mapping(
-        yaml.safe_load(
-            (
-                _REPOSITORY_ROOT
-                / ".github/actions/install-makeutil-from-source/action.yml"
-            ).read_text()
-        ),
-        subject="Makeutil composite action",
-    )
-
-
 def _sole_workflow_step(
     workflow_path: str, job_name: str, step_name: str
 ) -> dict[str, object]:
@@ -269,14 +236,6 @@ def _sole_workflow_step(
             f"{len(matches)}"
         )
     return matches[0]
-
-
-def _assert_makeutil_installation(command: object, *, contract: str) -> None:
-    """Assert that a workflow command installs the pinned Makeutil parser."""
-    if not isinstance(command, str):
-        _fail(f"{contract} must provide a shell command")
-    if tuple(shlex.split(_normalize_make_text(command))) != _MAKEUTIL_INSTALL_TOKENS:
-        _fail(f"{contract} must install the pinned Makeutil revision and toolchain")
 
 
 def _assert_gnu_make_installation(command: object, *, contract: str) -> None:

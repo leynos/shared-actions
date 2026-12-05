@@ -306,19 +306,13 @@ macOS or WSL; the vendored helper's Windows locking is gone with it (tracked in
 [df12-python-lints#80](https://github.com/leynos/df12-python-lints/issues/80)).
 
 The Makefile contract tests parse the Makefile with Makeutil. `make test`
-requires Makeutil before executing the suite. Bootstrap the pinned local parser
-with:
-
-```shell
-rustup toolchain install nightly-2026-05-28 --profile minimal
-RUSTFLAGS="-Zpolonius=next" cargo +nightly-2026-05-28 install \
-  --git https://github.com/leynos/makeutil \
-  --rev 7ab9b7b73a8f50ef1d3df548c7def7b94db35ba2 \
-  --locked --force makeutil
-```
-
-The full-suite and coverage CI jobs install this same revision and toolchain
-independently before invoking pytest.
+requires Makeutil before executing the suite. Install the released parser by
+downloading the `makeutil` 0.1.2 archive for your platform from
+<https://github.com/leynos/makeutil/releases/tag/v0.1.2> and putting the binary
+on `PATH`; makeutil is never built from source. The Linux coverage jobs install
+the same version with the `install-makeutil` action. Makeutil publishes Linux
+binaries only, so the macOS and Windows legs skip the parser-backed Makefile
+contract tests, which are platform-independent and run on the Linux legs.
 
 ## `setup-uv` Pinning
 

@@ -263,11 +263,9 @@ runs:
       # installer step is the only thing that can have failed between the two.
       if: ${{ failure() && steps.probe.outputs.install-binstall == 'true' }}
       shell: bash
-      env:
-        MDTABLEFIX_BINSTALL_VERSION: ${{ steps.validate-inputs.outputs.binstall-version }}
       run: |
         set -euo pipefail
-        echo "::error title=Install mdtablefix failed::cargo-binstall ${MDTABLEFIX_BINSTALL_VERSION} could not be installed, so mdtablefix cannot be obtained without building from source" >&2
+        echo "::error title=Install mdtablefix failed::cargo-binstall could not be installed, so mdtablefix cannot be obtained without building from source" >&2
         if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
           printf '%s\n' "install-mdtablefix.result=binstall-unavailable" >> "$GITHUB_STEP_SUMMARY"
         fi

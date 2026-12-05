@@ -279,6 +279,9 @@ runs:
       # The one pinned, checksum-verified installer for cargo-binstall lives in
       # .github/scripts/install_binstall.sh, which install-binstall,
       # install-nixie and install-mdtablefix run as well.
+      env:
+        # Always install the pin, even if the caller's environment says to probe.
+        BINSTALL_PROBE: "false"
       run: bash "${{ github.action_path }}/../../scripts/install_binstall.sh"
       shell: bash
     - name: Install uv

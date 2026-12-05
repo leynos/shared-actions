@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses as dc
 import os
 import shutil
 import subprocess
@@ -66,22 +67,25 @@ def _broken_binstall(stubs: Path) -> None:
     _write(stubs / "cargo", "exit 127\n")
 
 
-def _run(
-    tmp_path: Path,
-    *,
-    probe: str | None,
-    present: str | None = None,
-    sha256: str = PINNED_SHA256,
-    reported_version: str = PINNED_VERSION,
-) -> subprocess.CompletedProcess[str]:
+@dc.dataclass(frozen=True)
+class _Opts:
+    """Describe one installer run: the probe flag and the stubbed world."""
+
+    probe: str | None
+    present: str | None = None
+    sha256: str = PINNED_SHA256
+    reported_version: str = PINNED_VERSION
+
+
+def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
     """Run the script under stubs and return the completed process."""
     bash = shutil.which("bash")
     if bash is None:
         pytest.skip("bash not found on PATH")
     stubs = tmp_path / "stubs"
-    _install_stubs(stubs, sha256=sha256, reported_version=reported_version)
-    if present is not None:
-        _usable_binstall(stubs, present)
+    _install_stubs(stubs, sha256=opts.sha256, reported_version=opts.reported_version)
+    if opts.present is not None:
+        _usable_binstall(stubs, opts.present)
     else:
         _broken_binstall(stubs)
     cargo_home = tmp_path / "cargo-home"
@@ -94,8 +98,8 @@ def _run(
         "GITHUB_OUTPUT": (tmp_path / "output").as_posix(),
         "GITHUB_PATH": (tmp_path / "path").as_posix(),
     }
-    if probe is not None:
-        env["BINSTALL_PROBE"] = probe
+    if opts.probe is not None:
+        env["BINSTALL_PROBE"] = opts.probe
     return subprocess.run(  # noqa: S603,TID251 - exercise the shared script.
         [bash, SCRIPT_PATH.as_posix()],
         cwd=tmp_path,
@@ -135,7 +139,7 @@ def test_manifest_runs_the_shared_script_and_probes_unless_forced() -> None:
 
 def test_a_working_binstall_is_left_alone_when_probing(tmp_path: Path) -> None:
     """A usable cargo-binstall of any version skips the download and the install."""
-    result = _run(tmp_path, probe="true", present="1.2.3")
+    result = _run(tmp_path, _Opts(probe="true", present="1.2.3"))
 
     assert result.returncode == 0, result.stderr
     assert not any(call.startswith(("curl", "installer")) for call in _calls(tmp_path))
@@ -151,7 +155,7 @@ def test_an_absent_or_unusable_binstall_is_installed_at_the_pin(
     tmp_path: Path, probe: str | None
 ) -> None:
     """Without a usable cargo-binstall the pinned version is installed and verified."""
-    result = _run(tmp_path, probe=probe)
+    result = _run(tmp_path, _Opts(probe=probe))
 
     assert result.returncode == 0, result.stderr
     calls = _calls(tmp_path)
@@ -171,7 +175,7 @@ def test_without_the_probe_a_present_binstall_is_still_reinstalled(
     tmp_path: Path,
 ) -> None:
     """setup-rust keeps its always-install behaviour: no probe means no skip."""
-    result = _run(tmp_path, probe=None, present="1.2.3")
+    result = _run(tmp_path, _Opts(probe=None, present="1.2.3"))
 
     assert result.returncode == 0, result.stderr
     assert "installer" in _calls(tmp_path)
@@ -180,7 +184,7 @@ def test_without_the_probe_a_present_binstall_is_still_reinstalled(
 
 def test_a_digest_mismatch_refuses_to_run_the_installer(tmp_path: Path) -> None:
     """An installer whose digest differs from the pin is never executed."""
-    result = _run(tmp_path, probe="true", sha256="0" * 64)
+    result = _run(tmp_path, _Opts(probe="true", sha256="0" * 64))
 
     assert result.returncode != 0
     assert "checksum mismatch" in result.stderr
@@ -189,7 +193,7 @@ def test_a_digest_mismatch_refuses_to_run_the_installer(tmp_path: Path) -> None:
 
 def test_a_wrong_installed_version_fails(tmp_path: Path) -> None:
     """The step fails when the installed binary reports another version."""
-    result = _run(tmp_path, probe="true", reported_version="9.9.9")
+    result = _run(tmp_path, _Opts(probe="true", reported_version="9.9.9"))
 
     assert result.returncode != 0
     assert f"expected {PINNED_VERSION}" in result.stderr
@@ -197,7 +201,7 @@ def test_a_wrong_installed_version_fails(tmp_path: Path) -> None:
 
 def test_the_installer_url_uses_the_pinned_tag_over_tls(tmp_path: Path) -> None:
     """The download is pinned to the tag and forced to HTTPS and TLS 1.2."""
-    result = _run(tmp_path, probe="true")
+    result = _run(tmp_path, _Opts(probe="true"))
 
     assert result.returncode == 0, result.stderr
     (curl_call,) = [call for call in _calls(tmp_path) if call.startswith("curl")]

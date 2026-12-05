@@ -37,7 +37,12 @@ write_outputs() {
 
 if [ "${BINSTALL_PROBE:-}" = "true" ] && cargo binstall -V >/dev/null 2>&1; then
   present_version="$(cargo binstall -V)"
-  present_path="$(command -v cargo-binstall || true)"
+  # Cargo finds subcommands in ${CARGO_HOME:-$HOME/.cargo}/bin before PATH, so
+  # report that executable when it exists, as the install branch does.
+  present_path="${CARGO_HOME:-$HOME/.cargo}/bin/cargo-binstall"
+  if [ ! -x "$present_path" ]; then
+    present_path="$(command -v cargo-binstall || true)"
+  fi
   echo "cargo-binstall ${present_version} already present; skipping install"
   write_outputs false "$present_version" "$present_path"
   exit 0

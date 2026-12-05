@@ -51,7 +51,7 @@ class _InstallOptions:
     cached_merman_exit_status: int = 0
     cached_merman_executable: bool = True
     cached_merman_directory: bool = False
-    merman_version: str = "0.7.0"
+    merman_version: str = "0.8.0"
     installed_merman_version: str | None = None
     installed_merman_exit_status: int = 0
     install_creates_merman: bool = True

@@ -31,18 +31,16 @@ STEP_NAMES = (
     "Verify mdtablefix",
 )
 
-#: The step that delegates to the upstream cargo-binstall installer.
+#: The step that runs the shared cargo-binstall installer script.
 BINSTALL_STEP_NAME = "Install cargo-binstall"
 
-#: The step that annotates a failure of that upstream installer.
+#: The step that annotates a failure of that installer.
 BINSTALL_FAILURE_STEP_NAME = "Report cargo-binstall provisioning failure"
 
-#: The pinned upstream reference, commit SHA and all.
-BINSTALL_ACTION_REF = (
-    "cargo-bins/cargo-binstall@422f3094be6a0843857aa008b499caaf6bce0da8"
-)
+#: The shared script that installs cargo-binstall for every installer.
+BINSTALL_SCRIPT_NAME = "install_binstall.sh"
 
-#: The cargo-binstall release the pinned SHA tags.
+#: The cargo-binstall release that script installs.
 BINSTALL_ACTION_VERSION = "1.24.0"
 
 #: The CLI override that neutralizes mdtablefix 0.5.0's ``bin-dir = "."``.

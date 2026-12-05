@@ -1,0 +1,30 @@
+name: Install cargo-binstall
+description: >
+  Install the pinned, checksum-verified cargo-binstall, skipping the install
+  when a working cargo-binstall is already on the runner.
+inputs:
+  force:
+    description: >
+      Install the pinned cargo-binstall even when `cargo binstall -V` already
+      works.
+    required: false
+    default: "false"
+outputs:
+  installed:
+    description: "`true` when this run installed cargo-binstall, `false` when one was already present"
+    value: ${{ steps.install.outputs.installed }}
+  version:
+    description: Version reported by `cargo binstall -V`
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: Path of the cargo-binstall executable
+    value: ${{ steps.install.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - name: Install cargo-binstall
+      id: install
+      shell: bash
+      env:
+        BINSTALL_PROBE: ${{ inputs.force == 'true' && 'false' || 'true' }}
+      run: bash "${{ github.action_path }}/../../scripts/install_binstall.sh"

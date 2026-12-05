@@ -84,7 +84,7 @@ jobs:
           output-path: coverage.xml
           format: cobertura
           use-cargo-nextest: 'false'
-          pytest-workers: ''
+          pytest-workers: auto
           with-ratchet: 'true'
           # `python-source: workflow_scripts` narrows the measured population, so
           # the percentages in the unscoped baseline written by earlier main runs

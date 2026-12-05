@@ -17,10 +17,11 @@ inputs:
     default: "0.6.1"
   binstall-version:
     description: >-
-      Version of cargo-binstall to install when the runner has none. Ignored
-      when cargo-binstall is already present.
+      Deprecated and ignored. cargo-binstall is installed by shared-actions'
+      single pinned installer (v1.19.1, checksum-verified) when the runner has
+      none, whatever this says. Kept so existing callers do not break.
     required: false
-    default: "1.24.0"
+    default: "1.19.1"
   sha256:
     description: >-
       Optional SHA-256 (64 hexadecimal digits) of the mdtablefix executable
@@ -247,18 +248,19 @@ runs:
 
     - name: Install cargo-binstall
       if: ${{ steps.probe.outputs.install-binstall == 'true' }}
-      uses: cargo-bins/cargo-binstall@422f3094be6a0843857aa008b499caaf6bce0da8 # v1.24.0
-      with:
-        version: ${{ steps.validate-inputs.outputs.binstall-version }}
+      shell: bash
+      env:
+        BINSTALL_PROBE: "false"
+      run: bash "${{ github.action_path }}/../../scripts/install_binstall.sh"
 
     - name: Report cargo-binstall provisioning failure
-      # The upstream installer is the one step whose failure this action cannot
-      # annotate from inside. Without this step a bad `binstall-version`, or a
-      # failed download, would stop the composite with no
+      # The shared installer is the one step whose failure this action cannot
+      # annotate from inside. Without this step a failed download or a checksum
+      # mismatch would stop the composite with no
       # `install-mdtablefix.result` line at all, breaking the guarantee that
       # every run reports exactly one outcome. The condition is narrow: the
       # probe publishes `install-binstall` only when it succeeded, and the
-      # upstream step is the only thing that can have failed between the two.
+      # installer step is the only thing that can have failed between the two.
       if: ${{ failure() && steps.probe.outputs.install-binstall == 'true' }}
       shell: bash
       env:

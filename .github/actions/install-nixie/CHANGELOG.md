@@ -2,6 +2,8 @@
 
 ## v1.0.0 (Unreleased)
 
+- Install cargo-binstall with shared-actions' one checksum-verified installer
+  script (v1.19.1) instead of the upstream `cargo-bins/cargo-binstall` action.
 - Prune interpreter-bound script environments restored by the calling workflow
   before installing Nixie through uv.
 - Add pinned Nixie and Merman command-line interface (CLI) installation.

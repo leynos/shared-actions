@@ -3414,12 +3414,14 @@ which would run the whole test suite.
 
 The composite action boundary is `.github/actions/install-nixie/action.yml`. It
 requires `uv` and Cargo on `PATH`. It first probes `cargo binstall -V` and
-conditionally bootstraps cargo-binstall 1.22.0 through the pinned upstream
-action. The later CLI installation step checks for `uv` and Cargo, and fails
-before installing Merman or Nixie if either is absent. The action exposes three
-pins: `nixie-version` defaults to `1.1.0`, `merman-version` defaults to
-`0.7.0`, and `python-version` defaults to `3.14`. Keep those public inputs and
-their defaults synchronized with the action README and users' guide.
+conditionally bootstraps cargo-binstall 1.19.1 through the shared
+`.github/scripts/install_binstall.sh`, the one installer that `setup-rust`,
+`install-binstall`, `install-nixie` and `install-mdtablefix` all run. The later
+CLI installation step checks for `uv` and Cargo, and fails before installing
+Merman or Nixie if either is absent. The action exposes three pins:
+`nixie-version` defaults to `1.1.0`, `merman-version` defaults to `0.7.0`, and
+`python-version` defaults to `3.14`. Keep those public inputs and their
+defaults synchronized with the action README and users' guide.
 
 Merman is installed through `cargo-binstall`, with the strategy that compiles
 from source disabled. The action accepts any numeric `major.minor.patch`
@@ -3539,13 +3541,12 @@ exists, which is the failure `install-whitaker` had to be corrected for.
 reports a Cargo subcommand shim that cannot run as present, which is the defect
 recorded in issue #420. A composite action cannot make a `uses:` step
 conditional on a shell result directly, so the probe writes an
-`install-binstall` step output and the `uses:` step carries an `if:` over it.
-The upstream installer is pinned by commit SHA
-(`cargo-bins/cargo-binstall@422f3094be6a0843857aa008b499caaf6bce0da8`, v1.24.0)
-with the release named in a trailing comment, and receives the validated
-`binstall-version` input.
+`install-binstall` step output and the install step carries an `if:` over it.
+The install step runs the shared `.github/scripts/install_binstall.sh`, which
+pins cargo-binstall v1.19.1 and the installer's SHA-256; the `binstall-version`
+input is validated but ignored.
 
-That upstream step is the only one whose failure the action cannot annotate
+That installer step is the only one whose failure the action cannot annotate
 from inside, so a step guarded by `failure()` and the probe's
 `install-binstall` output follows it and reports
 `install-mdtablefix.result=binstall-unavailable`. The guard is narrow because

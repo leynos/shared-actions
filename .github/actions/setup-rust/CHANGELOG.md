@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Run the shared `.github/scripts/install_binstall.sh` for the
+  `Install cargo-binstall` step. The pinned version (v1.19.1) and digest are
+  unchanged; they now live in the one script that `install-binstall`,
+  `install-nixie` and `install-mdtablefix` also run.
+
 - Never archive or reuse an interpreter-bound uv script environment. `uv run`
   builds each PEP 723 script environment under `environments-v2`, bound to the
   interpreter that built it. A cache restored on a runner whose Python patch

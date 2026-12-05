@@ -276,58 +276,10 @@ runs:
         rustflags: ${{ inputs.rustflags }}
     - name: Install cargo-binstall
       if: ${{ inputs.install-binstall == 'true' }}
-      run: |
-        set -euo pipefail
-        # Keep BINSTALL_VERSION and BINSTALL_SHA256 in sync; update both together.
-        # To refresh the checksum: curl -fsSL "$INSTALLER_URL" | shasum -a 256 | awk '{print $1}'
-        export BINSTALL_VERSION="v1.19.1"
-        BINSTALL_SHA256="d3a93702160e0ec03e2a4e996855db1f01adee801fb84a43add24e0877ef8eae"
-        INSTALLER_URL="https://raw.githubusercontent.com/cargo-bins/cargo-binstall/${BINSTALL_VERSION}/install-from-binstall-release.sh"
-        INSTALLER_PATH="$(mktemp)"
-        trap 'rm -f "$INSTALLER_PATH"' EXIT
-        curl -fsSL --proto '=https' --tlsv1.2 "$INSTALLER_URL" -o "$INSTALLER_PATH"
-        if [ ! -s "$INSTALLER_PATH" ]; then
-          echo "cargo-binstall installer download failed or empty" >&2
-          exit 1
-        fi
-        if command -v sha256sum >/dev/null 2>&1; then
-          ACTUAL_SHA256="$(sha256sum "$INSTALLER_PATH" | awk '{print $1}')"
-        else
-          ACTUAL_SHA256="$(shasum -a 256 "$INSTALLER_PATH" | awk '{print $1}')"
-        fi
-        if [ "$ACTUAL_SHA256" != "$BINSTALL_SHA256" ]; then
-          echo "cargo-binstall install script checksum mismatch: $ACTUAL_SHA256" >&2
-          exit 1
-        fi
-        bash "$INSTALLER_PATH"
-        # The cargo-binstall installer respects CARGO_HOME and writes
-        # cargo-binstall into ${CARGO_HOME:-$HOME/.cargo}/bin, so the same
-        # resolution gives us the absolute path to the freshly installed binary.
-        cargo_home_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
-        echo "cargo-binstall: resolved cargo_home_bin=${cargo_home_bin}"
-        if [ -n "${GITHUB_PATH:-}" ]; then
-          echo "$cargo_home_bin" >> "$GITHUB_PATH"
-          echo "cargo-binstall: appended ${cargo_home_bin} to GITHUB_PATH"
-        else
-          echo "cargo-binstall: GITHUB_PATH not set; skipping GITHUB_PATH append"
-        fi
-        case ":$PATH:" in
-          *":$cargo_home_bin:"*)
-            echo "cargo-binstall: ${cargo_home_bin} already on PATH; skipping prepend"
-            ;;
-          *)
-            export PATH="$cargo_home_bin:$PATH"
-            echo "cargo-binstall: prepended ${cargo_home_bin} to PATH"
-            ;;
-        esac
-        cargo_binstall="$cargo_home_bin/cargo-binstall"
-        binstall_ver="${BINSTALL_VERSION#v}"
-        if ! "$cargo_binstall" -V | grep -qF "$binstall_ver"; then
-          echo "cargo-binstall version verification failed: expected $binstall_ver" >&2
-          "$cargo_binstall" -V >&2
-          exit 1
-        fi
-        echo "cargo-binstall $("$cargo_binstall" -V) verified"
+      # The one pinned, checksum-verified installer for cargo-binstall lives in
+      # .github/scripts/install_binstall.sh, which install-binstall,
+      # install-nixie and install-mdtablefix run as well.
+      run: bash "${{ github.action_path }}/../../scripts/install_binstall.sh"
       shell: bash
     - name: Install uv
       id: setup-uv

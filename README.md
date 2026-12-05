@@ -61,6 +61,12 @@ These are scripts that a repository copies, not published actions.
 
 ## Development
 
+The proposed
+[crates.io trusted publishing design](docs/crates-io-trusted-publishing-design.md)
+defines candidate handoff, shared components, and caller-owned release policy.
+The [implementation roadmap](docs/roadmap.md) records the delivery tasks and
+their dependencies on Lading. These components are not available actions yet.
+
 Format, validate and test the repository:
 
 ```sh

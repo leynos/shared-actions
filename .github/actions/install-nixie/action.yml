@@ -131,17 +131,17 @@ runs:
             ;;
         esac
 
-        # Merman 0.8.0 and later Linux binaries need glibc 2.38 (Ubuntu 24.04);
-        # Ubuntu 22.04 runners carry 2.35, so fail early with a usable message
-        # rather than at the version probe.
-        if [[ "${RUNNER_OS:-}" == "Linux" ]] \
-          && [[ "$(printf '%s\n' "0.8.0" "$MERMAN_VERSION" | sort -V | head -n1)" == "0.8.0" ]]; then
+        # A Merman release links against the glibc of the machine that built
+        # it: 0.8.0 and 0.12.2 need 2.38 (Ubuntu 24.04), while 0.7.0, 0.10.0 and
+        # 0.11.0 need only 2.35 (Ubuntu 22.04). The floor follows no version
+        # order, so it is reported when the binary fails to run, not guessed.
+        glibc_hint() {
+          local glibc_version
+          [[ "${RUNNER_OS:-}" == "Linux" ]] || return 0
           glibc_version="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
-          if [[ -n "$glibc_version" ]] \
-            && [[ "$(printf '%s\n' "2.38" "$glibc_version" | sort -V | head -n1)" != "2.38" ]]; then
-            input_error "merman-cli ${MERMAN_VERSION} needs glibc 2.38 or newer but this runner has ${glibc_version}; use an Ubuntu 24.04 runner or set merman-version to 0.7.0"
-          fi
-        fi
+          [[ -n "$glibc_version" ]] || return 0
+          printf ' (this runner has glibc %s; some Merman releases, such as 0.8.0 and 0.12.2, need glibc 2.38, so use an Ubuntu 24.04 runner or pick a release built against an older glibc)' "$glibc_version"
+        }
 
         merman_bin_dir="${XDG_CACHE_HOME:-${HOME}/.cache}/merman/${MERMAN_VERSION}/bin"
         merman_path="${merman_bin_dir}/${merman_executable}"
@@ -176,7 +176,7 @@ runs:
             exit 1
           fi
           if ! merman_version_is_usable; then
-            echo "::error title=Merman version mismatch::installed merman-cli did not report requested version ${MERMAN_VERSION}" >&2
+            echo "::error title=Merman version mismatch::installed merman-cli did not report requested version ${MERMAN_VERSION}$(glibc_hint)" >&2
             exit 1
           fi
         fi

@@ -75,6 +75,7 @@ class _Opts:
     present: str | None = None
     sha256: str = PINNED_SHA256
     reported_version: str = PINNED_VERSION
+    cargo_home_binstall: bool = False
 
 
 def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
@@ -89,6 +90,8 @@ def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
     else:
         _broken_binstall(stubs)
     cargo_home = tmp_path / "cargo-home"
+    if opts.cargo_home_binstall:
+        _usable_binstall(cargo_home / "bin", "9.9.9")
     env = {
         "PATH": f"{stubs}{os.pathsep}/usr/bin{os.pathsep}/bin",
         "HOME": tmp_path.as_posix(),
@@ -145,6 +148,18 @@ def test_a_working_binstall_is_left_alone_when_probing(tmp_path: Path) -> None:
     assert not any(call.startswith(("curl", "installer")) for call in _calls(tmp_path))
     outputs = _outputs(tmp_path)
     assert outputs["installed"] == "false"
+    assert outputs["version"] == "1.2.3"
+
+
+def test_the_reported_path_is_the_first_binstall_on_path(tmp_path: Path) -> None:
+    """Cargo runs the first PATH match, so the output names that executable."""
+    result = _run(
+        tmp_path, _Opts(probe="true", present="1.2.3", cargo_home_binstall=True)
+    )
+
+    assert result.returncode == 0, result.stderr
+    outputs = _outputs(tmp_path)
+    assert outputs["path"] == (tmp_path / "stubs" / "cargo-binstall").as_posix()
     assert outputs["version"] == "1.2.3"
 
 

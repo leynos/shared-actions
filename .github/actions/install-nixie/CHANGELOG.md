@@ -10,6 +10,8 @@
   release.
 - Default `merman-version` to `0.8.0`, the first stable release that publishes
   binaries for every supported target (the `0.7.0` default is replaced).
+- Fail early on Linux runners with glibc older than 2.38 when `merman-version`
+  is 0.8.0 or later; pin `0.7.0` or use an Ubuntu 24.04 runner there.
 - Install Merman with `cargo-binstall`, using only prebuilt binaries and exact
   version requirements. The default `0.8.0` pin publishes binaries for every
   supported target; unsupported versions and platforms, or a version without a

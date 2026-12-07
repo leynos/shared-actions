@@ -181,7 +181,12 @@ def _toolchain_install_lock() -> typ.Iterator[None]:
     except ImportError:  # pragma: no cover - Windows
         yield
         return
-    lock_path = Path(tempfile.gettempdir()) / "shared-actions-rustup-install.lock"
+    # One lock per user: a shared temporary directory may hold another user's
+    # file, which this process could not open.
+    lock_path = (
+        Path(tempfile.gettempdir())
+        / f"shared-actions-rustup-install-{os.getuid()}.lock"
+    )
     with lock_path.open("a+", encoding="utf-8") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         try:

@@ -56,7 +56,16 @@ def _usable_binstall(stubs: Path, version: str) -> None:
     stubs.mkdir(parents=True, exist_ok=True)
     _write(
         stubs / "cargo",
-        'if [ "$1" = binstall ]; then shift; exec cargo-binstall "$@"; fi\n',
+        # Cargo runs CARGO_HOME/bin first when it is off PATH, else PATH order.
+        'if [ "$1" = binstall ]; then shift\n'
+        '  case ":$PATH:" in\n'
+        '    *":$CARGO_HOME/bin:"*) exec cargo-binstall "$@" ;;\n'
+        "  esac\n"
+        '  if [ -x "$CARGO_HOME/bin/cargo-binstall" ]; then\n'
+        '    exec "$CARGO_HOME/bin/cargo-binstall" "$@"\n'
+        "  fi\n"
+        '  exec cargo-binstall "$@"\n'
+        "fi\n",
     )
     _write(stubs / "cargo-binstall", f"echo {version}\n")
 
@@ -77,6 +86,7 @@ class _Opts:
     reported_version: str = PINNED_VERSION
     cargo_home_binstall: bool = False
     cargo_home_on_path: bool = False
+    path_trailing_slash: bool = False
 
 
 def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
@@ -97,7 +107,14 @@ def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
         "PATH": os.pathsep.join(
             [
                 stubs.as_posix(),
-                *([(cargo_home / "bin").as_posix()] if opts.cargo_home_on_path else []),
+                *(
+                    [
+                        (cargo_home / "bin").as_posix()
+                        + ("/" if opts.path_trailing_slash else "")
+                    ]
+                    if opts.cargo_home_on_path
+                    else []
+                ),
                 "/usr/bin",
                 "/bin",
             ]
@@ -188,7 +205,9 @@ def test_the_reported_path_prefers_cargo_home_when_it_is_off_path(
     )
 
     assert result.returncode == 0, result.stderr
-    assert _outputs(tmp_path)["path"].endswith("/cargo-home/bin/cargo-binstall")
+    outputs = _outputs(tmp_path)
+    assert outputs["path"].endswith("/cargo-home/bin/cargo-binstall")
+    assert outputs["version"] == "9.9.9"
 
 
 @pytest.mark.parametrize(
@@ -259,3 +278,24 @@ def test_the_script_names_the_one_pinned_digest() -> None:
 
     assert f'BINSTALL_VERSION="v{PINNED_VERSION}"' in text
     assert PINNED_SHA256 in text
+
+
+def test_a_trailing_slash_on_the_path_entry_still_counts_as_on_path(
+    tmp_path: Path,
+) -> None:
+    """`CARGO_HOME/bin/` on PATH is the same directory as `CARGO_HOME/bin`."""
+    if os.name == "nt":
+        pytest.skip("PATH entries are converted by the shell on Windows")
+    result = _run(
+        tmp_path,
+        _Opts(
+            probe="true",
+            present="1.2.3",
+            cargo_home_binstall=True,
+            cargo_home_on_path=True,
+            path_trailing_slash=True,
+        ),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert _outputs(tmp_path)["path"].endswith("/stubs/cargo-binstall")

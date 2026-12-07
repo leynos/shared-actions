@@ -40,9 +40,10 @@ if [ "${BINSTALL_PROBE:-}" = "true" ] && cargo binstall -V >/dev/null 2>&1; then
   # Cargo searches ${CARGO_HOME:-$HOME/.cargo}/bin first when that directory is
   # not on PATH, and follows PATH order when it is, so report the executable
   # Cargo would run.
-  cargo_home_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+  cargo_home_bin="${CARGO_HOME:-$HOME/.cargo}"
+  cargo_home_bin="${cargo_home_bin%/}/bin"
   case ":$PATH:" in
-    *":$cargo_home_bin:"*) on_path=true ;;
+    *":$cargo_home_bin:"* | *":$cargo_home_bin/:"*) on_path=true ;;
     *) on_path=false ;;
   esac
   if [ "$on_path" = false ] && [ -x "$cargo_home_bin/cargo-binstall" ]; then

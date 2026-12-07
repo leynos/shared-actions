@@ -170,7 +170,7 @@ def _resolve_man_page(
 
 @contextlib.contextmanager
 def _toolchain_install_lock() -> typ.Iterator[None]:
-    """Serialise rustup toolchain installs across xdist workers.
+    """Serialise rustup toolchain use across xdist workers.
 
     Concurrent ``rustup toolchain install`` runs of one toolchain race on the
     shared ``~/.rustup`` directory ("Directory not empty"), so workers take an
@@ -198,6 +198,9 @@ def build_release_artefacts(
 ) -> BuildArtefacts:
     """Compile the Rust project and return the artefacts needed for packaging."""
     with local.cwd(project.project_dir):
+        # The build resolves the pinned toolchain and its target components
+        # through rustup too, so one worker holds the lock for the install and
+        # the build, and a concurrent worker never races it on ~/.rustup.
         with _toolchain_install_lock():
             run_cmd(
                 local["rustup"][
@@ -209,8 +212,8 @@ def build_release_artefacts(
                     "--no-self-update",
                 ]
             )
-        with local.env(CROSS_CONTAINER_ENGINE="podman"):
-            run_cmd(local[sys.executable][project.build_script.as_posix(), target])
+            with local.env(CROSS_CONTAINER_ENGINE="podman"):
+                run_cmd(local[sys.executable][project.build_script.as_posix(), target])
         man_src = _resolve_man_page(project.project_dir, target, config)
     return BuildArtefacts(target=target, man_page=man_src)
 

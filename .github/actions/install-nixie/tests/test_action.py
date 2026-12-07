@@ -528,6 +528,35 @@ def test_install_script_rejects_an_unsupported_runner_target(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
+    ("glibc_version", "merman_version", "accepted"),
+    [
+        ("2.35", "0.8.0", False),
+        ("2.37", "0.9.1", False),
+        ("2.38", "0.8.0", True),
+        ("2.39", "0.8.0", True),
+        ("2.35", "0.7.0", True),
+    ],
+)
+def test_install_script_guards_the_glibc_floor_of_merman_080_and_later(
+    tmp_path: Path, glibc_version: str, merman_version: str, *, accepted: bool
+) -> None:
+    """Fail early on a Linux runner too old for Merman 0.8.0 and later."""
+    result = _run_install_script(
+        tmp_path,
+        _InstallOptions(
+            merman_cached=False,
+            glibc_version=glibc_version,
+            merman_version=merman_version,
+        ),
+    )
+
+    assert (result.returncode == 0) is accepted, result.stderr
+    if not accepted:
+        assert "needs glibc 2.38 or newer" in result.stderr
+        assert _calls(tmp_path) == []
+
+
+@pytest.mark.parametrize(
     ("options", "message"),
     [
         (_InstallOptions(nixie_version="1.1"), "nixie-version must use"),

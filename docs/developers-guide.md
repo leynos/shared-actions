@@ -4022,7 +4022,12 @@ Each reader takes the workflows directory as an argument, defaulting to
 ### Where Linux work runs
 
 Linux work runs on `ubicloud-standard-2`. Windows and macOS legs stay on
-GitHub-hosted runners, because Ubicloud offers neither.
+GitHub-hosted runners, because Ubicloud offers neither. `ci.yml`'s
+`act-workflows` job runs on `ubuntu-latest` for every event: it is not a
+required check, nothing depends on it, the act lane needs Docker, and hosted
+minutes are free on a public repository. `ci.yml`'s `coverage` job stays on
+Ubicloud because it restores the ratchet baseline that `coverage-main.yml`
+saves to the Ubicloud cache store, which a hosted reader cannot see.
 
 For the per-action self-tests this is the point rather than a saving. A
 self-test is the only place an action meets a real runner, and the runners that
@@ -4097,7 +4102,7 @@ sibling field such as `head.repo.private` changes which pull requests fall
 back, and an earlier draft of the contract let exactly that mutation past by
 concluding the lane was no longer a Linux lane at all.
 
-Seven kinds of Linux job stay GitHub-hosted, each recorded with its reason in
+Eight kinds of Linux job stay GitHub-hosted, each recorded with its reason in
 `HOSTED_LINUX_EXEMPTIONS`:
 
 | Job                                                                                         | Why it stays hosted                                                                                                                                                                       |
@@ -4108,6 +4113,7 @@ Seven kinds of Linux job stay GitHub-hosted, each recorded with its reason in
 | `delayed-pr-comment.yml::delay_and_comment`                                                 | The job sleeps for up to 345 minutes and posts one comment. Nothing waits on it, and a paid runner would bill for the whole sleep.                                                        |
 | `dependabot-automerge.yml::automerge`                                                       | A delayed-comment lane that waits on other checks rather than computing anything.                                                                                                         |
 | `test-generate-coverage.yml::test-generate-coverage-out-no-suffix`                          | The act fixture for `generate-coverage`'s `out` step, never run by GitHub. The harness maps only `ubuntu-latest`, so the Ubicloud label would leave act running no step.                  |
+| `ci.yml::act-workflows`                                                                     | Not a required check and nothing needs it; the lane runs act in Docker, which a hosted runner provides.                                                                                   |
 | Caller jobs that only `uses:` another workflow                                              | They occupy no runner of their own.                                                                                                                                                       |
 
 `ubuntu-24.04-arm` is recognized alongside `windows-11-arm`, as a GitHub-hosted

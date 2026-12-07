@@ -79,6 +79,10 @@ HOSTED_LINUX_EXEMPTIONS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
         "Coverage upload on main blocks no one's work, so it does not need a "
         "paid Ubicloud runner."
     ),
+    ("ci.yml", "act-workflows"): (
+        "Not a required check and nothing needs it; the lane runs act in "
+        "Docker, which a hosted runner provides."
+    ),
     (
         "test-export-ubicloud-cache-credentials.yml",
         "refuses-a-github-hosted-runner",

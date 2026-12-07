@@ -432,10 +432,18 @@ under the separate publication policy in §4.3; bounded visibility polling also
 covers this evidence. The GitHub checkpoint retains original build bundles; it
 need not attach the later PyPI publication attestations as GitHub assets.
 
-Only then undraft the GitHub release. An already-public release is immutable: a
-complete verified release returns a read-only no-op; missing, conflicting, or
-unacceptable assets fail without adding files. A no-op must record the checks
-establishing completeness and identity, not just an empty upload list.
+Immediately before undrafting, reread the draft release's asset names, IDs, and
+digests, and fail when any differs from the inventory and hashes already
+checked. Only then undraft the GitHub release. No server-side guard prevents a
+draft write in the residual window between that reread and the undraft call:
+immutable releases reject an asset write only once another actor has published
+the draft, so a writer with `contents: write` can still change the assets that
+the undraft publishes. The reread bounds that window but cannot eliminate it.
+
+An already-public release is immutable: a complete verified release returns a
+read-only no-op; missing, conflicting, or unacceptable assets fail without
+adding files. A no-op must record the checks establishing completeness and
+identity, not just an empty upload list.
 
 A public GitHub release with its complete accepted GitHub inventory and build
 evidence may supply a read-only checkpoint for missing PyPI files. It cannot

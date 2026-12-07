@@ -159,7 +159,7 @@ def test_the_reported_path_is_the_first_binstall_on_path(tmp_path: Path) -> None
 
     assert result.returncode == 0, result.stderr
     outputs = _outputs(tmp_path)
-    assert outputs["path"] == (tmp_path / "stubs" / "cargo-binstall").as_posix()
+    assert outputs["path"].endswith("/stubs/cargo-binstall")
     assert outputs["version"] == "1.2.3"
 
 

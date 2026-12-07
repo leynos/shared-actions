@@ -174,7 +174,18 @@ jobs:
     # Dependabot pull requests run on the hosted pool too (free on a public
     # repository). The author is tested, not the actor, which changes when
     # someone else pushes to the branch.
-    runs-on: ubuntu-latest
+    # Dependabot pull requests run on the hosted pool too (free on a public
+    # repository). The author is tested, not the actor, which changes when
+    # someone else pushes to the branch.
+    #
+    # This job stays on Ubicloud: it restores the ratchet baseline that
+    # `coverage-main.yml`'s `coverage-baseline` saves to the Ubicloud cache
+    # store, and a hosted reader cannot see that store, so the ratchet would
+    # compare against a zero seed and protect nothing.
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     steps:
       - name: Checkout repository
         # v4

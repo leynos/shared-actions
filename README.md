@@ -71,6 +71,13 @@ The Python release preparation infrastructure remains proposed:
 - [Adoption guide](docs/python-release-adoption-guide.md): staged migration.
 - [Roadmap](docs/roadmap.md): implementation and rehearsal tasks.
 
+The crates.io trusted publishing infrastructure remains proposed:
+
+- [Design](docs/crates-io-trusted-publishing-design.md): candidate receipts,
+  publishing boundaries, and finalization.
+- [Roadmap](docs/crates-io-trusted-publishing-roadmap.md): implementation and
+  adoption tasks.
+
 ## Development
 
 Format, validate and test the repository:

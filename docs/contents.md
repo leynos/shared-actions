@@ -58,6 +58,16 @@ implementation.
   staged adoption with repository-specific build and publication contracts.
 - [Roadmap](roadmap.md): track implementation, rehearsal, and adoption tasks.
 
+## Review proposed crates.io trusted publishing
+
+These documents describe planned infrastructure. The proposed actions await
+implementation.
+
+- [Crates.io trusted publishing design](crates-io-trusted-publishing-design.md):
+  review candidate receipts, publishing boundaries, and finalization.
+- [Roadmap](crates-io-trusted-publishing-roadmap.md): track implementation,
+  qualification, and adopter migration.
+
 ## Read design references
 
 - [Coverage generation design](generate-coverage-design.md): understand the

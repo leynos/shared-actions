@@ -60,6 +60,17 @@ These are scripts that a repository copies, not published actions.
 | Mutation testing (cargo-mutants) | `.github/workflows/mutation-cargo.yml`       | [docs/mutation-cargo-workflow.md](docs/mutation-cargo-workflow.md)             |
 | Mutation testing (mutmut)        | `.github/workflows/mutation-mutmut.yml`      | [docs/mutation-mutmut-workflow.md](docs/mutation-mutmut-workflow.md)           |
 
+## Documentation
+
+Start with the [documentation contents](docs/contents.md) for usage guides,
+maintainer guidance, and design references.
+
+The Python release preparation infrastructure remains proposed:
+
+- [Design](docs/python-release-preparation-design.md): boundaries and contracts.
+- [Adoption guide](docs/python-release-adoption-guide.md): staged migration.
+- [Roadmap](docs/roadmap.md): implementation and rehearsal tasks.
+
 ## Development
 
 Format, validate and test the repository:

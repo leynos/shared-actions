@@ -152,12 +152,15 @@ and
   - See
     [design §4.3](crates-io-trusted-publishing-design.md#43-admission-and-reruns).
   - Success: trusted caller context, preparation outputs, and read-only GitHub
-    metadata establish the expected producer. The adapter downloads the exact
-    artefact, enforces bounded extraction and transport integrity, and compares
-    manifest bytes with the independently supplied digest. It requests no OIDC
-    token and executes no candidate code. Full candidate validation uses the
-    proposed public survey command in 1.4.3; the adapter assumes no separate
-    validation command or private Lading imports.
+    metadata establish the expected producer. Release admission requires an
+    approved tag push; rehearsal admission requires the caller-approved
+    pull-request or manual-dispatch source and never authorizes publication.
+    The adapter downloads the exact artefact, enforces bounded extraction and
+    transport integrity, and compares manifest bytes with the independently
+    supplied digest. It requests no OIDC token and executes no candidate code.
+    Full candidate validation uses the proposed public survey command in
+    1.4.3; the adapter assumes no separate validation command or private
+    Lading imports.
 - [ ] 1.4.2. Preserve the original producer receipt across partial reruns.
   - Requires 1.3.3 and 1.4.1. See
     [design §4.3](crates-io-trusted-publishing-design.md#43-admission-and-reruns)
@@ -216,7 +219,8 @@ which paths may proceed to independent verification. See
     [design §5.3](crates-io-trusted-publishing-design.md#53-publish-crates-io)
     and [§7](crates-io-trusted-publishing-design.md#7-security-and-policy).
   - Success: full candidate and upload-metadata validation precedes conditional
-    token exchange through the pinned official authentication action. A fresh
+    token exchange through the pinned official authentication action. The
+    publisher refuses any receipt whose intent is not `release`. A fresh
     all-identical result records an eligible no-upload path without exchanging
     a token. Refused, incomplete, or stale evidence cannot authorize an upload;
     first-crate bootstrap remains outside the automated path.
@@ -301,12 +305,13 @@ the caller's release while preserving the irreversible registry outcome. See
   - Requires 2.3.1. See
     [design §5.5](crates-io-trusted-publishing-design.md#55-finalize-crates-release).
   - Success: the caller's finalizer job uses narrowly scoped `contents: write`
-    authority and no OIDC. It rechecks the bound tag and exact asset
-    inventory before effects, rechecks and reads back promotion, and refuses
-    conflicting existing assets without clobbering them. Every release retains
-    the mandatory candidate-identity asset; optional and binary inventories may
-    remain empty for library callers. An existing public release without the
-    identity binding fails admission.
+    authority and no OIDC. It binds a new draft to the candidate identity
+    before any asset upload, refuses an unbound draft, rechecks the bound tag
+    and exact asset inventory before effects, rechecks and reads back
+    promotion, and refuses conflicting existing assets without clobbering them.
+    Every release retains the mandatory candidate-identity asset; optional and
+    binary inventories may remain empty for library callers. An existing public
+    release without the identity binding fails admission.
 - [ ] 2.3.3. Prove recovery after partial GitHub finalization.
   - Requires 2.1.3 and 2.3.2. See
     [design §6](crates-io-trusted-publishing-design.md#6-lifecycle-and-failure-handling)

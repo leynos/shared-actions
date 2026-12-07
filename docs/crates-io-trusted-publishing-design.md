@@ -270,10 +270,15 @@ attempt or of the source's honesty.
 
 Version 1 admits receipts only through the declared `needs` relationship within
 the same workflow run. The consumer's read-only admission job checks the
-allowed tag event, source ancestry or equivalent source rule, required checks,
-successful preparation, and the approved workflow/action pins. The protected
-publisher repeats receipt, artefact, tag, and candidate checks before exchange.
-An admission boolean never replaces these checks.
+receipt, source ancestry or equivalent source rule, required checks, successful
+preparation, and the approved workflow/action pins. Release admission also
+requires the approved tag-push event and a tag target matching the source
+commit. Rehearsal admission instead requires the caller-approved rehearsal
+source, a pull request or manual dispatch, and the admitted source commit; it
+never authorizes publication. The protected publisher repeats receipt,
+artefact, intent, tag, and candidate checks before exchange and refuses any
+receipt whose intent is not `release`. An admission boolean never replaces
+these checks.
 
 Admission compares the receipt's run ID to the current run ID, and requires a
 positive producer attempt no greater than the current attempt. A failed-job
@@ -487,14 +492,23 @@ digest must fail. A public release without this binding needs an explicit
 migration decision; v1 does not adopt it automatically.
 
 The adapter first resolves the tag to the admitted commit and lists the exact
-existing release inventory. It creates or resumes a draft, uploads missing
-declared assets, accepts byte-identical existing assets, and refuses conflicts,
-unexpected assets, or an unexpected public release. It checks the completed
-inventory and resolves the tag again immediately before promotion. After the
-write, including an ambiguous response, it reads back the same release ID,
-public state, tag target, identity asset, and inventory before reporting
-success. A public release is an idempotent success only when its tag, candidate
-identity, and complete required inventory match.
+existing release inventory. It creates a draft whose body is the canonical
+identity bytes defined above, so the candidate binding exists before any asset
+upload. On resume, it accepts a draft whose body is either those exact bytes or
+the caller's release notes paired with a byte-identical
+`crates-release-identity.json` asset; a draft with neither binding is refused
+before it receives any asset. This preserves recovery for an interrupted
+attempt with the same candidate while preventing a different candidate digest
+for the same tag and commit from attaching its identity to another candidate's
+draft. It uploads missing declared assets, accepts byte-identical existing
+assets, refuses conflicts, unexpected assets, or an unexpected public release,
+and replaces the identity body with the caller's release notes only after the
+identity asset is present and verified. It checks the completed inventory and
+resolves the tag again immediately before promotion. After the write, including
+an ambiguous response, it reads back the same release ID, public state, tag
+target, identity asset, and inventory before reporting success. A public
+release is an idempotent success only when its tag, candidate identity, and
+complete required inventory match.
 
 Candidate retention and evidence use explicit filenames and digests; the
 adapter never discovers assets through a broad glob and never uses `--clobber`.

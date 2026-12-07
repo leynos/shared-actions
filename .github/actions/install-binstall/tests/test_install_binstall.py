@@ -76,6 +76,7 @@ class _Opts:
     sha256: str = PINNED_SHA256
     reported_version: str = PINNED_VERSION
     cargo_home_binstall: bool = False
+    cargo_home_on_path: bool = False
 
 
 def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
@@ -93,7 +94,14 @@ def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
     if opts.cargo_home_binstall:
         _usable_binstall(cargo_home / "bin", "9.9.9")
     env = {
-        "PATH": f"{stubs}{os.pathsep}/usr/bin{os.pathsep}/bin",
+        "PATH": os.pathsep.join(
+            [
+                stubs.as_posix(),
+                *([(cargo_home / "bin").as_posix()] if opts.cargo_home_on_path else []),
+                "/usr/bin",
+                "/bin",
+            ]
+        ),
         "HOME": tmp_path.as_posix(),
         "CARGO_HOME": cargo_home.as_posix(),
         "FAKE_BIN_DIR": (cargo_home / "bin").as_posix(),
@@ -151,16 +159,36 @@ def test_a_working_binstall_is_left_alone_when_probing(tmp_path: Path) -> None:
     assert outputs["version"] == "1.2.3"
 
 
-def test_the_reported_path_is_the_first_binstall_on_path(tmp_path: Path) -> None:
-    """Cargo runs the first PATH match, so the output names that executable."""
+def test_the_reported_path_follows_path_order_when_cargo_home_is_on_path(
+    tmp_path: Path,
+) -> None:
+    """With CARGO_HOME/bin later on PATH, the earlier PATH match is reported."""
+    if os.name == "nt":
+        pytest.skip("PATH entries are converted by the shell on Windows")
+    result = _run(
+        tmp_path,
+        _Opts(
+            probe="true",
+            present="1.2.3",
+            cargo_home_binstall=True,
+            cargo_home_on_path=True,
+        ),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert _outputs(tmp_path)["path"].endswith("/stubs/cargo-binstall")
+
+
+def test_the_reported_path_prefers_cargo_home_when_it_is_off_path(
+    tmp_path: Path,
+) -> None:
+    """With CARGO_HOME/bin off PATH, Cargo searches it first, so it is reported."""
     result = _run(
         tmp_path, _Opts(probe="true", present="1.2.3", cargo_home_binstall=True)
     )
 
     assert result.returncode == 0, result.stderr
-    outputs = _outputs(tmp_path)
-    assert outputs["path"].endswith("/stubs/cargo-binstall")
-    assert outputs["version"] == "1.2.3"
+    assert _outputs(tmp_path)["path"].endswith("/cargo-home/bin/cargo-binstall")
 
 
 @pytest.mark.parametrize(

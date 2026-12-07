@@ -37,11 +37,21 @@ write_outputs() {
 
 if [ "${BINSTALL_PROBE:-}" = "true" ] && cargo binstall -V >/dev/null 2>&1; then
   present_version="$(cargo binstall -V)"
-  # Cargo runs the first `cargo-binstall` on PATH, so report that executable;
-  # fall back to ${CARGO_HOME:-$HOME/.cargo}/bin when PATH does not hold it.
-  present_path="$(command -v cargo-binstall || true)"
-  if [ -z "$present_path" ]; then
-    present_path="${CARGO_HOME:-$HOME/.cargo}/bin/cargo-binstall"
+  # Cargo searches ${CARGO_HOME:-$HOME/.cargo}/bin first when that directory is
+  # not on PATH, and follows PATH order when it is, so report the executable
+  # Cargo would run.
+  cargo_home_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+  case ":$PATH:" in
+    *":$cargo_home_bin:"*) on_path=true ;;
+    *) on_path=false ;;
+  esac
+  if [ "$on_path" = false ] && [ -x "$cargo_home_bin/cargo-binstall" ]; then
+    present_path="$cargo_home_bin/cargo-binstall"
+  else
+    present_path="$(command -v cargo-binstall || true)"
+    if [ -z "$present_path" ]; then
+      present_path="$cargo_home_bin/cargo-binstall"
+    fi
   fi
   echo "cargo-binstall ${present_version} already present; skipping install"
   write_outputs false "$present_version" "$present_path"

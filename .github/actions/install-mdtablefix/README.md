@@ -112,16 +112,16 @@ pass a different value for each, for example through a matrix.
 `cargo-binstall` is probed by running `cargo binstall -V`, not by looking for a
 name on `PATH`. A Cargo subcommand shim can exist and still be unusable, which
 is the presence-probe defect recorded in issue #420. When the probe fails, the
-upstream `cargo-bins/cargo-binstall` action installs the requested version,
-pinned by commit SHA. A composite action cannot make a `uses:` step conditional
-on a shell result directly, so the probe publishes a step output and the
-`uses:` step carries an `if:` over it.
+shared installer script (`.github/scripts/install_binstall.sh`, also run by
+`setup-rust`, `install-binstall` and `install-nixie`) installs the one pinned
+cargo-binstall, v1.24.0, after verifying the installer's SHA-256. A composite
+action cannot make a step conditional on a shell result directly, so the probe
+publishes a step output and the install step carries an `if:` over it.
 
-That upstream step is the one step whose failure this action cannot annotate
+That installer step is the one step whose failure this action cannot annotate
 from inside, so a `failure()`-guarded step immediately after it reports
-`install-mdtablefix.result=binstall-unavailable`. Without it a bad
-`binstall-version`, or a failed download, would stop the action with no result
-metric at all.
+`install-mdtablefix.result=binstall-unavailable`. Without it a failed download
+or a checksum mismatch would stop the action with no result metric at all.
 
 ## Metrics
 
@@ -146,12 +146,12 @@ at most one `install-mdtablefix.checksum` line.
 
 ## Inputs
 
-| Name               | Type   | Description                                            | Required | Default        |
-| ------------------ | ------ | ------------------------------------------------------ | -------- | -------------- |
-| `version`          | string | Exact version to install; 0.5.1 or later               | no       | `0.6.1`        |
-| `binstall-version` | string | `cargo-binstall` version to install when absent        | no       | `1.24.0`       |
-| `sha256`           | string | Executable's SHA-256 for this platform; else published | no       | empty          |
-| `bin-dir`          | string | Directory receiving the executable, added to `PATH`    | no       | `~/.local/bin` |
+| Name               | Type   | Description                                               | Required | Default        |
+| ------------------ | ------ | --------------------------------------------------------- | -------- | -------------- |
+| `version`          | string | Exact version to install; 0.5.1 or later                  | no       | `0.6.1`        |
+| `binstall-version` | string | Deprecated and ignored; the shared installer pins v1.24.0 | no       | `1.24.0`       |
+| `sha256`           | string | Executable's SHA-256 for this platform; else published    | no       | empty          |
+| `bin-dir`          | string | Directory receiving the executable, added to `PATH`       | no       | `~/.local/bin` |
 
 ## Outputs
 

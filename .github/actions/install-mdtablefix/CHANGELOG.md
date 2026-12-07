@@ -5,6 +5,10 @@ this file.
 
 ## Unreleased
 
+- Install cargo-binstall with shared-actions' one checksum-verified installer
+  script (v1.24.0) instead of the upstream `cargo-bins/cargo-binstall` action.
+  `binstall-version` is still accepted and validated but is ignored.
+
 - Default `version` to 0.6.1. A caller that omitted `version` got 0.5.1, which
   carries the `--wrap`, Setext heading and `--renumber` bugs that changed
   Markdown content and is two releases behind the estate pin. The floor stays

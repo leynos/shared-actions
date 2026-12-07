@@ -17,9 +17,11 @@ not cryptographic verification of the executable's contents.
 
 ## Decision
 
-- Probe `cargo binstall -V` and run the `cargo-bins/cargo-binstall` action at a
-  full commit SHA only when the subcommand is unavailable. Pin the bootstrapped
-  cargo-binstall version.
+- Probe `cargo binstall -V` and, only when the subcommand is unavailable, run
+  the shared checksum-verified installer script
+  (`.github/scripts/install_binstall.sh`, cargo-binstall v1.24.0). It replaced
+  the `cargo-bins/cargo-binstall` action so that one place installs
+  cargo-binstall for every action here.
 - Install `merman-cli` at the exact validated numeric version and selected
   runner target. Disable source-build fallback; a missing compatible binary
   release fails the action.

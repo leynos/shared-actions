@@ -168,6 +168,28 @@ def _resolve_man_page(
     return matches[0]
 
 
+@contextlib.contextmanager
+def _toolchain_install_lock() -> typ.Iterator[None]:
+    """Serialise rustup toolchain use across xdist workers.
+
+    Concurrent ``rustup toolchain install`` runs of one toolchain race on the
+    shared ``~/.rustup`` directory ("Directory not empty"), so workers take an
+    exclusive file lock; where ``fcntl`` is unavailable the lock is a no-op.
+    """
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - Windows
+        yield
+        return
+    lock_path = Path(tempfile.gettempdir()) / "shared-actions-rustup-install.lock"
+    with lock_path.open("a+", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def build_release_artefacts(
     project: PackagingProject,
     target: str,
@@ -176,18 +198,22 @@ def build_release_artefacts(
 ) -> BuildArtefacts:
     """Compile the Rust project and return the artefacts needed for packaging."""
     with local.cwd(project.project_dir):
-        run_cmd(
-            local["rustup"][
-                "toolchain",
-                "install",
-                "1.89.0",
-                "--profile",
-                "minimal",
-                "--no-self-update",
-            ]
-        )
-        with local.env(CROSS_CONTAINER_ENGINE="podman"):
-            run_cmd(local[sys.executable][project.build_script.as_posix(), target])
+        # The build resolves the pinned toolchain and its target components
+        # through rustup too, so one worker holds the lock for the install and
+        # the build, and a concurrent worker never races it on ~/.rustup.
+        with _toolchain_install_lock():
+            run_cmd(
+                local["rustup"][
+                    "toolchain",
+                    "install",
+                    "1.89.0",
+                    "--profile",
+                    "minimal",
+                    "--no-self-update",
+                ]
+            )
+            with local.env(CROSS_CONTAINER_ENGINE="podman"):
+                run_cmd(local[sys.executable][project.build_script.as_posix(), target])
         man_src = _resolve_man_page(project.project_dir, target, config)
     return BuildArtefacts(target=target, man_page=man_src)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import sys
 import typing as typ
 from pathlib import Path
 
@@ -204,6 +205,34 @@ def test_prepare_payload_stages_additional_files(
     assert (prefix / "bin" / "mytool").read_text(encoding="utf-8") == "binary"
     license_dest = prefix / "share/doc/mytool/LICENSE"
     assert license_dest.read_text(encoding="utf-8") == "license text"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_prepare_payload_default_destination_keeps_supplied_filename(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Keep the supplied filename when a source-only mapping is a symlink."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+    target = _write_file(tmp_path / "generated" / "bash-output", "bash")
+    link = tmp_path / "completions" / "mytool.bash"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(target)
+
+    module.main(
+        name="mytool",
+        install_prefix="/usr/local",
+        binary=str(binary),
+        additional_files=str(link),
+    )
+
+    prefix = tmp_path / ".macos-package" / "pkgroot" / "usr/local"
+    assert (prefix / "mytool.bash").read_text(encoding="utf-8") == "bash"
+    assert not (prefix / "bash-output").exists()
 
 
 @pytest.mark.parametrize(

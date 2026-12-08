@@ -112,10 +112,14 @@ def _split_additional_specs(raw: str | None) -> list[tuple[str, str]]:
 
 def _resolve_additional_destination(
     destination_text: str,
-    source: Path,
+    source_name: str,
     prefix: Path,
 ) -> Path:
-    """Resolve an additional destination and keep it beneath ``prefix``."""
+    """Resolve an additional destination and keep it beneath ``prefix``.
+
+    ``source_name`` is the filename supplied by the caller, before symlink
+    resolution, so a source-only mapping keeps its documented name.
+    """
     if destination_text.endswith(("/", "\\")):
         msg = (
             "Additional file destination must include a filename, "
@@ -140,8 +144,8 @@ def _resolve_additional_destination(
         relative_path = Path(*relative.parts)
         display = destination_text
     else:
-        relative_path = Path(source.name)
-        display = source.name
+        relative_path = Path(source_name)
+        display = source_name
 
     resolved_prefix = prefix.resolve()
     destination = (resolved_prefix / relative_path).resolve()
@@ -195,8 +199,11 @@ def _prepare_additional_files(
     """Parse and validate the additional payload files."""
     extras: list[_AdditionalFile] = []
     for source_text, destination_text in _split_additional_specs(raw):
-        source = ensure_regular_file(Path(source_text), "Additional file source")
-        destination = _resolve_additional_destination(destination_text, source, prefix)
+        source_path = Path(source_text)
+        source = ensure_regular_file(source_path, "Additional file source")
+        destination = _resolve_additional_destination(
+            destination_text, source_path.name, prefix
+        )
         extras.append(_AdditionalFile(source=source, destination=destination))
     _validate_additional_conflicts(extras, reserved)
     return extras

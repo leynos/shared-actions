@@ -1435,19 +1435,10 @@ binary and, optionally, a man page and licence. It must run on a macOS runner.
 The binary, man page, and licence keep their existing `binary`, `manpage`, and
 `license-file` inputs. Use `additional-files` to install anything else beneath
 `install-prefix`, such as generated shell completions. Supply one mapping per
-line in the form `source|relative/destination`:
-
-```yaml
-- uses: leynos/shared-actions/.github/actions/macos-package@<sha>
-  with:
-    name: mytool
-    identifier: com.example.mytool
-    binary: dist/mytool
-    additional-files: |
-      dist/completions/mytool.bash|share/bash-completion/completions/mytool
-      dist/completions/_mytool|share/zsh/site-functions/_mytool
-      dist/completions/mytool.fish|share/fish/vendor_completions.d/mytool.fish
-```
+line in the form `source|relative/destination`, for example
+`dist/completions/mytool.bash|share/bash-completion/completions/mytool` for a
+Bash completion or `dist/completions/_mytool|share/zsh/site-functions/_mytool`
+for Zsh.
 
 A source with no destination, or an empty destination, is installed beneath the
 prefix under the filename you supplied. Destinations are relative to the

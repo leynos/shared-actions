@@ -238,6 +238,9 @@ def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
         )
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="WindowsPath compares case-insensitively"
+)
 def test_validate_additional_conflicts_honours_case_sensitivity(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:
@@ -257,6 +260,9 @@ def test_validate_additional_conflicts_honours_case_sensitivity(
         module._validate_additional_conflicts([first, second], {}, ignore_case=True)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="WindowsPath compares case-insensitively"
+)
 def test_validate_additional_conflicts_rejects_reserved_case_alias(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:

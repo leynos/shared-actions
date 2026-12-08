@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import shutil
+import sys
 import tarfile
 import tempfile
 import typing as typ
@@ -22,6 +23,11 @@ packaging_script = pkg_utils.packaging_script
 
 TARGET = "x86_64-unknown-linux-gnu"
 COMPLETION_DESTINATION = "/usr/share/bash-completion/completions/toy"
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Linux package payloads and POSIX permissions require a POSIX host",
+)
 
 
 class SyntheticProject(typ.NamedTuple):

@@ -1841,8 +1841,8 @@ glibc. Callers on Ubuntu 22.04 that rely on the default `merman-version`
 (`0.8.0`) should move to an Ubuntu 24.04 runner or pin a release that needs
 glibc 2.35, checking that the target asset exists first (`0.7.0` publishes no
 Linux/ARM64 archive). The
-[v1.2.2 to v1.2.3 migration guide](v1-2-3-migration-guide.md) covers the
-default change in full.
+[v1.2.2 to v1.3.0 migration guide](v1-3-0-migration-guide.md#8-install-nixie-the-default-merman-release-and-the-glibc-floor)
+covers the default change in full.
 
 `cargo-binstall` resolves the release through the GitHub API. The action passes
 the job token to that one command, so cold installs get the repository's

@@ -29,9 +29,7 @@
 ## Adopt action and workflow changes
 
 - [Mutation preflight migration](v1-3-0-migration-guide.md): move from v1.2.2 to
-  v1.3.0 and opt into environment checks.
-- [install-nixie default Merman 0.8.0](v1-2-3-migration-guide.md): move from
-  v1.2.2 to v1.2.3 and meet the Linux glibc floor.
+  v1.3.0, opt into environment checks, and meet the `install-nixie` glibc floor.
 - [Audited Dependabot auto-merge](migrating-to-audited-dependabot-automerge.md):
   adapt callers to commit-author eligibility checks.
 - [Job telemetry](migrating-to-ci-telemetry.md): add resource sampling and

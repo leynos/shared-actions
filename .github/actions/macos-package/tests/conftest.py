@@ -53,7 +53,15 @@ def load_module(monkeypatch: pytest.MonkeyPatch) -> cabc.Callable[[str], object]
             msg = f"Failed to load module specification for {name}"
             raise RuntimeError(msg)
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        # Dataclasses resolve string annotations through
+        # ``sys.modules[cls.__module__]``; register the module so that lookup
+        # succeeds on interpreters that require it.
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
         return module
 
     return _load

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import dataclasses
 import gzip
+import os
 import shutil
+import tempfile
 import typing as typ
 from pathlib import Path, PurePosixPath
 
@@ -155,37 +157,62 @@ def _resolve_additional_destination(
     return destination
 
 
+def _volume_ignores_case(directory: Path) -> bool:
+    """Return whether ``directory``'s filesystem ignores filename case."""
+    descriptor, name = tempfile.mkstemp(prefix="MacosPackageCaseProbe", dir=directory)
+    os.close(descriptor)
+    probe = Path(name)
+    try:
+        return (probe.parent / probe.name.lower()).exists()
+    finally:
+        probe.unlink()
+
+
+def _comparison_path(path: Path, *, ignore_case: bool) -> Path:
+    """Return ``path`` normalised for destination collision checks."""
+    if not ignore_case:
+        return path
+    return Path(str(path).casefold())
+
+
 def _validate_additional_conflicts(
     extras: cabc.Sequence[_AdditionalFile],
     reserved: cabc.Mapping[Path, str],
+    *,
+    ignore_case: bool,
 ) -> None:
     """Reject conflicting additional destinations before staging begins."""
+    reserved_lookup = {
+        _comparison_path(path, ignore_case=ignore_case): (path, description)
+        for path, description in reserved.items()
+    }
     staged: dict[Path, _AdditionalFile] = {}
     for extra in extras:
-        destination = extra.destination
+        destination = _comparison_path(extra.destination, ignore_case=ignore_case)
         existing = staged.get(destination)
         if existing is not None:
             msg = (
                 "Duplicate additional file destination "
-                f"{destination}: {existing.source} and {extra.source}"
+                f"{existing.destination} and {extra.destination}"
             )
             raise ActionError(msg)
         for other in staged:
             if destination in other.parents or other in destination.parents:
                 msg = (
                     "Additional file destination conflicts with another "
-                    f"additional file: {destination} and {other}"
+                    f"additional file: {extra.destination} and "
+                    f"{staged[other].destination}"
                 )
                 raise ActionError(msg)
-        for reserved_path, description in reserved.items():
+        for reserved_key, (reserved_path, description) in reserved_lookup.items():
             if (
-                destination == reserved_path
-                or destination in reserved_path.parents
-                or reserved_path in destination.parents
+                destination == reserved_key
+                or destination in reserved_key.parents
+                or reserved_key in destination.parents
             ):
                 msg = (
-                    f"Additional file destination {destination} collides with "
-                    f"the {description} at {reserved_path}"
+                    f"Additional file destination {extra.destination} collides "
+                    f"with the {description} at {reserved_path}"
                 )
                 raise ActionError(msg)
         staged[destination] = extra
@@ -195,6 +222,8 @@ def _prepare_additional_files(
     raw: str | None,
     prefix: Path,
     reserved: cabc.Mapping[Path, str],
+    *,
+    ignore_case: bool,
 ) -> list[_AdditionalFile]:
     """Parse and validate the additional payload files."""
     extras: list[_AdditionalFile] = []
@@ -205,7 +234,7 @@ def _prepare_additional_files(
             destination_text, source_path.name, prefix
         )
         extras.append(_AdditionalFile(source=source, destination=destination))
-    _validate_additional_conflicts(extras, reserved)
+    _validate_additional_conflicts(extras, reserved, ignore_case=ignore_case)
     return extras
 
 
@@ -293,7 +322,12 @@ def main(
         license_destination = _license_destination(destination_prefix, name)
         reserved[license_destination.resolve()] = "licence"
 
-    extras = _prepare_additional_files(additional_files, destination_prefix, reserved)
+    extras = _prepare_additional_files(
+        additional_files,
+        destination_prefix,
+        reserved,
+        ignore_case=_volume_ignores_case(work_dir),
+    )
 
     _stage_binary(binary_path, destination_prefix, name)
 

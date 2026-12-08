@@ -235,6 +235,75 @@ def test_prepare_payload_default_destination_keeps_supplied_filename(
     assert not (prefix / "bash-output").exists()
 
 
+def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Reject a case-only alias of the binary on a case-insensitive volume."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(module, "_volume_ignores_case", lambda _directory: True)
+
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+    extra = _write_file(tmp_path / "completions" / "notice", "notice")
+
+    with pytest.raises(module.ActionError, match="collides with the binary"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=f"{extra}|bin/MYTOOL",
+        )
+
+
+def test_validate_additional_conflicts_honours_case_sensitivity(
+    tmp_path: Path, load_module: cabc.Callable[[str], object]
+) -> None:
+    """Compare case-only destination aliases only on case-insensitive volumes."""
+    module = load_module("prepare_payload")
+    prefix = tmp_path / "pkgroot"
+    first = module._AdditionalFile(
+        source=tmp_path / "first", destination=prefix / "share" / "Foo"
+    )
+    second = module._AdditionalFile(
+        source=tmp_path / "second", destination=prefix / "share" / "foo"
+    )
+
+    module._validate_additional_conflicts([first, second], {}, ignore_case=False)
+
+    with pytest.raises(module.ActionError, match="Duplicate additional file"):
+        module._validate_additional_conflicts([first, second], {}, ignore_case=True)
+
+
+def test_validate_additional_conflicts_rejects_reserved_case_alias(
+    tmp_path: Path, load_module: cabc.Callable[[str], object]
+) -> None:
+    """Reject a case-only alias of a reserved file on a case-insensitive volume."""
+    module = load_module("prepare_payload")
+    prefix = tmp_path / "pkgroot"
+    extra = module._AdditionalFile(
+        source=tmp_path / "notice", destination=prefix / "bin" / "MYTOOL"
+    )
+    reserved = {prefix / "bin" / "mytool": "binary"}
+
+    module._validate_additional_conflicts([extra], reserved, ignore_case=False)
+
+    with pytest.raises(module.ActionError, match="collides with the binary"):
+        module._validate_additional_conflicts([extra], reserved, ignore_case=True)
+
+
+def test_volume_case_probe_leaves_no_probe_file(
+    tmp_path: Path, load_module: cabc.Callable[[str], object]
+) -> None:
+    """Leave no probe file behind after detecting case sensitivity."""
+    module = load_module("prepare_payload")
+
+    module._volume_ignores_case(tmp_path)
+
+    assert not any(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize(
     ("destination", "message"),
     [

@@ -82,7 +82,9 @@ jobs:
   mapping; a missing or empty destination installs the source under
   `<install-prefix>` using its own filename. Destinations must be relative,
   include a filename, stay beneath the prefix, and must not collide with the
-  binary, man page, licence, or another extra file. Source permissions are
+  binary, man page, licence, or another extra file. Collision checks follow the
+  payload volume's case sensitivity, so a case-only alias is rejected on the
+  case-insensitive filesystem macOS uses by default. Source permissions are
   preserved, so executable helpers keep their mode.
 - When `include-license-panel` is `true`, the action renders a Distribution XML
   and copies the licence text into `Resources/` so the installer shows a

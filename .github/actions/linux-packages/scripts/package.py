@@ -32,7 +32,7 @@ import shlex
 import stat
 import sys
 import typing as typ
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import cyclopts
 import yaml
@@ -96,6 +96,33 @@ class PackagingError(RuntimeError):
     def missing_formats(cls) -> PackagingError:
         """Return an error describing a missing packaging format list."""
         return cls("no packaging formats provided")
+
+    @classmethod
+    def invalid_additional_file(cls, spec: str, reason: str) -> PackagingError:
+        """Return an error describing an invalid additional file mapping."""
+        return cls(f"invalid additional file '{spec}': {reason}")
+
+    @classmethod
+    def missing_additional_source(cls, spec: str, source: Path) -> PackagingError:
+        """Return an error when an additional file source cannot be resolved."""
+        return cls(f"additional file source not found for '{spec}': {source}")
+
+    @classmethod
+    def additional_source_not_file(cls, spec: str, source: Path) -> PackagingError:
+        """Return an error when an additional file source is not a regular file."""
+        return cls(
+            f"additional file source is not a regular file for '{spec}': {source}"
+        )
+
+    @classmethod
+    def additional_destination_collision(
+        cls, spec: str, destination: str
+    ) -> PackagingError:
+        """Return an error when an additional destination is already used."""
+        return cls(
+            "additional file destination collides with existing package "
+            f"content for '{spec}': {destination}"
+        )
 
 
 SECTION_RE = re.compile(r"\.(\d[\w-]*)($|\.gz$)")
@@ -242,6 +269,94 @@ def build_man_entries(
     return entries
 
 
+def _parse_additional_file(spec: str) -> tuple[Path, str]:
+    """Split one ``source|destination`` mapping into its parts."""
+    source_text, separator, destination_text = spec.partition("|")
+    if not separator:
+        raise PackagingError.invalid_additional_file(
+            spec, "expected 'source|destination'"
+        )
+    source_text = source_text.strip()
+    destination_text = destination_text.strip()
+    if not source_text or not destination_text:
+        raise PackagingError.invalid_additional_file(
+            spec, "source and destination are required"
+        )
+    if "|" in destination_text:
+        raise PackagingError.invalid_additional_file(
+            spec, "destination must not contain '|'"
+        )
+    return Path(source_text), destination_text
+
+
+def _resolve_additional_source(spec: str, source: Path) -> Path:
+    """Resolve *source* strictly, rejecting missing links and non-files."""
+    try:
+        resolved = source.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise PackagingError.missing_additional_source(spec, source) from exc
+    if not resolved.is_file():
+        raise PackagingError.additional_source_not_file(spec, source)
+    return resolved
+
+
+def _validate_additional_destination(spec: str, destination: str) -> str:
+    """Return *destination* normalized, rejecting unsafe install paths."""
+    path = PurePosixPath(destination)
+    if not path.is_absolute():
+        raise PackagingError.invalid_additional_file(
+            spec, "destination must be absolute"
+        )
+    if not path.name:
+        raise PackagingError.invalid_additional_file(
+            spec, "destination must name a file"
+        )
+    if destination.endswith("/"):
+        raise PackagingError.invalid_additional_file(
+            spec, "destination must not end with '/'"
+        )
+    if ".." in path.parts:
+        raise PackagingError.invalid_additional_file(
+            spec, "destination must not contain '..'"
+        )
+    return path.as_posix()
+
+
+def build_additional_entries(
+    values: list[str] | None,
+    *,
+    reserved_destinations: typ.Iterable[str] = (),
+) -> list[dict[str, typ.Any]]:
+    """Return nFPM ``contents`` entries for ``source|destination`` mappings.
+
+    Each non-blank entry maps one source file to an absolute install path.
+    Sources are resolved strictly, so a symlink to a regular file is accepted
+    while broken links and directories are rejected. Destinations must be
+    absolute, name a file, avoid ``..``, and not collide with a reserved
+    destination or another additional file.
+    """
+    used = set(reserved_destinations)
+    entries: list[dict[str, typ.Any]] = []
+    for raw in values or []:
+        spec = raw.strip()
+        if not spec:
+            continue
+        source, destination = _parse_additional_file(spec)
+        resolved = _resolve_additional_source(spec, source)
+        install_path = _validate_additional_destination(spec, destination)
+        if install_path in used:
+            raise PackagingError.additional_destination_collision(spec, install_path)
+        used.add(install_path)
+        entries.append(
+            {
+                "src": resolved.as_posix(),
+                "dst": install_path,
+                "file_info": {"mode": "0644"},
+            }
+        )
+    return entries
+
+
 def _normalize_list(values: list[str] | None, *, default: list[str]) -> list[str]:
     """Split *values*, or *default* when ``None``, into unique non-empty tokens.
 
@@ -306,6 +421,9 @@ def main(
     ] = None,
     man_section: str | None = None,
     man_stage: Path | None = None,
+    additional_files: typ.Annotated[
+        list[str] | None, Parameter(env_var="INPUT_ADDITIONAL_FILES")
+    ] = None,
     outdir: Path | None = None,
     binary_dir: Path | None = None,
     config_out: typ.Annotated[
@@ -385,6 +503,12 @@ def main(
     man_sources = _coerce_path_list(man_paths, "INPUT_MAN_PATHS")
     man_entries = build_man_entries(man_sources, man_section_value, man_stage_path)
     contents.extend(man_entries)
+    reserved_destinations = [str(entry["dst"]) for entry in contents]
+    contents.extend(
+        build_additional_entries(
+            additional_files, reserved_destinations=reserved_destinations
+        )
+    )
 
     deb_requires = _normalize_list(deb_depends, default=[])
     rpm_requires = (

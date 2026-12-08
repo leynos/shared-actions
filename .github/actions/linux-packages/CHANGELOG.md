@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the `additional-files` input. Callers can install files such as
+  generated shell completions by providing one `source|destination` mapping per
+  line. Sources are validated and resolved before packaging; destinations must
+  be absolute and must not collide with the binary, licence or man pages.
 - Never archive or reuse an interpreter-bound uv script environment. `uv run`
   builds each PEP 723 script environment under `environments-v2`, bound to the
   interpreter that built it. A cache restored on a runner whose Python patch

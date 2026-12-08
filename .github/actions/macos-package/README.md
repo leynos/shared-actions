@@ -39,14 +39,14 @@ jobs:
   package:
     runs-on: macos-13
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build binary
         run: make build
 
       - name: Package CLI for macOS
         id: package
-        uses: ./.github/actions/macos-package@v1
+        uses: ./.github/actions/macos-package
         with:
           name: mytool
           identifier: com.example.mytool

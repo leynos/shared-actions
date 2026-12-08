@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import sys
 import typing as typ
@@ -70,49 +71,29 @@ def test_prepare_payload_stages_assets(
     assert not (work_dir / "dist.xml").exists()
 
 
-def test_prepare_payload_rejects_manpage_directory(
+@pytest.mark.parametrize(
+    "keyword", ["manpage", "license_file"], ids=["manpage", "licence"]
+)
+def test_prepare_payload_rejects_optional_file_directory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     load_module: cabc.Callable[[str], object],
+    keyword: str,
 ) -> None:
-    """Reject directories passed as the manpage path."""
+    """Reject directories supplied as the manpage or licence path."""
     module = load_module("prepare_payload")
     monkeypatch.chdir(tmp_path)
 
-    binary = tmp_path / "bin"
-    binary.write_text("bin", encoding="utf-8")
-    man_dir = tmp_path / "docs" / "man"
-    man_dir.mkdir(parents=True, exist_ok=True)
+    binary = _write_file(tmp_path / "bin", "bin")
+    directory = tmp_path / "docs" / keyword
+    directory.mkdir(parents=True)
 
     with pytest.raises(module.ActionError):
         module.main(
             name="mytool",
             install_prefix="/usr/local",
             binary=str(binary),
-            manpage=str(man_dir),
-        )
-
-
-def test_prepare_payload_rejects_license_directory(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-) -> None:
-    """Reject directories supplied as the licence path."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
-
-    binary = tmp_path / "bin"
-    binary.write_text("bin", encoding="utf-8")
-    license_dir = tmp_path / "docs" / "lic"
-    license_dir.mkdir(parents=True, exist_ok=True)
-
-    with pytest.raises(module.ActionError):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            license_file=str(license_dir),
+            **{keyword: str(directory)},
         )
 
 
@@ -304,22 +285,36 @@ def test_volume_case_probe_leaves_no_probe_file(
     assert not any(tmp_path.iterdir())
 
 
+@dataclasses.dataclass(frozen=True)
+class _UnsafeDestinationCase:
+    """One unsafe destination and the error it must produce."""
+
+    destination: str
+    message: str
+
+
 @pytest.mark.parametrize(
-    ("destination", "message"),
+    "case",
     [
-        ("{absolute}", "must be relative"),
-        ("../../etc/mytool", "escapes the install prefix"),
-        ("share/completions/", "must include a filename"),
-        (".", "must include a filename"),
+        pytest.param(
+            _UnsafeDestinationCase("{absolute}", "must be relative"), id="absolute"
+        ),
+        pytest.param(
+            _UnsafeDestinationCase("../../etc/mytool", "escapes the install prefix"),
+            id="parent-traversal",
+        ),
+        pytest.param(
+            _UnsafeDestinationCase("share/completions/", "must include a filename"),
+            id="trailing-slash",
+        ),
+        pytest.param(_UnsafeDestinationCase(".", "must include a filename"), id="dot"),
     ],
-    ids=["absolute", "parent-traversal", "trailing-slash", "dot"],
 )
 def test_prepare_payload_rejects_unsafe_additional_destination(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     load_module: cabc.Callable[[str], object],
-    destination: str,
-    message: str,
+    case: _UnsafeDestinationCase,
 ) -> None:
     """Reject destinations outside the prefix or without a filename."""
     module = load_module("prepare_payload")
@@ -327,9 +322,9 @@ def test_prepare_payload_rejects_unsafe_additional_destination(
 
     binary = _write_file(tmp_path / "dist" / "mytool", "binary")
     completion = _write_file(tmp_path / "completions" / "mytool.bash", "bash")
-    unsafe = destination.format(absolute=tmp_path / "outside")
+    unsafe = case.destination.format(absolute=tmp_path / "outside")
 
-    with pytest.raises(module.ActionError, match=message):
+    with pytest.raises(module.ActionError, match=case.message):
         module.main(
             name="mytool",
             install_prefix="/usr/local",
@@ -390,49 +385,82 @@ def test_prepare_payload_rejects_duplicate_additional_destinations(
         )
 
 
+@dataclasses.dataclass(frozen=True)
+class _CollisionCase:
+    """One additional-files mapping and its expected collision error."""
+
+    additional: str
+    with_manpage: bool
+    with_license: bool
+    message: str
+
+
 @pytest.mark.parametrize(
-    ("additional", "with_manpage", "with_license", "message"),
+    "case",
     [
-        ("{extra}|bin/mytool", False, False, "collides with the binary"),
-        ("{extra}|bin", False, False, "collides with the binary"),
-        ("{extra}|bin/mytool/nested", False, False, "collides with the binary"),
-        (
-            "{extra}|share/man/man1/mytool.1.gz",
-            True,
-            False,
-            "collides with the manpage",
+        pytest.param(
+            _CollisionCase(
+                additional="{extra}|bin/mytool",
+                with_manpage=False,
+                with_license=False,
+                message="collides with the binary",
+            ),
+            id="binary",
         ),
-        (
-            "{extra}|share/doc/mytool/LICENSE",
-            False,
-            True,
-            "collides with the licence",
+        pytest.param(
+            _CollisionCase(
+                additional="{extra}|bin",
+                with_manpage=False,
+                with_license=False,
+                message="collides with the binary",
+            ),
+            id="binary-parent",
         ),
-        (
-            "{first}|share/completions\n{second}|share/completions/mytool",
-            False,
-            False,
-            "another additional file",
+        pytest.param(
+            _CollisionCase(
+                additional="{extra}|bin/mytool/nested",
+                with_manpage=False,
+                with_license=False,
+                message="collides with the binary",
+            ),
+            id="binary-child",
         ),
-    ],
-    ids=[
-        "binary",
-        "binary-parent",
-        "binary-child",
-        "manpage",
-        "licence",
-        "extras-parent",
+        pytest.param(
+            _CollisionCase(
+                additional="{extra}|share/man/man1/mytool.1.gz",
+                with_manpage=True,
+                with_license=False,
+                message="collides with the manpage",
+            ),
+            id="manpage",
+        ),
+        pytest.param(
+            _CollisionCase(
+                additional="{extra}|share/doc/mytool/LICENSE",
+                with_manpage=False,
+                with_license=True,
+                message="collides with the licence",
+            ),
+            id="licence",
+        ),
+        pytest.param(
+            _CollisionCase(
+                additional=(
+                    "{first}|share/completions\n{second}|share/completions/mytool"
+                ),
+                with_manpage=False,
+                with_license=False,
+                message="another additional file",
+            ),
+            id="extras-parent",
+        ),
     ],
 )
 def test_prepare_payload_rejects_additional_collisions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     load_module: cabc.Callable[[str], object],
-    *,
-    additional: str,
-    with_manpage: bool,
-    with_license: bool,
-    message: str,
+    case: _CollisionCase,
 ) -> None:
     """Reject destinations that collide with staged files or other extras."""
     module = load_module("prepare_payload")
@@ -443,20 +471,24 @@ def test_prepare_payload_rejects_additional_collisions(
     first = _write_file(tmp_path / "completions" / "first", "first")
     second = _write_file(tmp_path / "completions" / "second", "second")
     manpage = (
-        _write_file(tmp_path / "docs" / "mytool.1", "manpage") if with_manpage else None
+        _write_file(tmp_path / "docs" / "mytool.1", "manpage")
+        if case.with_manpage
+        else None
     )
-    license_file = tmp_path / "LICENSE" if with_license else None
+    license_file = tmp_path / "LICENSE" if case.with_license else None
     if license_file is not None:
         _write_file(license_file, "license text")
 
-    with pytest.raises(module.ActionError, match=message):
+    with pytest.raises(module.ActionError, match=case.message):
         module.main(
             name="mytool",
             install_prefix="/usr/local",
             binary=str(binary),
             manpage=str(manpage) if manpage is not None else None,
             license_file=str(license_file) if license_file is not None else None,
-            additional_files=additional.format(extra=extra, first=first, second=second),
+            additional_files=case.additional.format(
+                extra=extra, first=first, second=second
+            ),
         )
 
 

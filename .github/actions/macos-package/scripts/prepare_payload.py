@@ -112,6 +112,30 @@ def _split_additional_specs(raw: str | None) -> list[tuple[str, str]]:
     return specs
 
 
+def _relative_additional_path(
+    destination_text: str,
+    source_name: str,
+) -> tuple[Path, str]:
+    """Return the relative destination path and the text used in errors."""
+    if not destination_text:
+        return Path(source_name), source_name
+
+    relative = PurePosixPath(destination_text)
+    if relative.is_absolute() or Path(destination_text).is_absolute():
+        msg = (
+            "Additional file destination must be relative to the "
+            f"install prefix: {destination_text!r}"
+        )
+        raise ActionError(msg)
+    if not relative.parts or destination_text.endswith(("/", "\\")):
+        msg = (
+            "Additional file destination must include a filename, "
+            f"not just a directory: {destination_text!r}"
+        )
+        raise ActionError(msg)
+    return Path(*relative.parts), destination_text
+
+
 def _resolve_additional_destination(
     destination_text: str,
     source_name: str,
@@ -122,33 +146,7 @@ def _resolve_additional_destination(
     ``source_name`` is the filename supplied by the caller, before symlink
     resolution, so a source-only mapping keeps its documented name.
     """
-    if destination_text.endswith(("/", "\\")):
-        msg = (
-            "Additional file destination must include a filename, "
-            f"not just a directory: {destination_text!r}"
-        )
-        raise ActionError(msg)
-
-    if destination_text:
-        relative = PurePosixPath(destination_text)
-        if relative.is_absolute() or Path(destination_text).is_absolute():
-            msg = (
-                "Additional file destination must be relative to the "
-                f"install prefix: {destination_text!r}"
-            )
-            raise ActionError(msg)
-        if not relative.parts:
-            msg = (
-                "Additional file destination must include a filename, "
-                f"not just a directory: {destination_text!r}"
-            )
-            raise ActionError(msg)
-        relative_path = Path(*relative.parts)
-        display = destination_text
-    else:
-        relative_path = Path(source_name)
-        display = source_name
-
+    relative_path, display = _relative_additional_path(destination_text, source_name)
     resolved_prefix = prefix.resolve()
     destination = (resolved_prefix / relative_path).resolve()
     if destination == resolved_prefix or resolved_prefix not in destination.parents:
@@ -175,6 +173,53 @@ def _comparison_path(path: Path, *, ignore_case: bool) -> Path:
     return Path(str(path).casefold())
 
 
+def _paths_overlap(first: Path, second: Path) -> bool:
+    """Return whether ``first`` and ``second`` are equal or nested."""
+    if first == second:
+        return True
+    if first in second.parents:
+        return True
+    return second in first.parents
+
+
+def _reject_staged_destination(
+    destination: Path,
+    real_destination: Path,
+    staged: cabc.Mapping[Path, _AdditionalFile],
+) -> None:
+    """Reject a destination that aliases or nests with a staged extra."""
+    existing = staged.get(destination)
+    if existing is not None:
+        msg = (
+            "Duplicate additional file destination "
+            f"{existing.destination} and {real_destination}"
+        )
+        raise ActionError(msg)
+    for other, other_extra in staged.items():
+        if _paths_overlap(destination, other):
+            msg = (
+                "Additional file destination conflicts with another "
+                f"additional file: {real_destination} and "
+                f"{other_extra.destination}"
+            )
+            raise ActionError(msg)
+
+
+def _reject_reserved_destination(
+    destination: Path,
+    real_destination: Path,
+    reserved_lookup: cabc.Mapping[Path, tuple[Path, str]],
+) -> None:
+    """Reject a destination that aliases or nests with a reserved file."""
+    for reserved_key, (reserved_path, description) in reserved_lookup.items():
+        if _paths_overlap(destination, reserved_key):
+            msg = (
+                f"Additional file destination {real_destination} collides "
+                f"with the {description} at {reserved_path}"
+            )
+            raise ActionError(msg)
+
+
 def _validate_additional_conflicts(
     extras: cabc.Sequence[_AdditionalFile],
     reserved: cabc.Mapping[Path, str],
@@ -189,32 +234,8 @@ def _validate_additional_conflicts(
     staged: dict[Path, _AdditionalFile] = {}
     for extra in extras:
         destination = _comparison_path(extra.destination, ignore_case=ignore_case)
-        existing = staged.get(destination)
-        if existing is not None:
-            msg = (
-                "Duplicate additional file destination "
-                f"{existing.destination} and {extra.destination}"
-            )
-            raise ActionError(msg)
-        for other in staged:
-            if destination in other.parents or other in destination.parents:
-                msg = (
-                    "Additional file destination conflicts with another "
-                    f"additional file: {extra.destination} and "
-                    f"{staged[other].destination}"
-                )
-                raise ActionError(msg)
-        for reserved_key, (reserved_path, description) in reserved_lookup.items():
-            if (
-                destination == reserved_key
-                or destination in reserved_key.parents
-                or reserved_key in destination.parents
-            ):
-                msg = (
-                    f"Additional file destination {extra.destination} collides "
-                    f"with the {description} at {reserved_path}"
-                )
-                raise ActionError(msg)
+        _reject_staged_destination(destination, extra.destination, staged)
+        _reject_reserved_destination(destination, extra.destination, reserved_lookup)
         staged[destination] = extra
 
 

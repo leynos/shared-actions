@@ -57,11 +57,7 @@ def load_module(monkeypatch: pytest.MonkeyPatch) -> cabc.Callable[[str], object]
         # ``sys.modules[cls.__module__]``; register the module so that lookup
         # succeeds on interpreters that require it.
         sys.modules[module_name] = module
-        try:
-            spec.loader.exec_module(module)
-        except Exception:
-            sys.modules.pop(module_name, None)
-            raise
+        spec.loader.exec_module(module)
         return module
 
     return _load

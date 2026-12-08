@@ -420,18 +420,25 @@ def test_comparison_path_matches_equivalent_names(
         assert module._comparison_path(Path(variant), semantics) == canonical
 
 
-def test_comparison_path_folds_before_normalizing(
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param("\u1fb4", "\u03b1\u0345\u0301", id="ypogegrammeni"),
+        pytest.param("\u0390", "\u03aa\u0301", id="iota-dialytika"),
+    ],
+)
+def test_comparison_path_normalizes_around_folding(
+    first: str,
+    second: str,
     load_module: cabc.Callable[[str], object],
 ) -> None:
-    """Case folding and NFC normalisation compose into one key."""
+    """Canonical equivalents share a key across case folding."""
     module = load_module("prepare_payload")
     semantics = module._VolumeSemantics(ignore_case=True, normalize_unicode=True)
-    composed = Path("\u0390tool")
-    decomposed = Path("\u03aa\u0301tool")
 
-    assert module._comparison_path(composed, semantics) == module._comparison_path(
-        decomposed, semantics
-    )
+    assert module._comparison_path(
+        Path(f"share/{first}"), semantics
+    ) == module._comparison_path(Path(f"share/{second}"), semantics)
 
 
 @dataclasses.dataclass(frozen=True)

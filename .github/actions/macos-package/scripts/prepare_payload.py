@@ -193,6 +193,8 @@ def probe_volume_semantics(directory: Path) -> _VolumeSemantics:
 def _comparison_path(path: Path, semantics: _VolumeSemantics) -> Path:
     """Return ``path`` normalized for destination collision checks."""
     text = str(path)
+    if semantics.normalize_unicode:
+        text = unicodedata.normalize("NFD", text)
     if semantics.ignore_case:
         text = text.casefold()
     if semantics.normalize_unicode:

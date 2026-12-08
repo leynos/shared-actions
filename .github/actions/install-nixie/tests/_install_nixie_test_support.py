@@ -42,6 +42,7 @@ class _InstallOptions:
     cached_merman_directory: bool = False
     merman_version: str = "0.8.0"
     glibc_version: str = "2.39"
+    getconf_mode: str = "version"
     installed_merman_version: str | None = None
     installed_merman_exit_status: int = 0
     install_creates_merman: bool = True
@@ -259,9 +260,14 @@ def _write_stub_set(stubs_dir: Path, options: _InstallOptions) -> None:
     if options.include_cargo:
         _write_cargo_stubs(stubs_dir)
     _write_cygpath_stub(stubs_dir)
+    getconf_bodies = {
+        "version": f"echo 'glibc {options.glibc_version}'\n",
+        "empty": "exit 0\n",
+        "fail": "exit 1\n",
+    }
     _write_executable(
         stubs_dir / "getconf",
-        f"#!/usr/bin/env bash\necho 'glibc {options.glibc_version}'\n",
+        "#!/usr/bin/env bash\n" + getconf_bodies[options.getconf_mode],
     )
     if options.include_uv:
         _write_uv_stub(stubs_dir)

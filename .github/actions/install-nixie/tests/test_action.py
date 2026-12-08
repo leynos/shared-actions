@@ -24,6 +24,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 if typ.TYPE_CHECKING:
+    import subprocess
     from pathlib import Path
 
 
@@ -447,19 +448,76 @@ def test_install_script_rejects_an_unsupported_runner_target(tmp_path: Path) -> 
     _assert_github_path_empty(tmp_path)
 
 
-def test_a_binary_that_does_not_run_names_the_runner_glibc(tmp_path: Path) -> None:
-    """Report the runner's glibc when the installed Merman fails its probe."""
-    result = _run_install_script(
+def _probe_failure(
+    tmp_path: Path, **options: object
+) -> subprocess.CompletedProcess[str]:
+    """Run the install with a Merman binary that fails its version probe."""
+    return _run_install_script(
         tmp_path,
-        _InstallOptions(
-            merman_cached=False,
-            glibc_version="2.35",
-            installed_merman_exit_status=1,
-        ),
+        _InstallOptions(merman_cached=False, installed_merman_exit_status=1, **options),  # type: ignore[arg-type]
+    )
+
+
+def _has_advice(stderr: str) -> bool:
+    """Report whether the error points at an Ubuntu 24.04 runner."""
+    return "Ubuntu 24.04" in stderr
+
+
+def _has_glibc_report(stderr: str) -> bool:
+    """Report whether the error names the runner's glibc."""
+    return "this runner has glibc" in stderr
+
+
+@pytest.mark.parametrize(
+    ("glibc_version", "advised"),
+    [("2.17", True), ("2.35", True), ("2.37", True), ("2.38", False), ("2.39", False)],
+)
+def test_glibc_advice_appears_only_below_the_2_38_floor(
+    tmp_path: Path, glibc_version: str, *, advised: bool
+) -> None:
+    """Name the runner's glibc always, and advise only below 2.38."""
+    result = _probe_failure(tmp_path, glibc_version=glibc_version)
+
+    assert result.returncode == 1
+    assert _has_glibc_report(result.stderr)
+    assert _has_advice(result.stderr) is advised
+
+
+@given(minor=st.integers(min_value=0, max_value=99), major=st.sampled_from([2, 3]))
+@settings(max_examples=40, deadline=None)
+def test_glibc_advice_follows_a_numeric_floor(
+    tmp_path_factory: pytest.TempPathFactory, major: int, minor: int
+) -> None:
+    """The advice appears exactly when (major, minor) is below (2, 38)."""
+    result = _probe_failure(
+        tmp_path_factory.mktemp("glibc"), glibc_version=f"{major}.{minor}"
+    )
+
+    assert _has_advice(result.stderr) is ((major, minor) < (2, 38))
+
+
+@pytest.mark.parametrize("getconf_mode", ["fail", "empty"])
+def test_an_unreadable_glibc_adds_no_hint_and_keeps_the_error(
+    tmp_path: Path, getconf_mode: str
+) -> None:
+    """A missing glibc reading omits the hint without hiding the failure."""
+    result = _probe_failure(tmp_path, getconf_mode=getconf_mode)
+
+    assert result.returncode == 1
+    assert "did not report requested version" in result.stderr
+    assert not _has_glibc_report(result.stderr)
+    assert not _has_advice(result.stderr)
+
+
+def test_a_non_linux_runner_gets_no_glibc_hint(tmp_path: Path) -> None:
+    """Only Linux runners report a glibc."""
+    result = _probe_failure(
+        tmp_path, runner_os="macOS", runner_arch="ARM64", glibc_version="2.17"
     )
 
     assert result.returncode == 1
-    assert "this runner has glibc 2.35" in result.stderr
+    assert not _has_glibc_report(result.stderr)
+    assert not _has_advice(result.stderr)
 
 
 @pytest.mark.parametrize(

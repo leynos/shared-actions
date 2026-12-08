@@ -201,10 +201,10 @@ def build_additional_entries(
     Examples
     --------
     >>> entries = build_additional_entries(
-    ...     ["dist/toy.bash|/usr/share/bash-completion/completions/toy"]
+    ...     [f"{__file__}|/usr/share/package_contents.py"]
     ... )
     >>> entries[0]["dst"]
-    '/usr/share/bash-completion/completions/toy'
+    '/usr/share/package_contents.py'
     """
     used = set(reserved_destinations)
     entries: list[dict[str, typ.Any]] = []

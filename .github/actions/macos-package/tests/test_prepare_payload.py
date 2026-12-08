@@ -334,6 +334,18 @@ def test_volume_semantics_probe_leaves_no_probe_file(
     assert not any(tmp_path.iterdir())
 
 
+def test_volume_semantics_probe_keeps_existing_files(
+    tmp_path: Path, load_module: cabc.Callable[[str], object]
+) -> None:
+    """Leave same-named workspace files untouched while probing."""
+    module = load_module("prepare_payload")
+    existing = _write_file(tmp_path / "MacosPackageCafé", "keep me")
+
+    module._volume_semantics(tmp_path)
+
+    assert existing.read_text(encoding="utf-8") == "keep me"
+
+
 @dataclasses.dataclass(frozen=True)
 class _UnsafeDestinationCase:
     """One unsafe destination and the error it must produce."""

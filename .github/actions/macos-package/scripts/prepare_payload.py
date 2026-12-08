@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import dataclasses
 import gzip
-import os
 import shutil
 import tempfile
 import typing as typ
@@ -174,22 +173,21 @@ class _VolumeSemantics:
 
 def _volume_semantics(directory: Path) -> _VolumeSemantics:
     """Return the filename comparison rules of ``directory``'s filesystem."""
-    descriptor, name = tempfile.mkstemp(prefix="MacosPackageCaseProbe", dir=directory)
-    os.close(descriptor)
-    case_probe = Path(name)
-    composed = "MacosPackageCafé"
-    normalization_probe = directory / composed
-    normalization_probe.write_text("", encoding="utf-8")
-    try:
+    with tempfile.TemporaryDirectory(
+        dir=directory, prefix="MacosPackageProbe"
+    ) as probe_text:
+        probe_dir = Path(probe_text)
+        case_probe = probe_dir / "MacosPackageCaseProbe"
+        case_probe.write_text("", encoding="utf-8")
+        composed = "MacosPackageCafé"
+        normalization_probe = probe_dir / composed
+        normalization_probe.write_text("", encoding="utf-8")
         return _VolumeSemantics(
-            ignore_case=(case_probe.parent / case_probe.name.lower()).exists(),
+            ignore_case=(probe_dir / case_probe.name.lower()).exists(),
             normalize_unicode=(
-                directory / unicodedata.normalize("NFD", composed)
+                probe_dir / unicodedata.normalize("NFD", composed)
             ).exists(),
         )
-    finally:
-        case_probe.unlink()
-        normalization_probe.unlink()
 
 
 def _comparison_path(path: Path, semantics: _VolumeSemantics) -> Path:

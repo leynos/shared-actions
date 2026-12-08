@@ -24,19 +24,71 @@ SECTION_RE = re.compile(r"\.(\d[\w-]*)($|\.gz$)")
 
 
 def infer_section(path: Path, default: str) -> str:
-    """Extract the manpage section from ``path`` or fall back to ``default``."""
+    """Extract the manpage section from ``path`` or fall back to ``default``.
+
+    Parameters
+    ----------
+    path : Path
+        Man page path whose final name may carry a ``.<section>`` suffix.
+    default : str
+        Section returned when the name has no section suffix.
+
+    Returns
+    -------
+    str
+        Inferred section, or *default*.
+
+    Examples
+    --------
+    >>> infer_section(Path("toy.1.gz"), "8")
+    '1'
+    """
     match = SECTION_RE.search(path.name)
     return match.group(1) if match else default
 
 
 def stem_without_section(filename: str) -> str:
-    """Drop trailing .<section>(.gz)? once; keep the rest intact."""
+    """Drop a trailing ``.<section>(.gz)?`` suffix once.
+
+    Parameters
+    ----------
+    filename : str
+        Man page file name.
+
+    Returns
+    -------
+    str
+        Name with the section and optional ``.gz`` suffix removed.
+
+    Examples
+    --------
+    >>> stem_without_section("toy.1.gz")
+    'toy'
+    """
     name = filename.removesuffix(".gz")
     return SECTION_RE.sub("", name)
 
 
 def ensure_gz(src: Path, dst_dir: Path) -> Path:
-    """Return a gzipped file path in ``dst_dir`` for ``src``."""
+    """Return a gzipped path in ``dst_dir`` for ``src``.
+
+    Parameters
+    ----------
+    src : Path
+        Source man page.
+    dst_dir : Path
+        Directory used to stage a gzipped copy.
+
+    Returns
+    -------
+    Path
+        ``src`` when already gzipped, otherwise the staged ``.gz`` path.
+
+    Examples
+    --------
+    >>> ensure_gz(Path("toy.1.gz"), Path("stage")) == Path("toy.1.gz")
+    True
+    """
     if src.suffix == ".gz":
         return src
     ensure_directory(dst_dir)
@@ -81,6 +133,16 @@ def build_man_entries(
     ------
     typer.Exit
         If a man page source does not exist.
+
+    Examples
+    --------
+    >>> import tempfile
+    >>> with tempfile.TemporaryDirectory() as td:
+    ...     source = Path(td) / "toy.1"
+    ...     _ = source.write_text(".TH toy 1")
+    ...     entries = build_man_entries([source], "1", Path(td) / "stage")
+    ...     entries[0]["dst"]
+    '/usr/share/man/man1/toy.1.gz'
     """
     if not man_sources:
         return []

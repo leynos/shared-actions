@@ -1437,6 +1437,8 @@ The binary, man page, and licence keep their existing `binary`, `manpage`, and
 `install-prefix`, such as generated shell completions. Supply one mapping per
 line in the form `source|relative/destination`:
 
+<!-- tested-example: macos-package-additional-files -->
+
 ```yaml
 - uses: leynos/shared-actions/.github/actions/macos-package@<sha>
   with:

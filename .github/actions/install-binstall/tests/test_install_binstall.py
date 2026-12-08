@@ -56,7 +56,19 @@ def _usable_binstall(stubs: Path, version: str) -> None:
     stubs.mkdir(parents=True, exist_ok=True)
     _write(
         stubs / "cargo",
-        'if [ "$1" = binstall ]; then shift; exec cargo-binstall "$@"; fi\n',
+        # Cargo runs CARGO_HOME/bin first when it is off PATH, else PATH order;
+        # repeated and trailing slashes name the same directory.
+        'if [ "$1" = binstall ]; then shift\n'
+        '  home="$(printf %s "$CARGO_HOME/bin" | tr -s /)"\n'
+        '  squeezed="$(printf %s ":$PATH:" | tr -s /)"\n'
+        '  case "$squeezed" in\n'
+        '    *":$home:"* | *":$home/:"*) exec cargo-binstall "$@" ;;\n'
+        "  esac\n"
+        '  if [ -x "$CARGO_HOME/bin/cargo-binstall" ]; then\n'
+        '    exec "$CARGO_HOME/bin/cargo-binstall" "$@"\n'
+        "  fi\n"
+        '  exec cargo-binstall "$@"\n'
+        "fi\n",
     )
     _write(stubs / "cargo-binstall", f"echo {version}\n")
 
@@ -77,6 +89,15 @@ class _Opts:
     reported_version: str = PINNED_VERSION
     cargo_home_binstall: bool = False
     cargo_home_on_path: bool = False
+    path_entry_suffix: str = ""
+    path_entry_doubled: bool = False
+    cargo_home_suffix: str = ""
+
+
+def _path_entry(cargo_home: Path, opts: _Opts) -> str:
+    """Spell `CARGO_HOME/bin` as a PATH entry, with the slash variants asked for."""
+    entry = (cargo_home / "bin").as_posix() + opts.path_entry_suffix
+    return entry.replace("/", "//") if opts.path_entry_doubled else entry
 
 
 def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
@@ -97,13 +118,13 @@ def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
         "PATH": os.pathsep.join(
             [
                 stubs.as_posix(),
-                *([(cargo_home / "bin").as_posix()] if opts.cargo_home_on_path else []),
+                *([_path_entry(cargo_home, opts)] if opts.cargo_home_on_path else []),
                 "/usr/bin",
                 "/bin",
             ]
         ),
         "HOME": tmp_path.as_posix(),
-        "CARGO_HOME": cargo_home.as_posix(),
+        "CARGO_HOME": cargo_home.as_posix() + opts.cargo_home_suffix,
         "FAKE_BIN_DIR": (cargo_home / "bin").as_posix(),
         "CALLS": (tmp_path / "calls").as_posix(),
         "GITHUB_OUTPUT": (tmp_path / "output").as_posix(),
@@ -159,26 +180,6 @@ def test_a_working_binstall_is_left_alone_when_probing(tmp_path: Path) -> None:
     assert outputs["version"] == "1.2.3"
 
 
-def test_the_reported_path_follows_path_order_when_cargo_home_is_on_path(
-    tmp_path: Path,
-) -> None:
-    """With CARGO_HOME/bin later on PATH, the earlier PATH match is reported."""
-    if os.name == "nt":
-        pytest.skip("PATH entries are converted by the shell on Windows")
-    result = _run(
-        tmp_path,
-        _Opts(
-            probe="true",
-            present="1.2.3",
-            cargo_home_binstall=True,
-            cargo_home_on_path=True,
-        ),
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert _outputs(tmp_path)["path"].endswith("/stubs/cargo-binstall")
-
-
 def test_the_reported_path_prefers_cargo_home_when_it_is_off_path(
     tmp_path: Path,
 ) -> None:
@@ -188,7 +189,9 @@ def test_the_reported_path_prefers_cargo_home_when_it_is_off_path(
     )
 
     assert result.returncode == 0, result.stderr
-    assert _outputs(tmp_path)["path"].endswith("/cargo-home/bin/cargo-binstall")
+    outputs = _outputs(tmp_path)
+    assert outputs["path"].endswith("/cargo-home/bin/cargo-binstall")
+    assert outputs["version"] == "9.9.9"
 
 
 @pytest.mark.parametrize(
@@ -259,3 +262,37 @@ def test_the_script_names_the_one_pinned_digest() -> None:
 
     assert f'BINSTALL_VERSION="v{PINNED_VERSION}"' in text
     assert PINNED_SHA256 in text
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        {},
+        {"path_entry_suffix": "/"},
+        {"path_entry_doubled": True},
+        {"cargo_home_suffix": "/"},
+        {"cargo_home_suffix": "/", "path_entry_suffix": "/"},
+    ],
+    ids=["plain", "slashed-entry", "doubled-slashes", "slashed-home", "both-slashed"],
+)
+def test_cargo_home_on_path_in_any_slash_spelling_follows_path_order(
+    tmp_path: Path, variant: dict[str, object]
+) -> None:
+    """The same directory counts as on PATH however its slashes are spelt."""
+    if os.name == "nt":
+        pytest.skip("PATH entries are converted by the shell on Windows")
+    result = _run(
+        tmp_path,
+        _Opts(
+            probe="true",
+            present="1.2.3",
+            cargo_home_binstall=True,
+            cargo_home_on_path=True,
+            **variant,  # type: ignore[arg-type]
+        ),
+    )
+
+    assert result.returncode == 0, result.stderr
+    outputs = _outputs(tmp_path)
+    assert outputs["path"].endswith("/stubs/cargo-binstall")
+    assert outputs["version"] == "1.2.3"

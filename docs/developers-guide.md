@@ -267,6 +267,38 @@ loads `cmd_utils` lazily through `_get_cmd_utils()`. If the loaded module
 lacks that conversion function, the adapter raises `CmdUtilsImportError`, names
 the missing symbol, and chains the original `AttributeError`.
 
+## `macos-package` payload contract
+
+`macos-package` stages a payload root under `.macos-package/pkgroot`, then runs
+`pkgbuild` and `productbuild`. Its built-in inputs place the binary at
+`bin/<name>`, the man page at `share/man/man<section>/<name>.<section>.gz`, and
+the licence at `share/doc/<name>/LICENSE`. `additional-files` adds further
+files beneath `install-prefix` using one `source|relative/destination` mapping
+per line.
+
+`prepare_payload.py` validates before it stages anything:
+
+1. Split non-blank lines at the first `|`. An absent or empty destination falls
+   back to the supplied source basename, taken before symlink resolution.
+2. Require each source to be an existing regular file.
+3. Resolve each destination beneath the normalized prefix, rejecting absolute
+   paths, paths that escape the prefix, and destinations that end in a
+   directory separator, `.` or `..`.
+4. Reject duplicate destinations and collisions with the binary, man page,
+   licence, or another additional file, including parent/child nesting.
+5. Copy each file with `shutil.copy2`, preserving its mode.
+
+Collision comparisons use the payload filesystem's semantics.
+`probe_volume_semantics()` creates temporary entries in an isolated temporary
+directory on the same volume, runs only when `additional-files` is non-empty,
+and reports whether the filesystem compares names case-insensitively and
+whether it treats canonically equivalent Unicode names as the same file.
+Comparison keys apply NFC normalization and case folding when the probe reports
+those rules, so a case-only or composed/decomposed alias cannot overwrite a
+staged file on APFS. The macOS `rust-toy-app` lane expands the built product
+package with `pkgutil --expand-full` and compares an added completion fixture
+with its source.
+
 ## Makefile Tool Resolution
 
 The `Makefile` resolves optional local tool installations before falling back

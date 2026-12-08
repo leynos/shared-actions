@@ -6,10 +6,13 @@ import dataclasses
 import gzip
 import sys
 import typing as typ
+import unicodedata
 from pathlib import Path
 
 import pytest
 import yaml
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from test_support.cyclopts_app_support import _invoke_cyclopts_successfully
 
@@ -226,7 +229,7 @@ def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         module,
-        "_volume_semantics",
+        "probe_volume_semantics",
         lambda _directory: module._VolumeSemantics(
             ignore_case=True, normalize_unicode=False
         ),
@@ -329,7 +332,7 @@ def test_volume_semantics_probe_leaves_no_probe_file(
     """Leave no probe file behind after detecting volume semantics."""
     module = load_module("prepare_payload")
 
-    module._volume_semantics(tmp_path)
+    module.probe_volume_semantics(tmp_path)
 
     assert not any(tmp_path.iterdir())
 
@@ -341,9 +344,77 @@ def test_volume_semantics_probe_keeps_existing_files(
     module = load_module("prepare_payload")
     existing = _write_file(tmp_path / "MacosPackageCafé", "keep me")
 
-    module._volume_semantics(tmp_path)
+    module.probe_volume_semantics(tmp_path)
 
     assert existing.read_text(encoding="utf-8") == "keep me"
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux",
+    reason="Linux filesystems are case- and normalization-sensitive",
+)
+def test_probe_volume_semantics_detects_linux_defaults(
+    tmp_path: Path, load_module: cabc.Callable[[str], object]
+) -> None:
+    """Detect case- and normalization-sensitive comparisons on Linux."""
+    module = load_module("prepare_payload")
+
+    semantics = module.probe_volume_semantics(tmp_path)
+
+    assert semantics.ignore_case is False
+    assert semantics.normalize_unicode is False
+
+
+def test_prepare_payload_skips_volume_probe_without_additional_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Do not probe the volume when no additional files are requested."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+
+    def _unexpected_probe(_directory: Path) -> object:
+        """Fail the test if the volume probe runs."""
+        pytest.fail("volume probe ran without additional files")
+
+    monkeypatch.setattr(module, "probe_volume_semantics", _unexpected_probe)
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+
+    module.main(name="mytool", install_prefix="/usr/local", binary=str(binary))
+
+    staged = tmp_path / ".macos-package" / "pkgroot" / "usr/local/bin/mytool"
+    assert staged.read_text(encoding="utf-8") == "binary"
+
+
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(text=st.text(min_size=1))
+def test_comparison_path_normalizes_equivalent_unicode(
+    text: str, load_module: cabc.Callable[[str], object]
+) -> None:
+    """Composed and decomposed spellings match on normalizing volumes."""
+    module = load_module("prepare_payload")
+    semantics = module._VolumeSemantics(ignore_case=False, normalize_unicode=True)
+    composed = Path(unicodedata.normalize("NFC", text))
+    decomposed = Path(unicodedata.normalize("NFD", text))
+
+    assert module._comparison_path(composed, semantics) == module._comparison_path(
+        decomposed, semantics
+    )
+
+
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(text=st.text(min_size=1))
+def test_comparison_path_folds_case_on_case_insensitive_volumes(
+    text: str, load_module: cabc.Callable[[str], object]
+) -> None:
+    """Case variants match when the volume ignores case."""
+    module = load_module("prepare_payload")
+    semantics = module._VolumeSemantics(ignore_case=True, normalize_unicode=False)
+
+    assert module._comparison_path(Path(text), semantics) == module._comparison_path(
+        Path(text.lower()), semantics
+    )
 
 
 @dataclasses.dataclass(frozen=True)

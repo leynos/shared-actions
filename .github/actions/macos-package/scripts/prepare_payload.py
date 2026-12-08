@@ -171,7 +171,7 @@ class _VolumeSemantics:
     normalize_unicode: bool
 
 
-def _volume_semantics(directory: Path) -> _VolumeSemantics:
+def probe_volume_semantics(directory: Path) -> _VolumeSemantics:
     """Return the filename comparison rules of ``directory``'s filesystem."""
     with tempfile.TemporaryDirectory(
         dir=directory, prefix="MacosPackageProbe"
@@ -191,7 +191,7 @@ def _volume_semantics(directory: Path) -> _VolumeSemantics:
 
 
 def _comparison_path(path: Path, semantics: _VolumeSemantics) -> Path:
-    """Return ``path`` normalised for destination collision checks."""
+    """Return ``path`` normalized for destination collision checks."""
     text = str(path)
     if semantics.normalize_unicode:
         text = unicodedata.normalize("NFC", text)
@@ -271,11 +271,16 @@ def _prepare_additional_files(
     prefix: Path,
     reserved: cabc.Mapping[Path, str],
     *,
-    semantics: _VolumeSemantics,
+    probe_dir: Path,
 ) -> list[_AdditionalFile]:
     """Parse and validate the additional payload files."""
+    specs = _split_additional_specs(raw)
+    if not specs:
+        return []
+
+    semantics = probe_volume_semantics(probe_dir)
     extras: list[_AdditionalFile] = []
-    for source_text, destination_text in _split_additional_specs(raw):
+    for source_text, destination_text in specs:
         source_path = Path(source_text)
         source = ensure_regular_file(source_path, "Additional file source")
         destination = _resolve_additional_destination(
@@ -374,7 +379,7 @@ def main(
         additional_files,
         destination_prefix,
         reserved,
-        semantics=_volume_semantics(work_dir),
+        probe_dir=work_dir,
     )
 
     _stage_binary(binary_path, destination_prefix, name)

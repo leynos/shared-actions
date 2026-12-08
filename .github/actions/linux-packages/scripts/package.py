@@ -289,15 +289,16 @@ def _parse_additional_file(spec: str) -> tuple[Path, str]:
     return Path(source_text), destination_text
 
 
-def _resolve_additional_source(spec: str, source: Path) -> Path:
-    """Resolve *source* strictly, rejecting missing links and non-files."""
+def _resolve_additional_source(spec: str, source: Path) -> tuple[Path, int]:
+    """Resolve *source* strictly and return it with its permission bits."""
     try:
         resolved = source.resolve(strict=True)
+        mode = stat.S_IMODE(resolved.stat().st_mode)
     except (OSError, RuntimeError) as exc:
         raise PackagingError.missing_additional_source(spec, source) from exc
     if not resolved.is_file():
         raise PackagingError.additional_source_not_file(spec, source)
-    return resolved
+    return resolved, mode
 
 
 def _validate_additional_destination(spec: str, destination: str) -> str:
@@ -315,6 +316,18 @@ def _validate_additional_destination(spec: str, destination: str) -> str:
     return path.as_posix()
 
 
+def _destination_conflicts(destination: str, used: typ.Iterable[str]) -> bool:
+    """Return whether *destination* duplicates or contains an assigned path."""
+    path = PurePosixPath(destination)
+    for other in used:
+        other_path = PurePosixPath(other)
+        if path == other_path:
+            return True
+        if path in other_path.parents or other_path in path.parents:
+            return True
+    return False
+
+
 def build_additional_entries(
     values: list[str] | None,
     *,
@@ -325,8 +338,8 @@ def build_additional_entries(
     Each non-blank entry maps one source file to an absolute install path.
     Sources are resolved strictly, so a symlink to a regular file is accepted
     while broken links and directories are rejected. Destinations must be
-    absolute, name a file, avoid ``..``, and not collide with a reserved
-    destination or another additional file.
+    absolute, name a file, avoid ``..``, and neither duplicate nor contain a
+    reserved or additional destination. Permission bits come from the source.
     """
     used = set(reserved_destinations)
     entries: list[dict[str, typ.Any]] = []
@@ -335,16 +348,16 @@ def build_additional_entries(
         if not spec:
             continue
         source, destination = _parse_additional_file(spec)
-        resolved = _resolve_additional_source(spec, source)
+        resolved, mode = _resolve_additional_source(spec, source)
         install_path = _validate_additional_destination(spec, destination)
-        if install_path in used:
+        if _destination_conflicts(install_path, used):
             raise PackagingError.additional_destination_collision(spec, install_path)
         used.add(install_path)
         entries.append(
             {
                 "src": resolved.as_posix(),
                 "dst": install_path,
-                "file_info": {"mode": "0644"},
+                "file_info": {"mode": format(mode, "04o")},
             }
         )
     return entries

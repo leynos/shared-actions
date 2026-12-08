@@ -215,6 +215,14 @@ jobs:
       # directory when rustup is absent). Whitaker, Bun, and action-validator
       # are lint/validation tooling that no collected test needs, so they are
       # omitted here.
+      - name: Install package payload tools
+        # The linux-packages payload tests inspect real .deb and .rpm payloads
+        # with dpkg-deb, rpm2cpio and cpio so those acceptance checks execute
+        # instead of skipping. dpkg is preinstalled on the Ubuntu runners.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg rpm2cpio cpio
+        shell: bash
       - name: Install nfpm
         uses: ./.github/actions/install-nfpm
       # This job owns the cargo archive key. It is the only writer, which is

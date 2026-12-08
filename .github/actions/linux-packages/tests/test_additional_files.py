@@ -6,6 +6,7 @@ import io
 import os
 import shutil
 import tarfile
+import tempfile
 import typing as typ
 from pathlib import Path, PurePosixPath
 
@@ -29,6 +30,8 @@ class SyntheticProject(typ.NamedTuple):
     root: Path
     binary: Path
     completion: Path
+    missing: Path
+    broken_link: Path
 
 
 @pytest.fixture
@@ -45,8 +48,18 @@ def synthetic_project(
     completion = root / "assets" / "toy.bash"
     completion.parent.mkdir()
     completion.write_text("# bash completion for toy\n", encoding="utf-8")
+    completion.chmod(0o640)
+    missing = completion.parent / "missing.bash"
+    broken_link = completion.parent / "broken.bash"
+    broken_link.symlink_to(missing)
     monkeypatch.chdir(root)
-    return SyntheticProject(root=root, binary=binary, completion=completion)
+    return SyntheticProject(
+        root=root,
+        binary=binary,
+        completion=completion,
+        missing=missing,
+        broken_link=broken_link,
+    )
 
 
 def _run_main(
@@ -110,14 +123,31 @@ def _read_ar_members(path: Path) -> dict[str, bytes]:
     return members
 
 
-def _deb_file_contents(deb_path: Path) -> dict[str, bytes]:
-    """Return regular-file contents keyed by absolute path from a .deb package."""
+def _extracted_entries(root: Path) -> dict[str, tuple[bytes, int]]:
+    """Return file contents and permission bits below *root* by absolute path."""
+    entries: dict[str, tuple[bytes, int]] = {}
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        entries["/" + relative] = (path.read_bytes(), path.stat().st_mode & 0o777)
+    return entries
+
+
+def _deb_entries(deb_path: Path) -> dict[str, tuple[bytes, int]]:
+    """Return file contents and permission bits from a .deb package."""
+    dpkg_deb = shutil.which("dpkg-deb")
+    if dpkg_deb is not None:
+        with tempfile.TemporaryDirectory() as td:
+            run_cmd(local[dpkg_deb]["-x", str(deb_path), td])
+            return _extracted_entries(Path(td))
+
     members = _read_ar_members(deb_path)
     data_name = next((name for name in members if name.startswith("data.tar")), None)
     if data_name is None:
         pytest.fail(f"{deb_path} has no data.tar member")
     with tarfile.open(fileobj=io.BytesIO(members[data_name]), mode="r:*") as archive:
-        contents: dict[str, bytes] = {}
+        entries: dict[str, tuple[bytes, int]] = {}
         for member in archive.getmembers():
             if not member.isfile():
                 continue
@@ -125,36 +155,26 @@ def _deb_file_contents(deb_path: Path) -> dict[str, bytes]:
             if handle is None:
                 continue
             parts = PurePosixPath(member.name).parts
-            contents["/" + "/".join(parts)] = handle.read()
-        return contents
+            entries["/" + "/".join(parts)] = (
+                handle.read(),
+                member.mode & 0o777,
+            )
+        return entries
 
 
-def _rpm_paths(rpm_path: Path) -> set[str]:
-    """Return the paths listed in an RPM package."""
-    rpm = shutil.which("rpm")
-    if rpm is not None:
-        output = run_cmd(local[rpm]["-qlp", str(rpm_path)])
-        return {line.strip() for line in str(output).splitlines() if line.strip()}
-    rpm2cpio = shutil.which("rpm2cpio")
-    cpio = shutil.which("cpio")
-    if rpm2cpio is not None and cpio is not None:
-        _, output, _ = (local[rpm2cpio][str(rpm_path)] | local[cpio]["-it"]).run(
-            retcode=(0, 1)
-        )
-        return {line.strip() for line in output.splitlines() if line.strip()}
-    pytest.skip("neither rpm nor rpm2cpio/cpio is available to inspect RPMs")
-
-
-def _rpm_file_text(rpm_path: Path, member: str) -> str | None:
-    """Return *member* contents from an RPM package when extractors exist."""
+def _rpm_entries(rpm_path: Path) -> dict[str, tuple[bytes, int]]:
+    """Return file contents and permission bits from an RPM package."""
     rpm2cpio = shutil.which("rpm2cpio")
     cpio = shutil.which("cpio")
     if rpm2cpio is None or cpio is None:
-        return None
-    _, output, _ = (
-        local[rpm2cpio][str(rpm_path)] | local[cpio]["-i", "--to-stdout", member]
-    ).run(retcode=(0, 1))
-    return output
+        pytest.skip("rpm2cpio and cpio are required to inspect RPM payloads")
+    with tempfile.TemporaryDirectory() as td:
+        with local.cwd(td):
+            (
+                local[rpm2cpio][str(rpm_path)]
+                | local[cpio]["-idm", "--quiet", "--no-absolute-filenames"]
+            ).run(retcode=(0, 1))
+        return _extracted_entries(Path(td))
 
 
 def test_build_additional_entries_resolves_symlinked_source(
@@ -171,7 +191,7 @@ def test_build_additional_entries_resolves_symlinked_source(
         {
             "src": synthetic_project.completion.resolve().as_posix(),
             "dst": COMPLETION_DESTINATION,
-            "file_info": {"mode": "0644"},
+            "file_info": {"mode": "0640"},
         }
     ]
 
@@ -187,7 +207,7 @@ def test_build_additional_entries_normalizes_modes(
 
     mode = normalized[0]["file_info"]["mode"]
     assert isinstance(mode, packaging_script.OctalInt)
-    assert int(mode) == 0o644
+    assert int(mode) == 0o640
 
 
 def test_build_additional_entries_ignores_blank_entries(
@@ -255,46 +275,50 @@ def test_build_additional_entries_rejects_malformed_spec(
     )
 
 
-def test_build_additional_entries_rejects_missing_source(
+@pytest.mark.parametrize(
+    ("make_spec", "reason", "reserved"),
+    [
+        (
+            lambda project: f"{project.missing}|{COMPLETION_DESTINATION}",
+            "source not found",
+            (),
+        ),
+        (
+            lambda project: f"{project.broken_link}|{COMPLETION_DESTINATION}",
+            "source not found",
+            (),
+        ),
+        (
+            lambda project: f"{project.completion.parent}|{COMPLETION_DESTINATION}",
+            "not a regular file",
+            (),
+        ),
+        (
+            lambda project: f"{project.completion}|/usr/bin/toy",
+            "collides",
+            ("/usr/bin/toy",),
+        ),
+        (
+            lambda project: f"{project.completion}|/usr/bin",
+            "collides",
+            ("/usr/bin/toy",),
+        ),
+    ],
+)
+def test_build_additional_entries_rejects_invalid_mappings(
     synthetic_project: SyntheticProject,
+    make_spec: typ.Callable[[SyntheticProject], str],
+    reason: str,
+    reserved: tuple[str, ...],
 ) -> None:
-    """A source that does not exist is rejected before packaging."""
-    missing = synthetic_project.root / "assets" / "missing.bash"
+    """Missing sources and exact or ancestral collisions are rejected."""
+    spec = make_spec(synthetic_project)
 
     _assert_packaging_error(
         lambda: packaging_script.build_additional_entries(
-            [f"{missing}|{COMPLETION_DESTINATION}"]
+            [spec], reserved_destinations=reserved
         ),
-        "source not found",
-    )
-
-
-def test_build_additional_entries_rejects_directory_source(
-    synthetic_project: SyntheticProject,
-) -> None:
-    """A directory source is rejected because nFPM would copy it as a file."""
-    directory = synthetic_project.completion.parent
-
-    _assert_packaging_error(
-        lambda: packaging_script.build_additional_entries(
-            [f"{directory}|{COMPLETION_DESTINATION}"]
-        ),
-        "not a regular file",
-    )
-
-
-def test_build_additional_entries_rejects_broken_symlink(
-    synthetic_project: SyntheticProject, tmp_path: Path
-) -> None:
-    """A symlink whose target is missing is rejected."""
-    alias = tmp_path / "broken.bash"
-    alias.symlink_to(synthetic_project.root / "assets" / "missing.bash")
-
-    _assert_packaging_error(
-        lambda: packaging_script.build_additional_entries(
-            [f"{alias}|{COMPLETION_DESTINATION}"]
-        ),
-        "source not found",
+        reason,
     )
 
 
@@ -309,18 +333,32 @@ def test_build_additional_entries_rejects_duplicate_destination(
     )
 
 
-def test_build_additional_entries_rejects_reserved_destination(
+def test_build_additional_entries_rejects_child_of_additional(
     synthetic_project: SyntheticProject,
 ) -> None:
-    """A mapping may not overwrite a destination owned by the action."""
-    spec = f"{synthetic_project.completion}|/usr/bin/toy"
+    """A mapping may not nest below another additional file."""
+    parent = f"{synthetic_project.completion}|/usr/share/toy"
+    child = f"{synthetic_project.completion}|/usr/share/toy/nested"
 
     _assert_packaging_error(
-        lambda: packaging_script.build_additional_entries(
-            [spec], reserved_destinations=["/usr/bin/toy"]
-        ),
+        lambda: packaging_script.build_additional_entries([parent, child]),
         "collides",
     )
+
+
+def test_build_additional_entries_allows_sibling_paths(
+    synthetic_project: SyntheticProject,
+) -> None:
+    """Destinations that merely share a prefix are not conflicts."""
+    first = f"{synthetic_project.completion}|/usr/share/toy"
+    second = f"{synthetic_project.completion}|/usr/share/toy-extra"
+
+    entries = packaging_script.build_additional_entries([first, second])
+
+    assert [entry["dst"] for entry in entries] == [
+        "/usr/share/toy",
+        "/usr/share/toy-extra",
+    ]
 
 
 def test_main_rejects_relative_destination(
@@ -384,10 +422,10 @@ def test_additional_file_installs_in_deb_and_rpm(
     assert len(debs) == 1, f"expected one deb in {dist}, found {debs}"
     assert len(rpms) == 1, f"expected one rpm in {dist}, found {rpms}"
 
-    deb_contents = _deb_file_contents(debs[0])
-    assert deb_contents[COMPLETION_DESTINATION].decode("utf-8") == completion_text
+    deb_bytes, deb_mode = _deb_entries(debs[0])[COMPLETION_DESTINATION]
+    assert deb_bytes.decode("utf-8") == completion_text
+    assert deb_mode == 0o640
 
-    assert COMPLETION_DESTINATION in _rpm_paths(rpms[0])
-    rpm_text = _rpm_file_text(rpms[0], COMPLETION_DESTINATION)
-    if rpm_text is not None:
-        assert rpm_text == completion_text
+    rpm_bytes, rpm_mode = _rpm_entries(rpms[0])[COMPLETION_DESTINATION]
+    assert rpm_bytes.decode("utf-8") == completion_text
+    assert rpm_mode == 0o640

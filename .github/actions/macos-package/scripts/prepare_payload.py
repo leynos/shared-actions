@@ -8,10 +8,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import shutil
 import typing as typ
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from _utils import (
     ActionError,
@@ -23,7 +24,18 @@ from _utils import (
     run_app,
 )
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 app = configure_app()
+
+
+@dataclasses.dataclass(frozen=True)
+class _AdditionalFile:
+    """A validated additional payload file and its destination."""
+
+    source: Path
+    destination: Path
 
 
 def _safe_unlink(path: Path) -> None:
@@ -56,12 +68,9 @@ def _normalize_prefix(root: Path, install_prefix: str) -> Path:
     return destination
 
 
-def _stage_binary(binary_path: Path, destination_prefix: Path, name: str) -> None:
-    """Copy the binary into ``bin`` under the prefix and make it executable."""
-    dest = destination_prefix / "bin" / name
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(binary_path, dest)
-    dest.chmod(0o755)
+def _binary_destination(prefix: Path, name: str) -> Path:
+    """Return the staged binary path beneath ``prefix``."""
+    return prefix / "bin" / name
 
 
 def _man_section(manpage_path: Path) -> str:
@@ -74,13 +83,137 @@ def _man_section(manpage_path: Path) -> str:
     return "1"
 
 
+def _manpage_destination(prefix: Path, name: str, manpage_path: Path) -> Path:
+    """Return the staged, gzip-compressed manpage path beneath ``prefix``."""
+    section = _man_section(manpage_path)
+    return prefix / "share" / "man" / f"man{section}" / f"{name}.{section}.gz"
+
+
+def _license_destination(prefix: Path, name: str) -> Path:
+    """Return the staged licence path beneath ``prefix``."""
+    return prefix / "share" / "doc" / name / "LICENSE"
+
+
+def _split_additional_specs(raw: str | None) -> list[tuple[str, str]]:
+    """Split ``raw`` into non-blank source and destination text pairs."""
+    specs: list[tuple[str, str]] = []
+    for line in (raw or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        source_text, _, destination_text = stripped.partition("|")
+        source_text = source_text.strip()
+        if not source_text:
+            msg = f"Additional file source is empty: {stripped!r}"
+            raise ActionError(msg)
+        specs.append((source_text, destination_text.strip()))
+    return specs
+
+
+def _resolve_additional_destination(
+    destination_text: str,
+    source: Path,
+    prefix: Path,
+) -> Path:
+    """Resolve an additional destination and keep it beneath ``prefix``."""
+    if destination_text.endswith(("/", "\\")):
+        msg = (
+            "Additional file destination must include a filename, "
+            f"not just a directory: {destination_text!r}"
+        )
+        raise ActionError(msg)
+
+    if destination_text:
+        relative = PurePosixPath(destination_text)
+        if relative.is_absolute() or Path(destination_text).is_absolute():
+            msg = (
+                "Additional file destination must be relative to the "
+                f"install prefix: {destination_text!r}"
+            )
+            raise ActionError(msg)
+        if not relative.parts:
+            msg = (
+                "Additional file destination must include a filename, "
+                f"not just a directory: {destination_text!r}"
+            )
+            raise ActionError(msg)
+        relative_path = Path(*relative.parts)
+        display = destination_text
+    else:
+        relative_path = Path(source.name)
+        display = source.name
+
+    resolved_prefix = prefix.resolve()
+    destination = (resolved_prefix / relative_path).resolve()
+    if destination == resolved_prefix or resolved_prefix not in destination.parents:
+        msg = f"Additional file destination escapes the install prefix: {display!r}"
+        raise ActionError(msg)
+    return destination
+
+
+def _validate_additional_conflicts(
+    extras: cabc.Sequence[_AdditionalFile],
+    reserved: cabc.Mapping[Path, str],
+) -> None:
+    """Reject conflicting additional destinations before staging begins."""
+    staged: dict[Path, _AdditionalFile] = {}
+    for extra in extras:
+        destination = extra.destination
+        existing = staged.get(destination)
+        if existing is not None:
+            msg = (
+                "Duplicate additional file destination "
+                f"{destination}: {existing.source} and {extra.source}"
+            )
+            raise ActionError(msg)
+        for other in staged:
+            if destination in other.parents or other in destination.parents:
+                msg = (
+                    "Additional file destination conflicts with another "
+                    f"additional file: {destination} and {other}"
+                )
+                raise ActionError(msg)
+        for reserved_path, description in reserved.items():
+            if (
+                destination == reserved_path
+                or destination in reserved_path.parents
+                or reserved_path in destination.parents
+            ):
+                msg = (
+                    f"Additional file destination {destination} collides with "
+                    f"the {description} at {reserved_path}"
+                )
+                raise ActionError(msg)
+        staged[destination] = extra
+
+
+def _prepare_additional_files(
+    raw: str | None,
+    prefix: Path,
+    reserved: cabc.Mapping[Path, str],
+) -> list[_AdditionalFile]:
+    """Parse and validate the additional payload files."""
+    extras: list[_AdditionalFile] = []
+    for source_text, destination_text in _split_additional_specs(raw):
+        source = ensure_regular_file(Path(source_text), "Additional file source")
+        destination = _resolve_additional_destination(destination_text, source, prefix)
+        extras.append(_AdditionalFile(source=source, destination=destination))
+    _validate_additional_conflicts(extras, reserved)
+    return extras
+
+
+def _stage_binary(binary_path: Path, destination_prefix: Path, name: str) -> None:
+    """Copy the binary into ``bin`` under the prefix and make it executable."""
+    dest = _binary_destination(destination_prefix, name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(binary_path, dest)
+    dest.chmod(0o755)
+
+
 def _stage_manpage(manpage_path: Path, destination_prefix: Path, name: str) -> None:
     """Copy the manpage under ``share/man``, gzip-compressing it when needed."""
-    section = _man_section(manpage_path)
-    man_dir = destination_prefix / "share" / "man" / f"man{section}"
-    man_dir.mkdir(parents=True, exist_ok=True)
-    man_dest = man_dir / f"{name}.{section}"
-    man_dest_gz = Path(f"{man_dest}.gz")
+    man_dest_gz = _manpage_destination(destination_prefix, name, manpage_path)
+    man_dest_gz.parent.mkdir(parents=True, exist_ok=True)
 
     if manpage_path.suffix == ".gz":
         shutil.copy2(manpage_path, man_dest_gz)
@@ -97,11 +230,16 @@ def _stage_manpage(manpage_path: Path, destination_prefix: Path, name: str) -> N
 
 def _stage_license(license_path: Path, destination_prefix: Path, name: str) -> None:
     """Copy the licence to ``share/doc/<name>/LICENSE`` with mode 0644."""
-    doc_dir = destination_prefix / "share" / "doc" / name
-    doc_dir.mkdir(parents=True, exist_ok=True)
-    dest_license = doc_dir / "LICENSE"
+    dest_license = _license_destination(destination_prefix, name)
+    dest_license.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(license_path, dest_license)
     dest_license.chmod(0o644)
+
+
+def _stage_additional_file(extra: _AdditionalFile) -> None:
+    """Copy an additional file to its destination, preserving its mode."""
+    extra.destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(extra.source, extra.destination)
 
 
 @app.default
@@ -112,6 +250,7 @@ def main(
     binary: typ.Annotated[str, Parameter(required=True)],
     manpage: typ.Annotated[str | None, Parameter()] = None,
     license_file: typ.Annotated[str | None, Parameter()] = None,
+    additional_files: typ.Annotated[str | None, Parameter()] = None,
 ) -> None:
     """Create the directory layout expected by `pkgbuild`."""
     binary_path = ensure_regular_file(Path(binary), "Binary")
@@ -127,15 +266,38 @@ def main(
 
     destination_prefix = _normalize_prefix(root, install_prefix)
 
-    _stage_binary(binary_path, destination_prefix, name)
-
+    manpage_path = None
     if manpage:
         manpage_path = ensure_regular_file(Path(manpage), "Manpage")
-        _stage_manpage(manpage_path, destination_prefix, name)
 
+    license_path = None
     if license_file:
         license_path = ensure_regular_file(Path(license_file), "License file")
+
+    reserved = {
+        _binary_destination(destination_prefix, name).resolve(): "binary",
+    }
+    if manpage_path is not None:
+        manpage_destination = _manpage_destination(
+            destination_prefix, name, manpage_path
+        )
+        reserved[manpage_destination.resolve()] = "manpage"
+    if license_path is not None:
+        license_destination = _license_destination(destination_prefix, name)
+        reserved[license_destination.resolve()] = "licence"
+
+    extras = _prepare_additional_files(additional_files, destination_prefix, reserved)
+
+    _stage_binary(binary_path, destination_prefix, name)
+
+    if manpage_path is not None:
+        _stage_manpage(manpage_path, destination_prefix, name)
+
+    if license_path is not None:
         _stage_license(license_path, destination_prefix, name)
+
+    for extra in extras:
+        _stage_additional_file(extra)
 
     print(f"Prepared payload root at {root}")
 

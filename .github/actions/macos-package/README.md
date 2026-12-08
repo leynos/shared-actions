@@ -10,17 +10,18 @@ executing any packaging commands.
 
 ## Inputs
 
-| Name                     | Description                                                                                   | Required | Default      |
-| ------------------------ | --------------------------------------------------------------------------------------------- | -------- | ------------ |
-| `name`                   | Display name of the packaged CLI (also used for output filenames).                            | yes      | –            |
-| `identifier`             | Reverse-DNS package identifier (for example `com.example.tool`).                              | yes      | –            |
-| `install-prefix`         | Installation prefix within the target filesystem.                                             | no       | `/usr/local` |
-| `binary`                 | Path to the compiled binary to install.                                                       | yes      | –            |
-| `manpage`                | Optional path to a man page (`.1`, `.1.gz`, etc.) to embed.                                   | no       | empty        |
-| `license-file`           | Path to the licence text copied into the package and optional UI.                             | no       | `LICENSE`    |
-| `include-license-panel`  | Show the licence text inside the installer UI (requires `license-file`).                      | no       | `false`      |
-| `version`                | Override the package version. Defaults to the Git tag (`v*`) or falls back to the commit SHA. | no       | derived      |
-| `developer-id-installer` | Developer ID Installer identity used with `productsign` for notarized packages.               | no       | empty        |
+| Name                     | Description                                                                                           | Required | Default      |
+| ------------------------ | ----------------------------------------------------------------------------------------------------- | -------- | ------------ |
+| `name`                   | Display name of the packaged CLI (also used for output filenames).                                    | yes      | –            |
+| `identifier`             | Reverse-DNS package identifier (for example `com.example.tool`).                                      | yes      | –            |
+| `install-prefix`         | Installation prefix within the target filesystem.                                                     | no       | `/usr/local` |
+| `binary`                 | Path to the compiled binary to install.                                                               | yes      | –            |
+| `manpage`                | Optional path to a man page (`.1`, `.1.gz`, etc.) to embed.                                           | no       | empty        |
+| `license-file`           | Path to the licence text copied into the package and optional UI.                                     | no       | `LICENSE`    |
+| `additional-files`       | Extra files to install beneath `install-prefix`, one `source\|relative/destination` mapping per line. | no       | empty        |
+| `include-license-panel`  | Show the licence text inside the installer UI (requires `license-file`).                              | no       | `false`      |
+| `version`                | Override the package version. Defaults to the Git tag (`v*`) or falls back to the commit SHA.         | no       | derived      |
+| `developer-id-installer` | Developer ID Installer identity used with `productsign` for notarized packages.                       | no       | empty        |
 
 ## Outputs
 
@@ -53,6 +54,10 @@ jobs:
           manpage: docs/mytool.1
           license-file: LICENSE
           include-license-panel: true
+          additional-files: |
+            dist/completions/mytool.bash|share/bash-completion/completions/mytool
+            dist/completions/_mytool|share/zsh/site-functions/_mytool
+            dist/completions/mytool.fish|share/fish/vendor_completions.d/mytool.fish
 
       - name: Upload installer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -72,6 +77,13 @@ jobs:
   optional man page is compressed to
   `<install-prefix>/share/man/man<section>/<name>.<section>.gz`, and the
   licence is copied to `<install-prefix>/share/doc/<name>/LICENSE` when present.
+- Extra payload files named by `additional-files` are copied beneath
+  `<install-prefix>`. Each non-blank line is a `source|relative/destination`
+  mapping; a missing or empty destination installs the source under
+  `<install-prefix>` using its own filename. Destinations must be relative,
+  include a filename, stay beneath the prefix, and must not collide with the
+  binary, man page, licence, or another extra file. Source permissions are
+  preserved, so executable helpers keep their mode.
 - When `include-license-panel` is `true`, the action renders a Distribution XML
   and copies the licence text into `Resources/` so the installer shows a
   licence acceptance step.

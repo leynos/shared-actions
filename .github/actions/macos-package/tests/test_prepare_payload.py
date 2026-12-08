@@ -7,6 +7,9 @@ import typing as typ
 from pathlib import Path
 
 import pytest
+import yaml
+
+from test_support.cyclopts_app_support import _invoke_cyclopts_successfully
 
 if typ.TYPE_CHECKING:
     from collections import abc as cabc
@@ -131,3 +134,280 @@ def test_normalize_prefix_rejects_escape(
 
     with pytest.raises(module.ActionError):
         module._normalize_prefix(root, "../../etc")
+
+
+def _write_file(path: Path, content: str, *, mode: int | None = None) -> Path:
+    """Write ``content`` to ``path`` and optionally set its mode."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    if mode is not None:
+        path.chmod(mode)
+    return path
+
+
+def test_prepare_payload_stages_additional_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+    assert_permissions: cabc.Callable[[Path, int], None],
+) -> None:
+    """Install additional files at their destinations with their modes."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+    license_file = _write_file(tmp_path / "LICENSE", "license text")
+    bash_completion = _write_file(
+        tmp_path / "completions" / "mytool.bash", "bash completion", mode=0o755
+    )
+    zsh_completion = _write_file(tmp_path / "completions" / "_mytool", "zsh completion")
+    fish_completion = _write_file(
+        tmp_path / "completions" / "mytool.fish", "fish completion"
+    )
+    notice = _write_file(tmp_path / "completions" / "NOTICE", "notice")
+    sibling = _write_file(tmp_path / "completions" / "EXTRA", "extra doc")
+
+    additional_files = "\n".join(
+        [
+            f"  {bash_completion} | share/bash-completion/completions/mytool  ",
+            "",
+            f"{zsh_completion}|share/zsh/site-functions/_mytool",
+            f"{fish_completion}|   ",
+            str(notice),
+            f"{sibling}|share/doc/mytool/EXTRA",
+        ]
+    )
+
+    module.main(
+        name="mytool",
+        install_prefix="/opt/mytool",
+        binary=str(binary),
+        license_file=str(license_file),
+        additional_files=additional_files,
+    )
+
+    prefix = tmp_path / ".macos-package" / "pkgroot" / "opt" / "mytool"
+    bash_dest = prefix / "share/bash-completion/completions/mytool"
+    zsh_dest = prefix / "share/zsh/site-functions/_mytool"
+    fish_dest = prefix / "mytool.fish"
+    notice_dest = prefix / "NOTICE"
+    sibling_dest = prefix / "share/doc/mytool/EXTRA"
+
+    assert bash_dest.read_text(encoding="utf-8") == "bash completion"
+    assert_permissions(bash_dest, 0o755)
+    assert zsh_dest.read_text(encoding="utf-8") == "zsh completion"
+    assert_permissions(zsh_dest, zsh_completion.stat().st_mode & 0o777)
+    assert fish_dest.read_text(encoding="utf-8") == "fish completion"
+    assert notice_dest.read_text(encoding="utf-8") == "notice"
+    assert sibling_dest.read_text(encoding="utf-8") == "extra doc"
+
+    assert (prefix / "bin" / "mytool").read_text(encoding="utf-8") == "binary"
+    license_dest = prefix / "share/doc/mytool/LICENSE"
+    assert license_dest.read_text(encoding="utf-8") == "license text"
+
+
+@pytest.mark.parametrize(
+    ("destination", "message"),
+    [
+        ("{absolute}", "must be relative"),
+        ("../../etc/mytool", "escapes the install prefix"),
+        ("share/completions/", "must include a filename"),
+        (".", "must include a filename"),
+    ],
+    ids=["absolute", "parent-traversal", "trailing-slash", "dot"],
+)
+def test_prepare_payload_rejects_unsafe_additional_destination(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+    destination: str,
+    message: str,
+) -> None:
+    """Reject destinations outside the prefix or without a filename."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+    completion = _write_file(tmp_path / "completions" / "mytool.bash", "bash")
+    unsafe = destination.format(absolute=tmp_path / "outside")
+
+    with pytest.raises(module.ActionError, match=message):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=f"{completion}|{unsafe}",
+        )
+
+
+@pytest.mark.parametrize("kind", ["missing", "directory"])
+def test_prepare_payload_rejects_invalid_additional_source(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+    kind: str,
+) -> None:
+    """Reject additional sources that are missing or not regular files."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+    if kind == "missing":
+        source = tmp_path / "completions" / "missing"
+    else:
+        source = tmp_path / "completions"
+        source.mkdir(parents=True)
+
+    with pytest.raises(module.ActionError, match="Additional file source"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=f"{source}|share/completions/mytool",
+        )
+
+
+def test_prepare_payload_rejects_duplicate_additional_destinations(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Reject two mappings that resolve to the same destination."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+    first = _write_file(tmp_path / "completions" / "first", "first")
+    second = _write_file(tmp_path / "completions" / "second", "second")
+    additional_files = (
+        f"{first}|share/completions/mytool\n{second}|share/completions/./mytool"
+    )
+
+    with pytest.raises(module.ActionError, match="Duplicate additional file"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=additional_files,
+        )
+
+
+@pytest.mark.parametrize(
+    ("additional", "with_manpage", "with_license", "message"),
+    [
+        ("{extra}|bin/mytool", False, False, "collides with the binary"),
+        ("{extra}|bin", False, False, "collides with the binary"),
+        ("{extra}|bin/mytool/nested", False, False, "collides with the binary"),
+        (
+            "{extra}|share/man/man1/mytool.1.gz",
+            True,
+            False,
+            "collides with the manpage",
+        ),
+        (
+            "{extra}|share/doc/mytool/LICENSE",
+            False,
+            True,
+            "collides with the licence",
+        ),
+        (
+            "{first}|share/completions\n{second}|share/completions/mytool",
+            False,
+            False,
+            "another additional file",
+        ),
+    ],
+    ids=[
+        "binary",
+        "binary-parent",
+        "binary-child",
+        "manpage",
+        "licence",
+        "extras-parent",
+    ],
+)
+def test_prepare_payload_rejects_additional_collisions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+    *,
+    additional: str,
+    with_manpage: bool,
+    with_license: bool,
+    message: str,
+) -> None:
+    """Reject destinations that collide with staged files or other extras."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+    extra = _write_file(tmp_path / "completions" / "extra", "extra")
+    first = _write_file(tmp_path / "completions" / "first", "first")
+    second = _write_file(tmp_path / "completions" / "second", "second")
+    manpage = (
+        _write_file(tmp_path / "docs" / "mytool.1", "manpage") if with_manpage else None
+    )
+    license_file = tmp_path / "LICENSE" if with_license else None
+    if license_file is not None:
+        _write_file(license_file, "license text")
+
+    with pytest.raises(module.ActionError, match=message):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            manpage=str(manpage) if manpage is not None else None,
+            license_file=str(license_file) if license_file is not None else None,
+            additional_files=additional.format(extra=extra, first=first, second=second),
+        )
+
+
+def test_prepare_payload_reads_additional_files_from_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Read the additional-files input from the Cyclopts environment."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+    bash_completion = _write_file(tmp_path / "completions" / "mytool.bash", "bash")
+    zsh_completion = _write_file(tmp_path / "completions" / "_mytool", "zsh")
+    monkeypatch.setenv("INPUT_NAME", "mytool")
+    monkeypatch.setenv("INPUT_INSTALL_PREFIX", "/usr/local")
+    monkeypatch.setenv("INPUT_BINARY", str(binary))
+    monkeypatch.setenv(
+        "INPUT_ADDITIONAL_FILES",
+        "\n".join(
+            [
+                f"{bash_completion}|share/bash-completion/completions/mytool",
+                "",
+                f"{zsh_completion}|share/zsh/site-functions/_mytool",
+            ]
+        ),
+    )
+
+    _invoke_cyclopts_successfully(module.run_app, module.app)
+
+    root = tmp_path / ".macos-package" / "pkgroot"
+    bash_dest = root / "usr/local/share/bash-completion/completions/mytool"
+    zsh_dest = root / "usr/local/share/zsh/site-functions/_mytool"
+    assert bash_dest.read_text(encoding="utf-8") == "bash"
+    assert zsh_dest.read_text(encoding="utf-8") == "zsh"
+
+
+def test_action_manifest_wires_additional_files() -> None:
+    """Expose additional-files and pass it to payload preparation."""
+    action_path = Path(__file__).resolve().parents[1] / "action.yml"
+    manifest = yaml.safe_load(action_path.read_text(encoding="utf-8"))
+
+    assert manifest["inputs"]["additional-files"]["required"] is False
+    step = next(
+        item
+        for item in manifest["runs"]["steps"]
+        if item.get("name") == "Prepare payload root"
+    )
+    assert step["env"]["INPUT_ADDITIONAL_FILES"] == (
+        "${{ inputs['additional-files'] }}"
+    )

@@ -12,6 +12,7 @@ import typing as typ
 from pathlib import Path, PurePosixPath
 
 import _packaging_utils as pkg_utils
+import package_contents as contents_script
 import pytest
 from plumbum import local
 
@@ -191,7 +192,7 @@ def test_build_additional_entries_resolves_symlinked_source(
     alias.symlink_to(synthetic_project.completion)
     spec = f"{alias}|{COMPLETION_DESTINATION}"
 
-    entries = packaging_script.build_additional_entries([spec])
+    entries = contents_script.build_additional_entries([spec])
 
     assert entries == [
         {
@@ -208,7 +209,7 @@ def test_build_additional_entries_normalizes_modes(
     """Returned entries pass through the octal-preserving mode normalizer."""
     spec = f"{synthetic_project.completion}|{COMPLETION_DESTINATION}"
 
-    entries = packaging_script.build_additional_entries([spec])
+    entries = contents_script.build_additional_entries([spec])
     normalized = packaging_script.normalize_file_modes(entries)
 
     mode = normalized[0]["file_info"]["mode"]
@@ -220,8 +221,8 @@ def test_build_additional_entries_ignores_blank_entries(
     synthetic_project: SyntheticProject,
 ) -> None:
     """Omitted and blank input lines do not create package entries."""
-    assert packaging_script.build_additional_entries(None) == []
-    assert packaging_script.build_additional_entries(["", "   "]) == []
+    assert contents_script.build_additional_entries(None) == []
+    assert contents_script.build_additional_entries(["", "   "]) == []
 
 
 def test_coerce_additional_files_reads_each_line(
@@ -233,7 +234,7 @@ def test_coerce_additional_files_reads_each_line(
         " assets/toy copy.bash|/usr/share/toy \n\n second|/usr/share/other \n",
     )
 
-    assert packaging_script._coerce_additional_files("INPUT_ADDITIONAL_FILES") == [
+    assert contents_script._coerce_additional_files("INPUT_ADDITIONAL_FILES") == [
         "assets/toy copy.bash|/usr/share/toy",
         "second|/usr/share/other",
     ]
@@ -243,7 +244,7 @@ def test_coerce_additional_files_absent(monkeypatch: pytest.MonkeyPatch) -> None
     """An unset input produces no additional entries."""
     monkeypatch.delenv("INPUT_ADDITIONAL_FILES", raising=False)
 
-    assert packaging_script._coerce_additional_files("INPUT_ADDITIONAL_FILES") is None
+    assert contents_script._coerce_additional_files("INPUT_ADDITIONAL_FILES") is None
 
 
 @pytest.mark.parametrize(
@@ -252,6 +253,7 @@ def test_coerce_additional_files_absent(monkeypatch: pytest.MonkeyPatch) -> None
         ("usr/share/bash-completion/completions/toy", "must be absolute"),
         ("/", "must name a file"),
         ("//", "must name a file"),
+        ("//usr/bin/toy", "must not start with '//'"),
         ("/usr/share/../etc/toy", "must not contain '..'"),
         ("/usr/share/bash-completion/completions/", "must not end with '/'"),
     ],
@@ -263,7 +265,7 @@ def test_build_additional_entries_rejects_unsafe_destination(
     spec = f"{synthetic_project.completion}|{destination}"
 
     _assert_packaging_error(
-        lambda: packaging_script.build_additional_entries([spec]), reason
+        lambda: contents_script.build_additional_entries([spec]), reason
     )
 
 
@@ -276,7 +278,7 @@ def test_build_additional_entries_rejects_malformed_spec(
 ) -> None:
     """Mappings must contain exactly one non-empty source and destination."""
     _assert_packaging_error(
-        lambda: packaging_script.build_additional_entries([spec]),
+        lambda: contents_script.build_additional_entries([spec]),
         "invalid additional file",
     )
 
@@ -309,6 +311,11 @@ def test_build_additional_entries_rejects_malformed_spec(
             "collides",
             ("/usr/bin/toy",),
         ),
+        (
+            lambda project: f"{project.completion}|//usr/bin/toy",
+            "must not start with '//'",
+            ("/usr/bin/toy",),
+        ),
     ],
 )
 def test_build_additional_entries_rejects_invalid_mappings(
@@ -321,7 +328,7 @@ def test_build_additional_entries_rejects_invalid_mappings(
     spec = make_spec(synthetic_project)
 
     _assert_packaging_error(
-        lambda: packaging_script.build_additional_entries(
+        lambda: contents_script.build_additional_entries(
             [spec], reserved_destinations=reserved
         ),
         reason,
@@ -335,7 +342,7 @@ def test_build_additional_entries_rejects_duplicate_destination(
     spec = f"{synthetic_project.completion}|{COMPLETION_DESTINATION}"
 
     _assert_packaging_error(
-        lambda: packaging_script.build_additional_entries([spec, spec]), "collides"
+        lambda: contents_script.build_additional_entries([spec, spec]), "collides"
     )
 
 
@@ -347,7 +354,7 @@ def test_build_additional_entries_rejects_child_of_additional(
     child = f"{synthetic_project.completion}|/usr/share/toy/nested"
 
     _assert_packaging_error(
-        lambda: packaging_script.build_additional_entries([parent, child]),
+        lambda: contents_script.build_additional_entries([parent, child]),
         "collides",
     )
 
@@ -359,7 +366,7 @@ def test_build_additional_entries_allows_sibling_paths(
     first = f"{synthetic_project.completion}|/usr/share/toy"
     second = f"{synthetic_project.completion}|/usr/share/toy-extra"
 
-    entries = packaging_script.build_additional_entries([first, second])
+    entries = contents_script.build_additional_entries([first, second])
 
     assert [entry["dst"] for entry in entries] == [
         "/usr/share/toy",

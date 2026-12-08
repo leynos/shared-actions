@@ -1,4 +1,8 @@
-"""Compose the nFPM contents for a Linux package."""
+"""Compose the nFPM contents for a Linux package.
+
+``package.py`` calls this module to build the binary, licence, man-page and
+caller-supplied additional-file entries before writing the nFPM manifest.
+"""
 
 from __future__ import annotations
 

@@ -387,33 +387,50 @@ def test_prepare_payload_skips_volume_probe_without_additional_files(
     assert staged.read_text(encoding="utf-8") == "binary"
 
 
+@pytest.mark.parametrize(
+    ("ignore_case", "normalize_unicode"),
+    [
+        pytest.param(False, True, id="unicode"),
+        pytest.param(True, False, id="case"),
+        pytest.param(True, True, id="combined"),
+    ],
+)
 @settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(text=st.text(min_size=1))
-def test_comparison_path_normalizes_equivalent_unicode(
-    text: str, load_module: cabc.Callable[[str], object]
+def test_comparison_path_matches_equivalent_names(
+    text: str,
+    *,
+    ignore_case: bool,
+    normalize_unicode: bool,
+    load_module: cabc.Callable[[str], object],
 ) -> None:
-    """Composed and decomposed spellings match on normalizing volumes."""
+    """Equivalent names share a comparison key under volume semantics."""
     module = load_module("prepare_payload")
-    semantics = module._VolumeSemantics(ignore_case=False, normalize_unicode=True)
-    composed = Path(unicodedata.normalize("NFC", text))
-    decomposed = Path(unicodedata.normalize("NFD", text))
+    semantics = module._VolumeSemantics(
+        ignore_case=ignore_case, normalize_unicode=normalize_unicode
+    )
+    canonical = module._comparison_path(Path(text), semantics)
+    variants = [text]
+    if normalize_unicode:
+        variants.extend(unicodedata.normalize(form, text) for form in ("NFC", "NFD"))
+    if ignore_case:
+        variants.append(text.lower())
+
+    for variant in variants:
+        assert module._comparison_path(Path(variant), semantics) == canonical
+
+
+def test_comparison_path_folds_before_normalizing(
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Case folding and NFC normalisation compose into one key."""
+    module = load_module("prepare_payload")
+    semantics = module._VolumeSemantics(ignore_case=True, normalize_unicode=True)
+    composed = Path("\u0390tool")
+    decomposed = Path("\u03aa\u0301tool")
 
     assert module._comparison_path(composed, semantics) == module._comparison_path(
         decomposed, semantics
-    )
-
-
-@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(text=st.text(min_size=1))
-def test_comparison_path_folds_case_on_case_insensitive_volumes(
-    text: str, load_module: cabc.Callable[[str], object]
-) -> None:
-    """Case variants match when the volume ignores case."""
-    module = load_module("prepare_payload")
-    semantics = module._VolumeSemantics(ignore_case=True, normalize_unicode=False)
-
-    assert module._comparison_path(Path(text), semantics) == module._comparison_path(
-        Path(text.lower()), semantics
     )
 
 

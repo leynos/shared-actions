@@ -3417,6 +3417,11 @@ Merman or Nixie if either is absent. The action exposes three pins:
 `python-version` defaults to `3.14`. Keep those public inputs and their
 defaults synchronized with the action README and users' guide.
 
+Linux Merman releases link against the runner's glibc: 0.8.0 and 0.12.2 need
+2.38 (Ubuntu 24.04), and 0.7.0, 0.10.0 and 0.11.0 need 2.35 (Ubuntu 22.04). The
+action does not gate on glibc; on a failed version probe it reports the
+runner's glibc, with advice only below 2.38.
+
 Merman is installed through `cargo-binstall`, with the strategy that compiles
 from source disabled. The action accepts any numeric `major.minor.patch`
 `merman-version`, maps `Linux/X64`, `Linux/ARM64`, `macOS/X64`, `macOS/ARM64`,

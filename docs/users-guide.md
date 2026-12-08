@@ -1833,6 +1833,15 @@ and reuses that entry only when it runs and reports the exact requested
 version; otherwise it removes the entry and reinstalls it. Callers that persist
 tool caches must include `${XDG_CACHE_HOME:-${HOME}/.cache}/merman`.
 
+The Linux Merman binaries link against the runner's glibc: 0.8.0 and 0.12.2
+need glibc 2.38 (Ubuntu 24.04), while 0.7.0, 0.10.0 and 0.11.0 need glibc 2.35
+(Ubuntu 22.04). The action does not gate on glibc. When the installed binary
+fails its version probe on a runner below 2.38, the error names the runner's
+glibc. Callers on Ubuntu 22.04 that rely on the default `merman-version`
+(`0.8.0`) should move to an Ubuntu 24.04 runner or pin a release that needs
+glibc 2.35, checking that the target asset exists first (`0.7.0` publishes no
+Linux/ARM64 archive).
+
 `cargo-binstall` resolves the release through the GitHub API. The action passes
 the job token to that one command, so cold installs get the repository's
 authenticated rate limit instead of the address-shared anonymous one. Nothing

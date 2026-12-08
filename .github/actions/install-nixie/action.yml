@@ -132,7 +132,11 @@ runs:
           [[ "${RUNNER_OS:-}" == "Linux" ]] || return 0
           glibc_version="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
           [[ -n "$glibc_version" ]] || return 0
-          printf ' (this runner has glibc %s; some Merman releases, such as 0.8.0 and 0.12.2, need glibc 2.38, so use an Ubuntu 24.04 runner or pick a release built against an older glibc)' "$glibc_version"
+          printf ' (this runner has glibc %s)' "$glibc_version"
+          # Advice only when the runner is below the 2.38 some releases need.
+          if [[ "$(printf '%s\n' "2.38" "$glibc_version" | sort -V | head -n1)" != "2.38" ]]; then
+            printf '; Merman 0.8.0 and 0.12.2 need glibc 2.38, so use an Ubuntu 24.04 runner or a release built against an older glibc'
+          fi
         }
 
         merman_bin_dir="${XDG_CACHE_HOME:-${HOME}/.cache}/merman/${MERMAN_VERSION}/bin"

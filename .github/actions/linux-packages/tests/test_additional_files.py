@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import tarfile
 import typing as typ
@@ -57,18 +58,35 @@ def _run_main(
 ) -> Path:
     """Run the packaging CLI and return the generated nFPM configuration path."""
     config_out = project.root / "dist" / "nfpm.yaml"
-    packaging_script.main(
-        bin_name="toy",
-        version="0.1.0",
-        target=TARGET,
-        formats=formats or ["deb"],
-        binary_dir=project.root / "target",
-        outdir=project.root / "dist",
-        config_out=config_out,
-        man_paths=man_paths,
-        additional_files=additional_files,
-    )
+    previous = os.environ.get("INPUT_ADDITIONAL_FILES")
+    if additional_files is None:
+        os.environ.pop("INPUT_ADDITIONAL_FILES", None)
+    else:
+        os.environ["INPUT_ADDITIONAL_FILES"] = "\n".join(additional_files)
+    try:
+        packaging_script.main(
+            bin_name="toy",
+            version="0.1.0",
+            target=TARGET,
+            formats=formats or ["deb"],
+            binary_dir=project.root / "target",
+            outdir=project.root / "dist",
+            config_out=config_out,
+            man_paths=man_paths,
+        )
+    finally:
+        if previous is None:
+            os.environ.pop("INPUT_ADDITIONAL_FILES", None)
+        else:
+            os.environ["INPUT_ADDITIONAL_FILES"] = previous
     return config_out
+
+
+def _assert_packaging_error(action: typ.Callable[[], object], reason: str) -> None:
+    """Assert *action* raises ``PackagingError`` whose message contains *reason*."""
+    with pytest.raises(packaging_script.PackagingError) as excinfo:
+        action()
+    assert reason in str(excinfo.value)
 
 
 def _read_ar_members(path: Path) -> dict[str, bytes]:
@@ -180,6 +198,28 @@ def test_build_additional_entries_ignores_blank_entries(
     assert packaging_script.build_additional_entries(["", "   "]) == []
 
 
+def test_coerce_additional_files_reads_each_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The environment input keeps each non-blank line as one mapping."""
+    monkeypatch.setenv(
+        "INPUT_ADDITIONAL_FILES",
+        " assets/toy copy.bash|/usr/share/toy \n\n second|/usr/share/other \n",
+    )
+
+    assert packaging_script._coerce_additional_files("INPUT_ADDITIONAL_FILES") == [
+        "assets/toy copy.bash|/usr/share/toy",
+        "second|/usr/share/other",
+    ]
+
+
+def test_coerce_additional_files_absent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unset input produces no additional entries."""
+    monkeypatch.delenv("INPUT_ADDITIONAL_FILES", raising=False)
+
+    assert packaging_script._coerce_additional_files("INPUT_ADDITIONAL_FILES") is None
+
+
 @pytest.mark.parametrize(
     ("destination", "reason"),
     [
@@ -196,10 +236,9 @@ def test_build_additional_entries_rejects_unsafe_destination(
     """Relative, root, parent-relative and directory destinations are rejected."""
     spec = f"{synthetic_project.completion}|{destination}"
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        packaging_script.build_additional_entries([spec])
-
-    assert reason in str(excinfo.value)
+    _assert_packaging_error(
+        lambda: packaging_script.build_additional_entries([spec]), reason
+    )
 
 
 @pytest.mark.parametrize(
@@ -210,8 +249,10 @@ def test_build_additional_entries_rejects_malformed_spec(
     synthetic_project: SyntheticProject, spec: str
 ) -> None:
     """Mappings must contain exactly one non-empty source and destination."""
-    with pytest.raises(packaging_script.PackagingError):
-        packaging_script.build_additional_entries([spec])
+    _assert_packaging_error(
+        lambda: packaging_script.build_additional_entries([spec]),
+        "invalid additional file",
+    )
 
 
 def test_build_additional_entries_rejects_missing_source(
@@ -220,12 +261,12 @@ def test_build_additional_entries_rejects_missing_source(
     """A source that does not exist is rejected before packaging."""
     missing = synthetic_project.root / "assets" / "missing.bash"
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        packaging_script.build_additional_entries(
+    _assert_packaging_error(
+        lambda: packaging_script.build_additional_entries(
             [f"{missing}|{COMPLETION_DESTINATION}"]
-        )
-
-    assert "source not found" in str(excinfo.value)
+        ),
+        "source not found",
+    )
 
 
 def test_build_additional_entries_rejects_directory_source(
@@ -234,12 +275,12 @@ def test_build_additional_entries_rejects_directory_source(
     """A directory source is rejected because nFPM would copy it as a file."""
     directory = synthetic_project.completion.parent
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        packaging_script.build_additional_entries(
+    _assert_packaging_error(
+        lambda: packaging_script.build_additional_entries(
             [f"{directory}|{COMPLETION_DESTINATION}"]
-        )
-
-    assert "not a regular file" in str(excinfo.value)
+        ),
+        "not a regular file",
+    )
 
 
 def test_build_additional_entries_rejects_broken_symlink(
@@ -249,10 +290,12 @@ def test_build_additional_entries_rejects_broken_symlink(
     alias = tmp_path / "broken.bash"
     alias.symlink_to(synthetic_project.root / "assets" / "missing.bash")
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        packaging_script.build_additional_entries([f"{alias}|{COMPLETION_DESTINATION}"])
-
-    assert "source not found" in str(excinfo.value)
+    _assert_packaging_error(
+        lambda: packaging_script.build_additional_entries(
+            [f"{alias}|{COMPLETION_DESTINATION}"]
+        ),
+        "source not found",
+    )
 
 
 def test_build_additional_entries_rejects_duplicate_destination(
@@ -261,10 +304,9 @@ def test_build_additional_entries_rejects_duplicate_destination(
     """Two mappings may not install to the same destination."""
     spec = f"{synthetic_project.completion}|{COMPLETION_DESTINATION}"
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        packaging_script.build_additional_entries([spec, spec])
-
-    assert "collides" in str(excinfo.value)
+    _assert_packaging_error(
+        lambda: packaging_script.build_additional_entries([spec, spec]), "collides"
+    )
 
 
 def test_build_additional_entries_rejects_reserved_destination(
@@ -273,12 +315,12 @@ def test_build_additional_entries_rejects_reserved_destination(
     """A mapping may not overwrite a destination owned by the action."""
     spec = f"{synthetic_project.completion}|/usr/bin/toy"
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        packaging_script.build_additional_entries(
+    _assert_packaging_error(
+        lambda: packaging_script.build_additional_entries(
             [spec], reserved_destinations=["/usr/bin/toy"]
-        )
-
-    assert "collides" in str(excinfo.value)
+        ),
+        "collides",
+    )
 
 
 def test_main_rejects_relative_destination(
@@ -287,10 +329,9 @@ def test_main_rejects_relative_destination(
     """The CLI rejects a relative install destination before invoking nFPM."""
     spec = f"{synthetic_project.completion}|usr/share/toy"
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        _run_main(synthetic_project, [spec])
-
-    assert "must be absolute" in str(excinfo.value)
+    _assert_packaging_error(
+        lambda: _run_main(synthetic_project, [spec]), "must be absolute"
+    )
 
 
 def test_main_rejects_collision_with_binary(
@@ -299,10 +340,7 @@ def test_main_rejects_collision_with_binary(
     """The CLI rejects an additional file that would replace the binary."""
     spec = f"{synthetic_project.completion}|/usr/bin/toy"
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        _run_main(synthetic_project, [spec])
-
-    assert "collides" in str(excinfo.value)
+    _assert_packaging_error(lambda: _run_main(synthetic_project, [spec]), "collides")
 
 
 def test_main_rejects_collision_with_licence(
@@ -312,10 +350,7 @@ def test_main_rejects_collision_with_licence(
     (synthetic_project.root / "LICENSE").write_text("ISC\n", encoding="utf-8")
     spec = f"{synthetic_project.completion}|/usr/share/doc/toy/copyright"
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        _run_main(synthetic_project, [spec])
-
-    assert "collides" in str(excinfo.value)
+    _assert_packaging_error(lambda: _run_main(synthetic_project, [spec]), "collides")
 
 
 def test_main_rejects_collision_with_man_page(
@@ -327,10 +362,10 @@ def test_main_rejects_collision_with_man_page(
     man_page.write_text(".TH toy 1\n", encoding="utf-8")
     spec = f"{synthetic_project.completion}|/usr/share/man/man1/toy.1.gz"
 
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        _run_main(synthetic_project, [spec], man_paths=[man_page])
-
-    assert "collides" in str(excinfo.value)
+    _assert_packaging_error(
+        lambda: _run_main(synthetic_project, [spec], man_paths=[man_page]),
+        "collides",
+    )
 
 
 @pytest.mark.skipif(shutil.which("nfpm") is None, reason="nfpm is not installed")

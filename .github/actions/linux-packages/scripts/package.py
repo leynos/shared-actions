@@ -303,22 +303,15 @@ def _resolve_additional_source(spec: str, source: Path) -> Path:
 def _validate_additional_destination(spec: str, destination: str) -> str:
     """Return *destination* normalized, rejecting unsafe install paths."""
     path = PurePosixPath(destination)
-    if not path.is_absolute():
-        raise PackagingError.invalid_additional_file(
-            spec, "destination must be absolute"
-        )
-    if not path.name:
-        raise PackagingError.invalid_additional_file(
-            spec, "destination must name a file"
-        )
-    if destination.endswith("/"):
-        raise PackagingError.invalid_additional_file(
-            spec, "destination must not end with '/'"
-        )
-    if ".." in path.parts:
-        raise PackagingError.invalid_additional_file(
-            spec, "destination must not contain '..'"
-        )
+    rules = (
+        (not path.is_absolute(), "destination must be absolute"),
+        (not path.name, "destination must name a file"),
+        (destination.endswith("/"), "destination must not end with '/'"),
+        (".." in path.parts, "destination must not contain '..'"),
+    )
+    for invalid, reason in rules:
+        if invalid:
+            raise PackagingError.invalid_additional_file(spec, reason)
     return path.as_posix()
 
 
@@ -357,6 +350,55 @@ def build_additional_entries(
     return entries
 
 
+class PackageContentsSpec(typ.NamedTuple):
+    """Inputs required to assemble the nFPM package contents."""
+
+    bin_path: Path
+    bin_name: str
+    package_name: str
+    man_sources: list[Path]
+    man_section: str
+    man_stage: Path
+    additional_files: list[str] | None
+
+
+def build_package_contents(
+    spec: PackageContentsSpec,
+) -> list[dict[str, typ.Any]]:
+    """Return the nFPM ``contents`` entries for every packaged file.
+
+    The binary and optional project licence are added first, followed by man
+    pages and caller-supplied additional files. Additional destinations are
+    checked against every destination already assigned.
+    """
+    contents: list[dict[str, typ.Any]] = [
+        {
+            "src": spec.bin_path.as_posix(),
+            "dst": f"/usr/bin/{spec.bin_name}",
+            "file_info": {"mode": "0755"},
+        }
+    ]
+    license_file = Path("LICENSE")
+    if license_file.exists():
+        contents.append(
+            {
+                "src": license_file.as_posix(),
+                "dst": f"/usr/share/doc/{spec.package_name}/copyright",
+                "file_info": {"mode": "0644"},
+            }
+        )
+
+    man_entries = build_man_entries(spec.man_sources, spec.man_section, spec.man_stage)
+    contents.extend(man_entries)
+    reserved_destinations = [str(entry["dst"]) for entry in contents]
+    contents.extend(
+        build_additional_entries(
+            spec.additional_files, reserved_destinations=reserved_destinations
+        )
+    )
+    return contents
+
+
 def _normalize_list(values: list[str] | None, *, default: list[str]) -> list[str]:
     """Split *values*, or *default* when ``None``, into unique non-empty tokens.
 
@@ -372,6 +414,15 @@ def _normalize_list(values: list[str] | None, *, default: list[str]) -> list[str
             if token not in entries:
                 entries.append(token)
     return entries
+
+
+def _coerce_additional_files(env_var: str) -> list[str] | None:
+    """Return non-blank ``source|destination`` lines from *env_var*."""
+    raw = os.environ.get(env_var)
+    if raw is None:
+        return None
+    specs = [line.strip() for line in raw.splitlines() if line.strip()]
+    return specs or None
 
 
 def _coerce_optional_path(
@@ -421,9 +472,6 @@ def main(
     ] = None,
     man_section: str | None = None,
     man_stage: Path | None = None,
-    additional_files: typ.Annotated[
-        list[str] | None, Parameter(env_var="INPUT_ADDITIONAL_FILES")
-    ] = None,
     outdir: Path | None = None,
     binary_dir: Path | None = None,
     config_out: typ.Annotated[
@@ -483,30 +531,17 @@ def main(
     ensure_directory(outdir_path)
     ensure_directory(config_out_path.parent)
 
-    license_file = Path("LICENSE")
-    contents: list[dict[str, typ.Any]] = [
-        {
-            "src": bin_path.as_posix(),
-            "dst": f"/usr/bin/{bin_value}",
-            "file_info": {"mode": "0755"},
-        }
-    ]
-    if license_file.exists():
-        contents.append(
-            {
-                "src": license_file.as_posix(),
-                "dst": f"/usr/share/doc/{package_value}/copyright",
-                "file_info": {"mode": "0644"},
-            }
-        )
-
     man_sources = _coerce_path_list(man_paths, "INPUT_MAN_PATHS")
-    man_entries = build_man_entries(man_sources, man_section_value, man_stage_path)
-    contents.extend(man_entries)
-    reserved_destinations = [str(entry["dst"]) for entry in contents]
-    contents.extend(
-        build_additional_entries(
-            additional_files, reserved_destinations=reserved_destinations
+    additional_files = _coerce_additional_files("INPUT_ADDITIONAL_FILES")
+    contents = build_package_contents(
+        PackageContentsSpec(
+            bin_path=bin_path,
+            bin_name=bin_value,
+            package_name=package_value,
+            man_sources=man_sources,
+            man_section=man_section_value,
+            man_stage=man_stage_path,
+            additional_files=additional_files,
         )
     )
 

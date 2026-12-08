@@ -14,6 +14,7 @@ import os
 import shutil
 import tempfile
 import typing as typ
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 from _utils import (
@@ -112,6 +113,14 @@ def _split_additional_specs(raw: str | None) -> list[tuple[str, str]]:
     return specs
 
 
+def _ends_with_directory_component(destination_text: str) -> bool:
+    """Return whether the destination names a directory, not a file."""
+    if destination_text.endswith(("/", "\\")):
+        return True
+    terminal = destination_text.rstrip("/").rsplit("/", 1)[-1]
+    return terminal in {".", ".."}
+
+
 def _relative_additional_path(
     destination_text: str,
     source_name: str,
@@ -127,7 +136,7 @@ def _relative_additional_path(
             f"install prefix: {destination_text!r}"
         )
         raise ActionError(msg)
-    if not relative.parts or destination_text.endswith(("/", "\\")):
+    if not relative.parts or _ends_with_directory_component(destination_text):
         msg = (
             "Additional file destination must include a filename, "
             f"not just a directory: {destination_text!r}"
@@ -155,22 +164,42 @@ def _resolve_additional_destination(
     return destination
 
 
-def _volume_ignores_case(directory: Path) -> bool:
-    """Return whether ``directory``'s filesystem ignores filename case."""
+@dataclasses.dataclass(frozen=True)
+class _VolumeSemantics:
+    """Filename comparison rules of the payload filesystem."""
+
+    ignore_case: bool
+    normalize_unicode: bool
+
+
+def _volume_semantics(directory: Path) -> _VolumeSemantics:
+    """Return the filename comparison rules of ``directory``'s filesystem."""
     descriptor, name = tempfile.mkstemp(prefix="MacosPackageCaseProbe", dir=directory)
     os.close(descriptor)
-    probe = Path(name)
+    case_probe = Path(name)
+    composed = "MacosPackageCafé"
+    normalization_probe = directory / composed
+    normalization_probe.write_text("", encoding="utf-8")
     try:
-        return (probe.parent / probe.name.lower()).exists()
+        return _VolumeSemantics(
+            ignore_case=(case_probe.parent / case_probe.name.lower()).exists(),
+            normalize_unicode=(
+                directory / unicodedata.normalize("NFD", composed)
+            ).exists(),
+        )
     finally:
-        probe.unlink()
+        case_probe.unlink()
+        normalization_probe.unlink()
 
 
-def _comparison_path(path: Path, *, ignore_case: bool) -> Path:
+def _comparison_path(path: Path, semantics: _VolumeSemantics) -> Path:
     """Return ``path`` normalised for destination collision checks."""
-    if not ignore_case:
-        return path
-    return Path(str(path).casefold())
+    text = str(path)
+    if semantics.normalize_unicode:
+        text = unicodedata.normalize("NFC", text)
+    if semantics.ignore_case:
+        text = text.casefold()
+    return Path(text)
 
 
 def _paths_overlap(first: Path, second: Path) -> bool:
@@ -224,16 +253,16 @@ def _validate_additional_conflicts(
     extras: cabc.Sequence[_AdditionalFile],
     reserved: cabc.Mapping[Path, str],
     *,
-    ignore_case: bool,
+    semantics: _VolumeSemantics,
 ) -> None:
     """Reject conflicting additional destinations before staging begins."""
     reserved_lookup = {
-        _comparison_path(path, ignore_case=ignore_case): (path, description)
+        _comparison_path(path, semantics): (path, description)
         for path, description in reserved.items()
     }
     staged: dict[Path, _AdditionalFile] = {}
     for extra in extras:
-        destination = _comparison_path(extra.destination, ignore_case=ignore_case)
+        destination = _comparison_path(extra.destination, semantics)
         _reject_staged_destination(destination, extra.destination, staged)
         _reject_reserved_destination(destination, extra.destination, reserved_lookup)
         staged[destination] = extra
@@ -244,7 +273,7 @@ def _prepare_additional_files(
     prefix: Path,
     reserved: cabc.Mapping[Path, str],
     *,
-    ignore_case: bool,
+    semantics: _VolumeSemantics,
 ) -> list[_AdditionalFile]:
     """Parse and validate the additional payload files."""
     extras: list[_AdditionalFile] = []
@@ -255,7 +284,7 @@ def _prepare_additional_files(
             destination_text, source_path.name, prefix
         )
         extras.append(_AdditionalFile(source=source, destination=destination))
-    _validate_additional_conflicts(extras, reserved, ignore_case=ignore_case)
+    _validate_additional_conflicts(extras, reserved, semantics=semantics)
     return extras
 
 
@@ -347,7 +376,7 @@ def main(
         additional_files,
         destination_prefix,
         reserved,
-        ignore_case=_volume_ignores_case(work_dir),
+        semantics=_volume_semantics(work_dir),
     )
 
     _stage_binary(binary_path, destination_prefix, name)

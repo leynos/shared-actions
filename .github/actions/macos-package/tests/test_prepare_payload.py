@@ -224,7 +224,13 @@ def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
     """Reject a case-only alias of the binary on a case-insensitive volume."""
     module = load_module("prepare_payload")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(module, "_volume_ignores_case", lambda _directory: True)
+    monkeypatch.setattr(
+        module,
+        "_volume_semantics",
+        lambda _directory: module._VolumeSemantics(
+            ignore_case=True, normalize_unicode=False
+        ),
+    )
 
     binary = _write_file(tmp_path / "dist" / "mytool", "binary")
     extra = _write_file(tmp_path / "completions" / "notice", "notice")
@@ -238,55 +244,92 @@ def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
         )
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="WindowsPath compares case-insensitively"
+@dataclasses.dataclass(frozen=True)
+class _VolumeCollisionCase:
+    """Destinations that a volume may treat as aliases."""
+
+    destinations: tuple[str, ...]
+    reserved: tuple[str, ...]
+    ignore_case: bool
+    normalize_unicode: bool
+    error: str
+    case_sensitive_only: bool
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            _VolumeCollisionCase(
+                destinations=("share/Foo", "share/foo"),
+                reserved=(),
+                ignore_case=True,
+                normalize_unicode=False,
+                error="Duplicate additional file",
+                case_sensitive_only=True,
+            ),
+            id="case-alias",
+        ),
+        pytest.param(
+            _VolumeCollisionCase(
+                destinations=("bin/MYTOOL",),
+                reserved=("bin/mytool",),
+                ignore_case=True,
+                normalize_unicode=False,
+                error="collides with the binary",
+                case_sensitive_only=True,
+            ),
+            id="reserved-case-alias",
+        ),
+        pytest.param(
+            _VolumeCollisionCase(
+                destinations=("share/caf\u00e9", "share/cafe\u0301"),
+                reserved=(),
+                ignore_case=False,
+                normalize_unicode=True,
+                error="Duplicate additional file",
+                case_sensitive_only=False,
+            ),
+            id="unicode-alias",
+        ),
+    ],
 )
-def test_validate_additional_conflicts_honours_case_sensitivity(
-    tmp_path: Path, load_module: cabc.Callable[[str], object]
+def test_validate_additional_conflicts_honours_volume_semantics(
+    tmp_path: Path,
+    load_module: cabc.Callable[[str], object],
+    case: _VolumeCollisionCase,
 ) -> None:
-    """Compare case-only destination aliases only on case-insensitive volumes."""
+    """Compare aliases only when the volume treats them as the same file."""
+    if case.case_sensitive_only and sys.platform == "win32":
+        pytest.skip("WindowsPath compares case-insensitively")
     module = load_module("prepare_payload")
     prefix = tmp_path / "pkgroot"
-    first = module._AdditionalFile(
-        source=tmp_path / "first", destination=prefix / "share" / "Foo"
+    extras = [
+        module._AdditionalFile(
+            source=tmp_path / f"source-{index}",
+            destination=prefix / destination,
+        )
+        for index, destination in enumerate(case.destinations)
+    ]
+    reserved = {prefix / path: "binary" for path in case.reserved}
+    permissive = module._VolumeSemantics(ignore_case=False, normalize_unicode=False)
+    enforcing = module._VolumeSemantics(
+        ignore_case=case.ignore_case, normalize_unicode=case.normalize_unicode
     )
-    second = module._AdditionalFile(
-        source=tmp_path / "second", destination=prefix / "share" / "foo"
-    )
 
-    module._validate_additional_conflicts([first, second], {}, ignore_case=False)
+    module._validate_additional_conflicts(extras, reserved, semantics=permissive)
 
-    with pytest.raises(module.ActionError, match="Duplicate additional file"):
-        module._validate_additional_conflicts([first, second], {}, ignore_case=True)
+    with pytest.raises(module.ActionError, match=case.error):
+        module._validate_additional_conflicts(extras, reserved, semantics=enforcing)
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="WindowsPath compares case-insensitively"
-)
-def test_validate_additional_conflicts_rejects_reserved_case_alias(
+def test_volume_semantics_probe_leaves_no_probe_file(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:
-    """Reject a case-only alias of a reserved file on a case-insensitive volume."""
-    module = load_module("prepare_payload")
-    prefix = tmp_path / "pkgroot"
-    extra = module._AdditionalFile(
-        source=tmp_path / "notice", destination=prefix / "bin" / "MYTOOL"
-    )
-    reserved = {prefix / "bin" / "mytool": "binary"}
-
-    module._validate_additional_conflicts([extra], reserved, ignore_case=False)
-
-    with pytest.raises(module.ActionError, match="collides with the binary"):
-        module._validate_additional_conflicts([extra], reserved, ignore_case=True)
-
-
-def test_volume_case_probe_leaves_no_probe_file(
-    tmp_path: Path, load_module: cabc.Callable[[str], object]
-) -> None:
-    """Leave no probe file behind after detecting case sensitivity."""
+    """Leave no probe file behind after detecting volume semantics."""
     module = load_module("prepare_payload")
 
-    module._volume_ignores_case(tmp_path)
+    module._volume_semantics(tmp_path)
 
     assert not any(tmp_path.iterdir())
 
@@ -312,6 +355,14 @@ class _UnsafeDestinationCase:
         pytest.param(
             _UnsafeDestinationCase("share/completions/", "must include a filename"),
             id="trailing-slash",
+        ),
+        pytest.param(
+            _UnsafeDestinationCase("share/completions/.", "must include a filename"),
+            id="terminal-dot",
+        ),
+        pytest.param(
+            _UnsafeDestinationCase("share/..", "must include a filename"),
+            id="terminal-dotdot",
         ),
         pytest.param(_UnsafeDestinationCase(".", "must include a filename"), id="dot"),
     ],

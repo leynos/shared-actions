@@ -577,6 +577,7 @@ def main(
         "homepage": (homepage or "").strip(),
         "license": (license_ or "").strip(),
         "description": (description or "").strip(),
+        "disable_globbing": True,
         "contents": normalize_file_modes(contents),
         "overrides": {
             "deb": {"depends": deb_requires},

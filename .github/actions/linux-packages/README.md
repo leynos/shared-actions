@@ -92,7 +92,8 @@ Sources are resolved relative to `project-dir`; a symlink to a regular file is
 followed, while broken links and directories are rejected. Destinations must be
 absolute, must name a file (a trailing slash is rejected), and must not collide
 with, contain, or be contained by another packaged path. Additional files keep
-the source file's permission bits.
+the source file's permission bits. The generated manifest disables nFPM
+globbing, so every source path is treated literally.
 
 ## Release History
 

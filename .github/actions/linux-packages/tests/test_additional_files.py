@@ -416,11 +416,23 @@ def test_main_rejects_collision_with_man_page(
 def test_additional_file_installs_in_deb_and_rpm(
     synthetic_project: SyntheticProject,
 ) -> None:
-    """An added file reaches its destination in both package formats."""
-    completion_text = synthetic_project.completion.read_text(encoding="utf-8")
-    spec = f"{synthetic_project.completion}|{COMPLETION_DESTINATION}"
+    """Added files reach their destinations literally in both formats."""
+    glob_source = synthetic_project.root / "assets" / "toy[12].bash"
+    glob_source.write_text("# glob-named completion\n", encoding="utf-8")
+    glob_source.chmod(0o640)
+    glob_destination = "/usr/share/bash-completion/completions/toy-glob"
+    specs = [
+        f"{synthetic_project.completion}|{COMPLETION_DESTINATION}",
+        f"{glob_source}|{glob_destination}",
+    ]
+    expected = {
+        COMPLETION_DESTINATION: synthetic_project.completion.read_text(
+            encoding="utf-8"
+        ),
+        glob_destination: glob_source.read_text(encoding="utf-8"),
+    }
 
-    _run_main(synthetic_project, [spec], formats=["deb", "rpm"])
+    _run_main(synthetic_project, specs, formats=["deb", "rpm"])
 
     dist = synthetic_project.root / "dist"
     debs = list(dist.glob("*.deb"))
@@ -428,10 +440,13 @@ def test_additional_file_installs_in_deb_and_rpm(
     assert len(debs) == 1, f"expected one deb in {dist}, found {debs}"
     assert len(rpms) == 1, f"expected one rpm in {dist}, found {rpms}"
 
-    deb_bytes, deb_mode = _deb_entries(debs[0])[COMPLETION_DESTINATION]
-    assert deb_bytes.decode("utf-8") == completion_text
-    assert deb_mode == 0o640
+    deb_entries = _deb_entries(debs[0])
+    rpm_entries = _rpm_entries(rpms[0])
+    for destination, text in expected.items():
+        deb_bytes, deb_mode = deb_entries[destination]
+        assert deb_bytes.decode("utf-8") == text
+        assert deb_mode == 0o640
 
-    rpm_bytes, rpm_mode = _rpm_entries(rpms[0])[COMPLETION_DESTINATION]
-    assert rpm_bytes.decode("utf-8") == completion_text
-    assert rpm_mode == 0o640
+        rpm_bytes, rpm_mode = rpm_entries[destination]
+        assert rpm_bytes.decode("utf-8") == text
+        assert rpm_mode == 0o640

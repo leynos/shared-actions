@@ -39,6 +39,7 @@ from cyclopts import App, Parameter
 from plumbum.commands.processes import ProcessExecutionError
 
 if typ.TYPE_CHECKING:
+    from . import package_contents
     from .architectures import UnsupportedTargetError, nfpm_arch_for_target
     from .packaging_errors import PackagingError
     from .script_utils import (

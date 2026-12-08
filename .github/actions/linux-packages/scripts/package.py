@@ -499,7 +499,7 @@ def main(
             man_sources=man_sources,
             man_section=(man_section or "1").strip() or "1",
             man_stage=paths.man_stage,
-            additional_files=package_contents._coerce_additional_files(
+            additional_files=package_contents.coerce_additional_files(
                 "INPUT_ADDITIONAL_FILES"
             ),
         )

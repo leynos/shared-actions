@@ -72,6 +72,11 @@ def build_man_entries(
     -------
     list[dict[str, Any]]
         nFPM content entries with ``src``, ``dst`` and ``file_info`` keys.
+
+    Raises
+    ------
+    typer.Exit
+        If a man page source does not exist.
     """
     if not man_sources:
         return []
@@ -155,8 +160,27 @@ def _destination_conflicts(destination: str, used: typ.Iterable[str]) -> bool:
     return False
 
 
-def _coerce_additional_files(env_var: str) -> list[str] | None:
-    """Return non-blank ``source|destination`` lines from *env_var*."""
+def coerce_additional_files(env_var: str) -> list[str] | None:
+    """Return non-blank ``source|destination`` lines from *env_var*.
+
+    Parameters
+    ----------
+    env_var : str
+        Environment variable holding one mapping per line.
+
+    Returns
+    -------
+    list[str] | None
+        Stripped non-blank lines, or ``None`` when the variable is unset or
+        holds no mappings.
+
+    Examples
+    --------
+    >>> os.environ["TOY_FILES"] = "dist/toy.bash|/usr/share/toy.bash"
+    >>> coerce_additional_files("TOY_FILES")
+    ['dist/toy.bash|/usr/share/toy.bash']
+    >>> del os.environ["TOY_FILES"]
+    """
     raw = os.environ.get(env_var)
     if raw is None:
         return None
@@ -294,7 +318,9 @@ def build_package_contents(
     Raises
     ------
     PackagingError
-        If a man page is missing or an additional file mapping is invalid.
+        If an additional file mapping is invalid.
+    typer.Exit
+        If a man page listed in ``spec.man_sources`` does not exist.
 
     Examples
     --------
@@ -345,6 +371,7 @@ __all__ = [
     "build_additional_entries",
     "build_man_entries",
     "build_package_contents",
+    "coerce_additional_files",
     "ensure_gz",
     "infer_section",
     "stem_without_section",

@@ -234,7 +234,7 @@ def test_coerce_additional_files_reads_each_line(
         " assets/toy copy.bash|/usr/share/toy \n\n second|/usr/share/other \n",
     )
 
-    assert contents_script._coerce_additional_files("INPUT_ADDITIONAL_FILES") == [
+    assert contents_script.coerce_additional_files("INPUT_ADDITIONAL_FILES") == [
         "assets/toy copy.bash|/usr/share/toy",
         "second|/usr/share/other",
     ]
@@ -244,7 +244,7 @@ def test_coerce_additional_files_absent(monkeypatch: pytest.MonkeyPatch) -> None
     """An unset input produces no additional entries."""
     monkeypatch.delenv("INPUT_ADDITIONAL_FILES", raising=False)
 
-    assert contents_script._coerce_additional_files("INPUT_ADDITIONAL_FILES") is None
+    assert contents_script.coerce_additional_files("INPUT_ADDITIONAL_FILES") is None
 
 
 @pytest.mark.parametrize(

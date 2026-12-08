@@ -10,15 +10,13 @@ input and install modules. Run the suite with ``uv run pytest
 
 from __future__ import annotations
 
-import string
 import typing as typ
 
 from _mdtablefix_manifest import (
-    ACTION_PATH,
     BIN_DIR_OVERRIDE,
-    BINSTALL_ACTION_REF,
     BINSTALL_ACTION_VERSION,
     BINSTALL_FAILURE_STEP_NAME,
+    BINSTALL_SCRIPT_NAME,
     BINSTALL_STEP_NAME,
     STEP_NAMES,
     load_manifest,
@@ -120,37 +118,19 @@ class TestBinstallProvisioning:
             "a presence probe reports an unusable shim as available"
         )
 
-    def test_pins_the_upstream_installer_by_commit_sha(self) -> None:
-        """Verify the upstream action is pinned by SHA, not by a movable tag."""
-        step = step_by_name(BINSTALL_STEP_NAME)
-        repository, _, reference = BINSTALL_ACTION_REF.partition("@")
-
-        assert step["uses"] == BINSTALL_ACTION_REF, (
-            f"the upstream reference changed: {step['uses']}"
-        )
-        assert repository == "cargo-bins/cargo-binstall", (
-            f"unexpected upstream repository: {repository}"
-        )
-        assert len(reference) == 40, f"{reference} is not a full commit SHA"
-        assert set(reference) <= set(string.hexdigits.lower()), (
-            f"{reference} is not hexadecimal, so it is a tag, not a SHA"
-        )
-
-    def test_records_the_release_the_pinned_sha_tags(self) -> None:
-        """Verify the comment names the release, so a bump is reviewable."""
-        raw = ACTION_PATH.read_text(encoding="utf-8")
-
-        assert f"{BINSTALL_ACTION_REF} # v{BINSTALL_ACTION_VERSION}" in raw, (
-            "the pinned SHA must carry a comment naming its release"
-        )
-
-    def test_forwards_the_requested_binstall_version(self) -> None:
-        """Verify the pinned installer receives the validated input."""
+    def test_runs_the_shared_installer_script_not_an_upstream_action(self) -> None:
+        """Verify cargo-binstall comes from the one shared script."""
         step = step_by_name(BINSTALL_STEP_NAME)
 
-        assert step["with"] == {
-            "version": "${{ steps.validate-inputs.outputs.binstall-version }}",
-        }, f"the upstream installer receives {step.get('with')}"
+        assert "uses" not in step, (
+            "cargo-binstall must not come from an upstream action"
+        )
+        assert BINSTALL_SCRIPT_NAME in step["run"], (
+            f"the step must run the shared installer script: {step.get('run')}"
+        )
+        assert step["env"] == {"BINSTALL_PROBE": "false"}, (
+            "the probe already ran, so the script must install unconditionally"
+        )
 
     def test_installs_binstall_only_when_the_probe_asked_for_it(self) -> None:
         """Verify the upstream step is conditioned on the probe's output."""
@@ -165,8 +145,8 @@ class TestBinstallProvisioning:
 
         The upstream step is the only one whose failure this action cannot
         annotate from inside, so a guarded step immediately after it names the
-        outcome. Without it a bad ``binstall-version`` would stop the composite
-        with no ``install-mdtablefix.result`` line at all.
+        outcome. Without it a failed download would stop the composite with no
+        ``install-mdtablefix.result`` line at all.
         """
         step = step_by_name(BINSTALL_FAILURE_STEP_NAME)
         names = [item["name"] for item in manifest_steps()]

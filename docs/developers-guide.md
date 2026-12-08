@@ -306,19 +306,13 @@ macOS or WSL; the vendored helper's Windows locking is gone with it (tracked in
 [df12-python-lints#80](https://github.com/leynos/df12-python-lints/issues/80)).
 
 The Makefile contract tests parse the Makefile with Makeutil. `make test`
-requires Makeutil before executing the suite. Bootstrap the pinned local parser
-with:
-
-```shell
-rustup toolchain install nightly-2026-05-28 --profile minimal
-RUSTFLAGS="-Zpolonius=next" cargo +nightly-2026-05-28 install \
-  --git https://github.com/leynos/makeutil \
-  --rev 7ab9b7b73a8f50ef1d3df548c7def7b94db35ba2 \
-  --locked --force makeutil
-```
-
-The full-suite and coverage CI jobs install this same revision and toolchain
-independently before invoking pytest.
+requires Makeutil before executing the suite. Install the released parser by
+downloading the `makeutil` 0.1.2 archive for your platform from
+<https://github.com/leynos/makeutil/releases/tag/v0.1.2> and putting the binary
+on `PATH`; makeutil is never built from source. The Linux coverage jobs install
+the same version with the `install-makeutil` action. Makeutil publishes Linux
+binaries only, so the macOS and Windows legs skip the parser-backed Makefile
+contract tests, which are platform-independent and run on the Linux legs.
 
 ## `setup-uv` Pinning
 
@@ -3414,12 +3408,14 @@ which would run the whole test suite.
 
 The composite action boundary is `.github/actions/install-nixie/action.yml`. It
 requires `uv` and Cargo on `PATH`. It first probes `cargo binstall -V` and
-conditionally bootstraps cargo-binstall 1.22.0 through the pinned upstream
-action. The later CLI installation step checks for `uv` and Cargo, and fails
-before installing Merman or Nixie if either is absent. The action exposes three
-pins: `nixie-version` defaults to `1.1.0`, `merman-version` defaults to
-`0.8.0`, and `python-version` defaults to `3.14`. Keep those public inputs and
-their defaults synchronized with the action README and users' guide.
+conditionally bootstraps cargo-binstall 1.24.0 through the shared
+`.github/scripts/install_binstall.sh`, the one installer that `setup-rust`,
+`install-binstall`, `install-nixie` and `install-mdtablefix` all run. The later
+CLI installation step checks for `uv` and Cargo, and fails before installing
+Merman or Nixie if either is absent. The action exposes three pins:
+`nixie-version` defaults to `1.1.0`, `merman-version` defaults to `0.8.0`, and
+`python-version` defaults to `3.14`. Keep those public inputs and their
+defaults synchronized with the action README and users' guide.
 
 Merman is installed through `cargo-binstall`, with the strategy that compiles
 from source disabled. The action accepts any numeric `major.minor.patch`
@@ -3540,13 +3536,12 @@ exists, which is the failure `install-whitaker` had to be corrected for.
 reports a Cargo subcommand shim that cannot run as present, which is the defect
 recorded in issue #420. A composite action cannot make a `uses:` step
 conditional on a shell result directly, so the probe writes an
-`install-binstall` step output and the `uses:` step carries an `if:` over it.
-The upstream installer is pinned by commit SHA
-(`cargo-bins/cargo-binstall@422f3094be6a0843857aa008b499caaf6bce0da8`, v1.24.0)
-with the release named in a trailing comment, and receives the validated
-`binstall-version` input.
+`install-binstall` step output and the install step carries an `if:` over it.
+The install step runs the shared `.github/scripts/install_binstall.sh`, which
+pins cargo-binstall v1.24.0 and the installer's SHA-256; the `binstall-version`
+input is validated but ignored.
 
-That upstream step is the only one whose failure the action cannot annotate
+That installer step is the only one whose failure the action cannot annotate
 from inside, so a step guarded by `failure()` and the probe's
 `install-binstall` output follows it and reports
 `install-mdtablefix.result=binstall-unavailable`. The guard is narrow because
@@ -4029,7 +4024,12 @@ Each reader takes the workflows directory as an argument, defaulting to
 ### Where Linux work runs
 
 Linux work runs on `ubicloud-standard-2`. Windows and macOS legs stay on
-GitHub-hosted runners, because Ubicloud offers neither.
+GitHub-hosted runners, because Ubicloud offers neither. `ci.yml`'s
+`act-workflows` job runs on `ubuntu-latest` for every event: it is not a
+required check, nothing depends on it, the act lane needs Docker, and hosted
+minutes are free on a public repository. `ci.yml`'s `coverage` job stays on
+Ubicloud because it restores the ratchet baseline that `coverage-main.yml`
+saves to the Ubicloud cache store, which a hosted reader cannot see.
 
 For the per-action self-tests this is the point rather than a saving. A
 self-test is the only place an action meets a real runner, and the runners that
@@ -4104,7 +4104,7 @@ sibling field such as `head.repo.private` changes which pull requests fall
 back, and an earlier draft of the contract let exactly that mutation past by
 concluding the lane was no longer a Linux lane at all.
 
-Seven kinds of Linux job stay GitHub-hosted, each recorded with its reason in
+Eight kinds of Linux job stay GitHub-hosted, each recorded with its reason in
 `HOSTED_LINUX_EXEMPTIONS`:
 
 | Job                                                                                         | Why it stays hosted                                                                                                                                                                       |
@@ -4115,6 +4115,7 @@ Seven kinds of Linux job stay GitHub-hosted, each recorded with its reason in
 | `delayed-pr-comment.yml::delay_and_comment`                                                 | The job sleeps for up to 345 minutes and posts one comment. Nothing waits on it, and a paid runner would bill for the whole sleep.                                                        |
 | `dependabot-automerge.yml::automerge`                                                       | A delayed-comment lane that waits on other checks rather than computing anything.                                                                                                         |
 | `test-generate-coverage.yml::test-generate-coverage-out-no-suffix`                          | The act fixture for `generate-coverage`'s `out` step, never run by GitHub. The harness maps only `ubuntu-latest`, so the Ubicloud label would leave act running no step.                  |
+| `ci.yml::act-workflows`                                                                     | Not a required check and nothing needs it; the lane runs act in Docker, which a hosted runner provides.                                                                                   |
 | Caller jobs that only `uses:` another workflow                                              | They occupy no runner of their own.                                                                                                                                                       |
 
 `ubuntu-24.04-arm` is recognized alongside `windows-11-arm`, as a GitHub-hosted

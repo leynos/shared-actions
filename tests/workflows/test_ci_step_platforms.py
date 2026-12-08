@@ -42,7 +42,6 @@ PLATFORM_STEPS: typ.Final[cabc.Mapping[str, str]] = {
     "Install Whitaker": "Linux",
     "Run lint checks": "Linux",
     "Dead-code gate": "Linux",
-    "Install Makefile parser": "macOS",
     "Run tests": "macOS",
 }
 

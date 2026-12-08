@@ -7,10 +7,8 @@ import typing as typ
 
 import pytest
 from _install_nixie_test_support import (
-    BINSTALL_ACTION_PIN,
-    BINSTALL_VERSION,
+    BINSTALL_STEP_ID,
     INSTALL_STEP_ID,
-    PROBE_STEP_ID,
     SUPPORTED_TARGETS,
     _assert_github_path_empty,
     _calls,
@@ -18,9 +16,7 @@ from _install_nixie_test_support import (
     _install_script,
     _InstallOptions,
     _load_action,
-    _ProbeOptions,
     _run_install_script,
-    _run_probe,
     _step_with_id,
     _token_observations,
 )
@@ -163,94 +159,18 @@ def test_action_prunes_the_callers_restored_cache_before_uv_install() -> None:
     )
 
 
-def test_manifest_orders_probe_installer_and_pins_upstream_action() -> None:
-    """Probe first, conditionally install the pinned tool, then install CLIs."""
+def test_manifest_installs_binstall_through_the_shared_script_before_the_clis() -> None:
+    """Install cargo-binstall with the shared script, probing first, then the CLIs."""
     steps = _load_action()["runs"]["steps"]
     step_ids = [step.get("id") for step in steps]
-    probe = _step_with_id(PROBE_STEP_ID)
-    installer = next(
-        step for step in steps if step.get("name") == "Install cargo-binstall"
-    )
-    cli_index = step_ids.index(INSTALL_STEP_ID)
+    installer = _step_with_id(BINSTALL_STEP_ID)
 
-    assert step_ids.index(PROBE_STEP_ID) < steps.index(installer) < cli_index
-    assert probe["run"].splitlines() == [
-        "if cargo binstall -V >/dev/null 2>&1; then",
-        '  echo "installed=true" >> "${GITHUB_OUTPUT}"',
-        "else",
-        '  echo "installed=false" >> "${GITHUB_OUTPUT}"',
-        "fi",
-    ]
-    assert installer["if"] == "steps.check-cargo-binstall.outputs.installed != 'true'"
-    action, separator, pin = installer["uses"].partition("@")
-    assert action == "cargo-bins/cargo-binstall"
-    assert separator
-    assert pin == BINSTALL_ACTION_PIN
-    assert len(pin) == 40
-    assert all(character in "0123456789abcdef" for character in pin)
-    assert installer["with"] == {"version": BINSTALL_VERSION}
-
-
-@pytest.mark.parametrize(
-    ("options", "expected"),
-    [
-        pytest.param(
-            _ProbeOptions(
-                cargo_present=False,
-                binstall_present=False,
-                binstall_exit_status=127,
-            ),
-            "installed=false",
-            id="cargo-absent",
-        ),
-        pytest.param(
-            _ProbeOptions(
-                cargo_present=True,
-                binstall_present=False,
-                binstall_exit_status=127,
-            ),
-            "installed=false",
-            id="subcommand-absent",
-        ),
-        pytest.param(
-            _ProbeOptions(
-                cargo_present=True,
-                binstall_present=True,
-                binstall_exit_status=23,
-            ),
-            "installed=false",
-            id="discoverable-shim-fails",
-        ),
-        pytest.param(
-            _ProbeOptions(
-                cargo_present=True,
-                binstall_present=True,
-                binstall_exit_status=0,
-            ),
-            "installed=true",
-            id="usable-subcommand",
-        ),
-    ],
-)
-def test_probe_writes_exact_result_and_swallows_unavailable_command(
-    tmp_path: Path,
-    options: _ProbeOptions,
-    expected: str,
-) -> None:
-    """A missing or unusable Cargo subcommand is a false result, not step failure."""
-    result = _run_probe(
-        tmp_path,
-        cargo_present=options.cargo_present,
-        binstall_present=options.binstall_present,
-        binstall_exit_status=options.binstall_exit_status,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert (tmp_path / "github-output").read_text(encoding="utf-8") == f"{expected}\n"
-    expected_calls = ["cargo <binstall -V>"] if options.cargo_present else []
-    if options.cargo_present and options.binstall_present:
-        expected_calls.append("cargo-binstall <-V>")
-    assert _calls(tmp_path, probe=True) == expected_calls
+    assert step_ids.index(BINSTALL_STEP_ID) < step_ids.index(INSTALL_STEP_ID)
+    assert "install_binstall.sh" in installer["run"]
+    assert installer["env"] == {"BINSTALL_PROBE": "true"}
+    assert not any(
+        str(step.get("uses", "")).startswith("cargo-bins/") for step in steps
+    ), "cargo-binstall must come from the shared script, not an upstream action"
 
 
 def test_cached_merman_is_reused_only_when_it_reports_the_requested_version(

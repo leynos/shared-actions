@@ -20,10 +20,8 @@ import pytest
 import yaml
 
 ACTION_PATH = Path(__file__).resolve().parents[1] / "action.yml"
-PROBE_STEP_ID = "check-cargo-binstall"
+BINSTALL_STEP_ID = "install-binstall"
 INSTALL_STEP_ID = "install-nixie-merman"
-BINSTALL_ACTION_PIN = "8f137732cada3c067cb574fe3537fedfe2a6451d"
-BINSTALL_VERSION = "1.22.0"
 SUPPORTED_TARGETS = {
     ("Linux", "X64"): "x86_64-unknown-linux-gnu",
     ("Linux", "ARM64"): "aarch64-unknown-linux-gnu",
@@ -31,15 +29,6 @@ SUPPORTED_TARGETS = {
     ("macOS", "X64"): "x86_64-apple-darwin",
     ("Windows", "X64"): "x86_64-pc-windows-msvc",
 }
-
-
-@dataclass(frozen=True)
-class _ProbeOptions:
-    """Describe one cargo-binstall availability probe scenario."""
-
-    cargo_present: bool
-    binstall_present: bool
-    binstall_exit_status: int
 
 
 @dataclass(frozen=True)
@@ -89,13 +78,6 @@ def _step_with_id(step_id: str) -> dict[str, typ.Any]:
         f"expected one step with ID {step_id!r}, found {len(matches)}"
     )
     return matches[0]
-
-
-def _probe_script() -> str:
-    """Return the cargo-binstall usability probe shell fragment."""
-    script = _step_with_id(PROBE_STEP_ID).get("run")
-    assert isinstance(script, str), "cargo-binstall probe must define a shell script"
-    return script
 
 
 def _install_script() -> str:
@@ -238,67 +220,6 @@ def _isolated_path(stubs_dir: Path, bash: str) -> str:
     else:
         runtime_dirs = (Path("/usr/bin"), Path("/bin"))
     return os.pathsep.join(str(path) for path in (stubs_dir, *runtime_dirs))
-
-
-def _run_probe(
-    tmp_path: Path,
-    *,
-    cargo_present: bool,
-    binstall_present: bool,
-    binstall_exit_status: int = 0,
-) -> subprocess.CompletedProcess[str]:
-    """Execute only the probe with an isolated PATH and Cargo stub set."""
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("bash not found on PATH")
-
-    stubs_dir = tmp_path / "probe-stubs"
-    stubs_dir.mkdir()
-    calls_path = tmp_path / "probe-calls"
-    github_output = tmp_path / "github-output"
-    bash_shebang = "#!/usr/bin/env bash\n"
-    if cargo_present:
-        _write_executable(
-            stubs_dir / "cargo",
-            bash_shebang
-            + """set -euo pipefail
-printf 'cargo <%s>\\n' "$*" >> "$CALLS_PATH"
-if [[ "${1:-}" != "binstall" ]]; then
-  exit 64
-fi
-if [[ "$BINSTALL_PRESENT" != "true" ]]; then
-  exit 127
-fi
-shift
-exec cargo-binstall "$@"
-""",
-        )
-    if binstall_present:
-        _write_executable(
-            stubs_dir / "cargo-binstall",
-            bash_shebang
-            + """set -euo pipefail
-printf 'cargo-binstall <%s>\\n' "$*" >> "$CALLS_PATH"
-exit "$BINSTALL_PROBE_STATUS"
-""",
-        )
-
-    env = {
-        "BINSTALL_PROBE_STATUS": str(binstall_exit_status),
-        "BINSTALL_PRESENT": str(binstall_present).lower(),
-        "CALLS_PATH": calls_path.as_posix(),
-        "GITHUB_OUTPUT": github_output.as_posix(),
-        "PATH": (_isolated_path(stubs_dir, bash) if cargo_present else ""),
-    }
-    return subprocess.run(  # noqa: S603,TID251 - exercise the Bash fragment.
-        [bash, "-c", _probe_script()],
-        check=False,
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
 
 
 def _run_install_script(

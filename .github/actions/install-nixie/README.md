@@ -63,7 +63,7 @@ To override the Nixie and Python pins:
 
 - **Prerequisites**: `uv` and Cargo must be available. The action probes
   `cargo binstall -V`; if that command fails, it installs cargo-binstall
-  `1.22.0` through the upstream action pinned to a full commit SHA. The later
+  `1.24.0` through the shared, checksum-verified installer script. The later
   installation step checks for `uv` and Cargo; if either is absent, the
   bootstrap may already have run, but Merman and Nixie are not installed.
 - **Version inputs**: `nixie-version` must contain three numeric components
@@ -91,7 +91,7 @@ To override the Nixie and Python pins:
   `MERMAN_GITHUB_TOKEN`, captured, and unset before any other command runs, so
   the cached or freshly installed Merman binary, and Nixie, never inherit it. A
   job with no token falls back to unauthenticated requests.
-- **Merman trust and verification**: the action trusts cargo-binstall `1.22.0`,
+- **Merman trust and verification**: the action trusts cargo-binstall `1.24.0`,
   crates.io package metadata and checksums, and the binary sources selected by
   cargo-binstall (the crate's release metadata and/or its quick-install binary
   source). Downloads use cargo-binstall's HTTPS handling and signatures are

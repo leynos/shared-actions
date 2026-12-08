@@ -17,6 +17,7 @@ GitHub Actions
 | Export Postgres URL               | `.github/actions/export-postgres-url`                                              | v1           |
 | Export Ubicloud cache credentials | `.github/actions/export-ubicloud-cache-credentials`                                | unreleased   |
 | Generate coverage                 | `.github/actions/generate-coverage`                                                | v1           |
+| Install cargo-binstall            | `.github/actions/install-binstall`                                                 | unreleased   |
 | Install makeutil                  | `.github/actions/install-makeutil`                                                 | unreleased   |
 | Install mdtablefix                | `.github/actions/install-mdtablefix`                                               | unreleased   |
 | Install Nixie                     | `.github/actions/install-nixie`                                                    | unreleased   |
@@ -58,6 +59,24 @@ These are scripts that a repository copies, not published actions.
 | Delayed PR comment               | `.github/workflows/delayed-pr-comment.yml`   | [docs/delayed-pr-comment-workflow.md](docs/delayed-pr-comment-workflow.md)     |
 | Mutation testing (cargo-mutants) | `.github/workflows/mutation-cargo.yml`       | [docs/mutation-cargo-workflow.md](docs/mutation-cargo-workflow.md)             |
 | Mutation testing (mutmut)        | `.github/workflows/mutation-mutmut.yml`      | [docs/mutation-mutmut-workflow.md](docs/mutation-mutmut-workflow.md)           |
+
+## Documentation
+
+Start with the [documentation contents](docs/contents.md) for usage guides,
+maintainer guidance, and design references.
+
+The Python release preparation infrastructure remains proposed:
+
+- [Design](docs/python-release-preparation-design.md): boundaries and contracts.
+- [Adoption guide](docs/python-release-adoption-guide.md): staged migration.
+- [Roadmap](docs/roadmap.md): implementation and rehearsal tasks.
+
+The crates.io trusted publishing infrastructure remains proposed:
+
+- [Design](docs/crates-io-trusted-publishing-design.md): candidate receipts,
+  publishing boundaries, and finalization.
+- [Roadmap](docs/crates-io-trusted-publishing-roadmap.md): implementation and
+  adoption tasks.
 
 ## Development
 

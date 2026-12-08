@@ -14,26 +14,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from workflow_scripts.tests.makefile_contract_support import (
-    _MAKEUTIL_ACTION_ENVIRONMENT,
     _MAKEUTIL_ACTION_INPUTS,
     _MAKEUTIL_ACTION_REFERENCE,
-    _MAKEUTIL_REVISION,
-    _MAKEUTIL_TOOLCHAIN,
     _TYPECHECK_FIRST_RECIPE_TOKENS,
     _TYPECHECK_SECOND_RECIPE_TOKENS,
     _assert_gnu_make_installation,
-    _assert_makeutil_installation,
     _clean_environment,
     _make_command,
-    _makeutil_action,
     _mapping,
     _normalize_make_text,
-    _objects,
     _recipe_tokens,
     _sole_recipe_rule,
     _sole_workflow_step,
     _text_sequence,
-    _workflow_job,
 )
 
 
@@ -93,26 +86,14 @@ class TestMakefileToolchainContract:
             "docs/developers-guide.md"
         ) in stderr, "the makeutil target must print its parser installation diagnostic"
 
-    def test_full_suite_workflows_install_the_pinned_makefile_parser(
+    def test_full_suite_workflows_install_the_released_makefile_parser(
         self,
     ) -> None:
-        """Every isolated full-suite job must provision Makeutil independently."""
+        """Each Linux full-suite job installs the released Makeutil, not a build."""
         for workflow_path, job_name in (
-            (".github/workflows/ci.yml", "python-tests"),
             (".github/workflows/ci.yml", "coverage"),
-            (".github/workflows/ci.yml", "python-tests-windows"),
             (".github/workflows/coverage-main.yml", "coverage-upload"),
         ):
-            job = _workflow_job(workflow_path, job_name)
-            environment = _mapping(
-                job.get("env"), subject=f"{workflow_path} {job_name} environment"
-            )
-            assert environment.get("MAKEUTIL_REVISION") == _MAKEUTIL_REVISION, (
-                f"{workflow_path} {job_name} must pin the Makeutil revision"
-            )
-            assert environment.get("MAKEUTIL_TOOLCHAIN") == _MAKEUTIL_TOOLCHAIN, (
-                f"{workflow_path} {job_name} must pin the Makeutil nightly toolchain"
-            )
             parser_step = _sole_workflow_step(
                 workflow_path, job_name, "Install Makefile parser"
             )
@@ -125,35 +106,7 @@ class TestMakefileToolchainContract:
                     subject=f"{workflow_path} {job_name} Makeutil installer inputs",
                 )
                 == _MAKEUTIL_ACTION_INPUTS
-            ), f"{workflow_path} {job_name} must pass both pinned Makeutil inputs"
-        action = _makeutil_action()
-        inputs = _mapping(action.get("inputs"), subject="Makeutil action inputs")
-        for input_name in _MAKEUTIL_ACTION_INPUTS:
-            input_configuration = _mapping(
-                inputs.get(input_name), subject=f"Makeutil action {input_name} input"
-            )
-            assert input_configuration.get("required") is True, (
-                f"Makeutil action must require {input_name}"
-            )
-        runs = _mapping(action.get("runs"), subject="Makeutil action runs")
-        assert runs.get("using") == "composite", "Makeutil installer must be composite"
-        install_steps = _objects(
-            runs.get("steps"), subject="Makeutil composite action steps"
-        )
-        assert len(install_steps) == 1, (
-            "Makeutil composite action must have one install step"
-        )
-        install_step = install_steps[0]
-        assert install_step.get("shell") == "bash", (
-            "Makeutil installer must preserve its bash execution environment"
-        )
-        assert (
-            _mapping(install_step.get("env"), subject="Makeutil installer environment")
-            == _MAKEUTIL_ACTION_ENVIRONMENT
-        ), "Makeutil installer must map both caller inputs to its command environment"
-        _assert_makeutil_installation(
-            install_step.get("run"), contract="Makeutil composite action installation"
-        )
+            ), f"{workflow_path} {job_name} must pin the released Makeutil version"
         windows_make_step = _sole_workflow_step(
             ".github/workflows/ci.yml", "python-tests-windows", "Install GNU Make"
         )

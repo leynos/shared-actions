@@ -11,7 +11,10 @@ import pytest
 import yaml
 
 ACTION_PATH = Path(__file__).resolve().parents[1] / "action.yml"
-PINNED_BINSTALL_VERSION = "1.19.1"
+BINSTALL_SCRIPT_PATH = (
+    Path(__file__).resolve().parents[3] / "scripts" / "install_binstall.sh"
+)
+PINNED_BINSTALL_VERSION = "1.24.0"
 PINNED_BINSTALL_TAG = f"v{PINNED_BINSTALL_VERSION}"
 PINNED_BINSTALL_SHA256 = (
     "d3a93702160e0ec03e2a4e996855db1f01adee801fb84a43add24e0877ef8eae"
@@ -46,11 +49,8 @@ def _get_step(step_name: str) -> dict[str, object]:
 
 
 def _install_binstall_run_script() -> str:
-    """Return the cargo-binstall install step shell script."""
-    install_step = _get_step("Install cargo-binstall")
-    run_script = install_step.get("run")
-    assert isinstance(run_script, str), "Install cargo-binstall step has no run script"
-    return run_script
+    """Return the shared cargo-binstall installer script this step runs."""
+    return BINSTALL_SCRIPT_PATH.read_text(encoding="utf-8")
 
 
 def _get_step_condition(step_name: str) -> str:
@@ -188,20 +188,11 @@ def test_get_step_condition_requires_string_condition(
         _get_step_condition(step_name)
 
 
-def test_install_binstall_run_script_requires_string_run(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The cargo-binstall step should expose a shell run script."""
-    monkeypatch.setattr(
-        __name__ + "._load_steps",
-        lambda: [{"name": "Install cargo-binstall"}],
-    )
-
-    with pytest.raises(
-        AssertionError,
-        match="Install cargo-binstall step has no run script",
-    ):
-        _install_binstall_run_script()
+def test_install_binstall_step_runs_the_shared_installer_script() -> None:
+    """The step delegates to the one script every installer shares."""
+    run_script = _get_step("Install cargo-binstall").get("run")
+    assert isinstance(run_script, str), "Install cargo-binstall step has no run script"
+    assert "install_binstall.sh" in run_script
 
 
 def test_manifest_exposes_toolchain_input() -> None:

@@ -697,6 +697,43 @@ def _platform_images() -> list[str]:
     return [f"{label}={_ACT_IMAGE}" for label in sorted(_LINUX_PLATFORMS)]
 
 
+#: act's own default artifact-server port. A run outside xdist keeps it.
+_ACT_ARTIFACT_SERVER_PORT = 34567
+_XDIST_WORKER_PATTERN = re.compile(r"gw(?P<index>\d+)")
+
+
+def _artifact_server_port(environ: cabc.Mapping[str, str]) -> str:
+    """Return the artifact-server port for the pytest worker named in *environ*.
+
+    act's artifact server listens on a fixed port (34567) unless told
+    otherwise, so two concurrent act runs, such as two pytest-xdist workers,
+    would fight over it. Each xdist worker gets the port at its own offset from
+    act's default instead. A worker runs one case at a time, so a port is never
+    contended by two runs, and no probe-then-bind window exists for another
+    process to claim it. Outside xdist the default is kept.
+    """
+    match = _XDIST_WORKER_PATTERN.fullmatch(environ.get("PYTEST_XDIST_WORKER", ""))
+    offset = int(match["index"]) if match else 0
+    return str(_ACT_ARTIFACT_SERVER_PORT + offset)
+
+
+def _action_cache_args(environ: cabc.Mapping[str, str]) -> list[str]:
+    """Return act's ``--action-cache-path`` flag for the xdist worker in *environ*.
+
+    act clones each action into one cache directory and removes stale files
+    from it while it prepares a run, so two act processes sharing the default
+    directory can delete files the other is about to execute (observed in CI as
+    ``remove .../dist/restore/index.js: no such file or directory``). Each xdist
+    worker therefore gets a cache directory of its own. Outside xdist act's
+    default is kept.
+    """
+    worker = environ.get("PYTEST_XDIST_WORKER", "")
+    if _XDIST_WORKER_PATTERN.fullmatch(worker) is None:
+        return []
+    base = Path(environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return ["--action-cache-path", str(base / f"act-{worker}")]
+
+
 def _build_act_args(invocation: ActInvocation) -> list[str]:
     """Build the list of arguments for the act command."""
     args = [
@@ -717,8 +754,11 @@ def _build_act_args(invocation: ActInvocation) -> list[str]:
         [
             "--artifact-server-path",
             str(invocation.artefact_dir),
+            "--artifact-server-port",
+            _artifact_server_port(os.environ),
             "--json",
             "-b",
+            *_action_cache_args(os.environ),
         ]
     )
     for key, value in invocation.container_env.items():

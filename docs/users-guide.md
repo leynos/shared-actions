@@ -1006,11 +1006,11 @@ tool from source. Every repository whose `make check-fmt` shells out to
 
 The repository must be checked out before invoking this local action. The
 optional `version` input names the exact release (0.5.1 or later; the default
-is 0.6.1). The optional `binstall-version` input selects the `cargo-binstall`
-release installed when the runner has none and defaults to `1.24.0`. The
-optional `bin-dir` input defaults to `~/.local/bin`; the executable lands there
-and the directory is appended to `GITHUB_PATH`, so later steps call
-`mdtablefix` by name.
+is 0.6.1). The optional `binstall-version` input is deprecated and ignored: the
+`cargo-binstall` installed when the runner has none is always the one pinned by
+shared-actions' shared installer (v1.24.0). The optional `bin-dir` input
+defaults to `~/.local/bin`; the executable lands there and the directory is
+appended to `GITHUB_PATH`, so later steps call `mdtablefix` by name.
 
 After an install the action compares the executable's SHA-256 with the digest
 the release publishes beside the bare executable for the runner's platform
@@ -1772,11 +1772,11 @@ command-line interface (CLI) binary for Mermaid validation. The runner must
 provide `uv` and Cargo on `PATH`; Windows runners must also provide Git Bash's
 `cygpath`. Before installation, the action runs `cargo binstall -V` as its
 availability probe. Only if that command fails does it bootstrap
-`cargo-binstall` 1.22.0 through the upstream
-[`cargo-bins/cargo-binstall`](https://github.com/cargo-bins/cargo-binstall)
-action, pinned to a full commit SHA in the manifest. The later installation
-step checks for `uv` and Cargo; if either is absent, the bootstrap may already
-have run, but the action fails before installing Merman or Nixie.
+`cargo-binstall` 1.24.0 through the shared `install_binstall.sh` script (also
+behind the `install-binstall` action), which verifies the upstream installer's
+SHA-256 before running it. The later installation step checks for `uv` and
+Cargo; if either is absent, the bootstrap may already have run, but the action
+fails before installing Merman or Nixie.
 
 To use the action from this repository, check out the repository before calling
 the local action:

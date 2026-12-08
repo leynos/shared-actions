@@ -19,20 +19,12 @@ runs:
     - name: Prune restored uv cache
       shell: bash
       run: bash "${{ github.action_path }}/../../scripts/prune_uv_cache.sh"
-    - name: Check cargo-binstall availability
-      id: check-cargo-binstall
-      shell: bash
-      run: |
-        if cargo binstall -V >/dev/null 2>&1; then
-          echo "installed=true" >> "${GITHUB_OUTPUT}"
-        else
-          echo "installed=false" >> "${GITHUB_OUTPUT}"
-        fi
     - name: Install cargo-binstall
-      if: steps.check-cargo-binstall.outputs.installed != 'true'
-      uses: cargo-bins/cargo-binstall@8f137732cada3c067cb574fe3537fedfe2a6451d
-      with:
-        version: "1.22.0"
+      id: install-binstall
+      shell: bash
+      env:
+        BINSTALL_PROBE: "true"
+      run: bash "${{ github.action_path }}/../../scripts/install_binstall.sh"
     - name: Install Nixie and Merman CLI
       id: install-nixie-merman
       shell: bash

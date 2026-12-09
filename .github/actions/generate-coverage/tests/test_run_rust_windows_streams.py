@@ -32,6 +32,7 @@ class _ReconfigurableStream:
     """Stream test double recording ``reconfigure`` keyword arguments."""
 
     def __init__(self, error: Exception | None = None) -> None:
+        """Record the error the next ``reconfigure`` call should raise."""
         self.error = error
         self.calls: list[dict[str, object]] = []
         self.buffer = io.BytesIO()
@@ -47,6 +48,7 @@ class _PlainStream:
     """Stream test double without ``reconfigure``, with a settable buffer."""
 
     def __init__(self, buffer: object | None = None) -> None:
+        """Store the optional buffer exposed by the stream double."""
         if buffer is not None:
             self.buffer = buffer
 
@@ -55,12 +57,14 @@ class _FailsOnFlush(io.BytesIO):
     """Byte buffer that raises once on a selected flush call."""
 
     def __init__(self, failing_call: int) -> None:
+        """Configure which flush call raises ``OSError``."""
         super().__init__()
         self.failing_call = failing_call
         self.flush_calls = 0
         self.error = OSError("simulated flush failure")
 
     def flush(self) -> None:
+        """Count the call and raise on the configured one."""
         self.flush_calls += 1
         if self.flush_calls == self.failing_call:
             raise self.error
@@ -71,6 +75,7 @@ class _FailsFromFlush(io.BytesIO):
     """Byte buffer that keeps failing after a selected flush call."""
 
     def __init__(self, first_failing_call: int) -> None:
+        """Configure the first flush call that raises ``OSError``."""
         super().__init__()
         self.first_failing_call = first_failing_call
         self.flush_calls = 0
@@ -78,6 +83,7 @@ class _FailsFromFlush(io.BytesIO):
         self.error = OSError("simulated persistent flush failure")
 
     def flush(self) -> None:
+        """Count the call and raise from the configured call onwards."""
         self.flush_calls += 1
         if self.fail and self.flush_calls >= self.first_failing_call:
             raise self.error

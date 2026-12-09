@@ -194,6 +194,7 @@ def test_main_translates_invalid_extra_cargo_args_into_typer_exit(
     github_output = tmp_path / "gh.txt"
 
     def fail_if_cargo_runs(*_args: object, **_kwargs: object) -> None:
+        """Fail the test if argument validation ever reaches Cargo."""
         pytest.fail("cargo must not run when argument validation fails")
 
     monkeypatch.setattr(run_rust_module, "_run_cargo", fail_if_cargo_runs)
@@ -258,6 +259,7 @@ def test_main_extra_cargo_args_cli_precedence(
     recorded: dict[str, object] = {}
 
     def fake_run_cargo(args: list[str], **_kwargs: object) -> str:
+        """Record the primary command arguments and report full coverage."""
         recorded["args"] = args
         return "Coverage: 100%"
 
@@ -325,6 +327,7 @@ def test_extra_cargo_args_retain_order_in_cucumber_command(
         env_overrides: cabc.Mapping[str, str] | None = None,
         env_unsets: cabc.Iterable[str] = (),
     ) -> str:
+        """Record each Cargo invocation and report full coverage."""
         _ = (env_overrides, env_unsets)
         cargo_calls.append(args)
         return "Coverage: 100%"
@@ -390,6 +393,7 @@ def test_run_optional_cucumber_coverage_requires_both_inputs(
     calls: list[tuple[object, ...]] = []
 
     def record_cucumber(*args: object, **kwargs: object) -> None:
+        """Record one cucumber coverage invocation."""
         calls.append((*args, kwargs))
 
     monkeypatch.setattr(run_rust_module, "run_cucumber_rs_coverage", record_cucumber)

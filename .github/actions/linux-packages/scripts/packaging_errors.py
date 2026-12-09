@@ -68,5 +68,10 @@ class PackagingError(RuntimeError):
         """Return an error when the config path overwrites a packaged source."""
         return cls(f"configuration path is also a packaged source: {path}")
 
+    @classmethod
+    def man_stage_collision(cls, path: Path) -> PackagingError:
+        """Return an error when man staging would overwrite an additional source."""
+        return cls(f"man-page staging output is also an additional source: {path}")
+
 
 __all__ = ["PackagingError"]

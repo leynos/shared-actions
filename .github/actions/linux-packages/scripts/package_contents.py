@@ -73,6 +73,11 @@ def stem_without_section(filename: str) -> str:
     return SECTION_RE.sub("", name)
 
 
+def _planned_gz_path(src: Path, dst_dir: Path) -> Path:
+    """Return the path ``ensure_gz`` would use for *src*."""
+    return src if src.suffix == ".gz" else dst_dir / f"{src.name}.gz"
+
+
 def ensure_gz(src: Path, dst_dir: Path) -> Path:
     """Return a gzipped path in ``dst_dir`` for ``src``.
 
@@ -93,10 +98,10 @@ def ensure_gz(src: Path, dst_dir: Path) -> Path:
     >>> ensure_gz(Path("toy.1.gz"), Path("stage")) == Path("toy.1.gz")
     True
     """
+    gz_path = _planned_gz_path(src, dst_dir)
     if src.suffix == ".gz":
-        return src
+        return gz_path
     ensure_directory(dst_dir)
-    gz_path = dst_dir / f"{src.name}.gz"
     with (
         src.open("rb") as fin,
         gz_path.open("wb") as fout,
@@ -228,6 +233,35 @@ def _destination_conflicts(destination: str, used: cabc.Iterable[str]) -> bool:
         if path in other_path.parents or other_path in path.parents:
             return True
     return False
+
+
+def _additional_source_paths(values: list[str] | None) -> list[Path]:
+    """Return resolved additional sources without building package entries."""
+    sources: list[Path] = []
+    for raw in values or []:
+        spec = raw.strip()
+        if not spec:
+            continue
+        source, _ = _parse_additional_file(spec)
+        resolved, _ = _resolve_additional_source(spec, source)
+        sources.append(resolved)
+    return sources
+
+
+def _reject_man_stage_collisions(
+    man_sources: list[Path],
+    man_stage: Path,
+    additional_files: list[str] | None,
+) -> None:
+    """Raise when man staging would overwrite an additional source."""
+    planned_outputs = {
+        _planned_gz_path(source, man_stage).resolve()
+        for source in man_sources
+        if source.suffix != ".gz"
+    }
+    for source in _additional_source_paths(additional_files):
+        if source.resolve() in planned_outputs:
+            raise PackagingError.man_stage_collision(source)
 
 
 def coerce_additional_files(
@@ -434,6 +468,9 @@ def build_package_contents(
             }
         )
 
+    _reject_man_stage_collisions(
+        spec.man_sources, spec.man_stage, spec.additional_files
+    )
     man_entries = build_man_entries(spec.man_sources, spec.man_section, spec.man_stage)
     contents.extend(man_entries)
     reserved_destinations = [str(entry["dst"]) for entry in contents]

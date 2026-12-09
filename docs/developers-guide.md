@@ -2253,8 +2253,15 @@ function is a function of its arguments.
 | `_run_primary_coverage`                                      | Runs primary coverage, delegates optional cucumber coverage, then runs requested doc tests. |
 | `_run_optional_cucumber_coverage`                            | Runs cucumber coverage only when enabled with a feature path.                               |
 | `run_doctests`                                               | Uninstrumented `cargo test --doc --workspace` with the same feature selection.              |
-| `main`                                                       | Reads `os.environ` once, assembles the records, checks the selection, and reports.          |
+| `_resolve_run`                                               | Resolves the target, selection, and cucumber records, then checks the feature selection.    |
+| `_publish_run`                                               | Produces the report, then publishes its figures to stdout and the Actions output file.      |
+| `main`                                                       | Reads `os.environ` once, assembles the records, and delegates resolution and publication.   |
 <!-- markdownlint-enable MD013 -->
+
+The command builders (`feature_selection_args`, `feature_selection_diagnostics`,
+`check_feature_selection`, `get_cargo_coverage_cmd`) live in
+`_rust_commands.py`; the resolvers live in `_rust_selection.py`. `run_rust`
+re-exports both sets so its callers and tests keep one namespace.
 
 Keep the split. The precedence rule holds only because one builder owns it and
 one boundary reports it, and the resolvers stay testable only while the

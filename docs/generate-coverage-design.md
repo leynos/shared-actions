@@ -112,7 +112,7 @@ action and the evolution of its supporting scripts.
   execute the extracted step body against fake binaries and installers.
 - *2026-08-05* — `generate-coverage` gained an optional `extra-cargo-args`
   input, declared in `action.yml` and forwarded to the Rust step as
-  `INPUT_EXTRA_CARGO_ARGS`. `run_rust.py` tokenizes the value once with
+  `INPUT_EXTRA_CARGO_ARGS`. The Rust step tokenizes the value once with
   `shlex.split` (`_parse_extra_cargo_args`), preserving shell quoting;
   malformed input is reported as "Invalid extra-cargo-args value" and exits
   with code 2 before Cargo starts (`_parse_extra_cargo_args_or_exit`). The

@@ -67,6 +67,7 @@ import fnmatch
 import os
 import shlex
 import sys
+import time
 import tomllib
 import typing as typ
 from pathlib import Path, PurePosixPath
@@ -163,25 +164,31 @@ def _patterns_from_list(values: list[object], setting: str) -> tuple[str, ...]:
     """Validate and normalize an array-valued mutmut setting."""
     patterns: list[str] = []
     for value in values:
-        if not isinstance(value, str):
-            error = _MutmutConfigurationTypeError(setting, "must contain only strings")
-            raise error
-        patterns.append(value)
+        match value:
+            case str() as pattern:
+                patterns.append(pattern)
+            case _:
+                error = _MutmutConfigurationTypeError(
+                    setting, "must contain only strings"
+                )
+                raise error
     return _clean_mutmut_patterns(patterns)
 
 
 def _patterns_from_setting(value: object, setting: str) -> tuple[str, ...]:
     """Normalize one mutmut path-list setting."""
-    if value is None:
-        return ()
-    if isinstance(value, str):
-        return _clean_mutmut_patterns(value.splitlines())
-    if isinstance(value, list):
-        return _patterns_from_list(value, setting)
-    error = _MutmutConfigurationTypeError(
-        setting, "must be a string or an array of strings"
-    )
-    raise error
+    match value:
+        case None:
+            return ()
+        case str() as patterns:
+            return _clean_mutmut_patterns(patterns.splitlines())
+        case list() as patterns:
+            return _patterns_from_list(patterns, setting)
+        case _:
+            error = _MutmutConfigurationTypeError(
+                setting, "must be a string or an array of strings"
+            )
+            raise error
 
 
 def _pyproject_mutmut_settings(
@@ -194,20 +201,24 @@ def _pyproject_mutmut_settings(
 
     pyproject_data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     tool_data = pyproject_data.get("tool", {})
-    if not isinstance(tool_data, dict):
-        error = _MutmutConfigurationTypeError(
-            "pyproject.toml [tool]", "must be a table"
-        )
-        raise error
-    mutmut_data = tool_data.get("mutmut")
-    if mutmut_data is None:
-        return None
-    if not isinstance(mutmut_data, dict):
-        error = _MutmutConfigurationTypeError(
-            "pyproject.toml [tool.mutmut]", "must be a table"
-        )
-        raise error
-    return typ.cast("dict[str, object]", mutmut_data)
+    match tool_data:
+        case dict():
+            mutmut_data = tool_data.get("mutmut")
+        case _:
+            error = _MutmutConfigurationTypeError(
+                "pyproject.toml [tool]", "must be a table"
+            )
+            raise error
+    match mutmut_data:
+        case None:
+            return None
+        case dict():
+            return typ.cast("dict[str, object]", mutmut_data)
+        case _:
+            error = _MutmutConfigurationTypeError(
+                "pyproject.toml [tool.mutmut]", "must be a table"
+            )
+            raise error
 
 
 def _setup_cfg_mutmut_settings(
@@ -276,8 +287,20 @@ def _matches_mutmut_pattern(path: PurePosixPath, pattern: str) -> bool:
     return False
 
 
+def _is_test_file(path: PurePosixPath) -> bool:
+    """Return whether a Python path uses a conventional test-file name."""
+    return (
+        path.name == "conftest.py"
+        or path.stem.startswith("test_")
+        or path.stem.endswith("_test")
+        or any(part in {"test", "tests"} for part in path.parts[:-1])
+    )
+
+
 def _is_mutable_source_file(path: PurePosixPath, scope: MutmutScope) -> bool:
     """Return whether mutmut's configured path filters include ``path``."""
+    if _is_test_file(path):
+        return False
     in_source_paths = any(
         _matches_mutmut_pattern(path, pattern) for pattern in scope.source_paths
     )
@@ -443,13 +466,29 @@ def _mutmut_command(version: str) -> list[str]:
     return ["run", "--with", f"mutmut=={version}", "mutmut"]
 
 
-def _workflow_input_env_names(names: cabc.Iterable[str]) -> list[str]:
-    """Return workflow-input variable names from ``names``."""
-    return [name for name in names if name.startswith(WORKFLOW_INPUT_ENV_PREFIX)]
+def _mutation_child_environment(environ: cabc.Mapping[str, str]) -> dict[str, str]:
+    """Copy an environment without reusable-workflow input variables."""
+    return {
+        name: value
+        for name, value in environ.items()
+        if not name.startswith(WORKFLOW_INPUT_ENV_PREFIX)
+    }
+
+
+def _run_mutation_process(command: list[str], env: dict[str, str]) -> int:
+    """Run a command with an explicit child environment."""
+    arguments = ["-i", *(f"{name}={value}" for name, value in env.items()), *command]
+    # pragma: RETCODE(FG=...) only toggles console streaming; the captured
+    # exit code is identical, so no in-process test can observe the change.
+    return local["env"][arguments] & RETCODE(FG=True)  # pragma: no mutate
 
 
 def _run_mutation_testing(
-    globs: list[str], mutmut_version: str, extra_args: str
+    globs: list[str],
+    mutmut_version: str,
+    extra_args: str,
+    *,
+    runner: typ.Callable[[list[str], dict[str, str]], int] | None = None,
 ) -> None:
     """Run ``mutmut run``, propagating any non-zero exit code.
 
@@ -464,17 +503,22 @@ def _run_mutation_testing(
         *globs,
     ]
     emit("mutation_mutmut_command", ["uv", *run_arguments])
-    # mutmut runs the caller's test suite in-process as its baseline,
-    # inheriting the subprocess environment; strip the workflow's INPUT_*
-    # variables so they cannot leak into the mutated project's tests
-    # (shared-actions#369). The `with` block restores the environment on
-    # exit, leaving the later `mutmut results` call unaffected.
-    with local.env():
-        for name in _workflow_input_env_names(list(local.env.keys())):
-            del local.env[name]
-        # pragma: RETCODE(FG=...) only toggles console streaming; the captured
-        # exit code is identical, so no in-process test can observe the change.
-        code = local["uv"][run_arguments] & RETCODE(FG=True)  # pragma: no mutate
+    # mutmut runs the caller's tests in-process as its baseline, so filter a
+    # child-only copy without changing the runner's environment.
+    child_env = _mutation_child_environment(os.environ)
+    process_runner = _run_mutation_process if runner is None else runner
+    started_at = time.perf_counter()
+    try:
+        code = process_runner(["uv", *run_arguments], child_env)
+    except Exception:
+        emit("mutation_mutmut_outcome", "failed")
+        raise
+    finally:
+        emit(
+            "mutation_mutmut_run_duration_seconds",
+            round(time.perf_counter() - started_at, 3),
+        )
+    emit("mutation_mutmut_outcome", "completed" if code == 0 else "failed")
     emit("mutation_mutmut_exit_code", code)
     if code != 0:
         emit(
@@ -556,6 +600,7 @@ def main(
     """
     summary_env = os.environ.get("GITHUB_STEP_SUMMARY")
     if not summary_env:
+        emit("mutation_mutmut_outcome", "configuration_error")
         fail("GITHUB_STEP_SUMMARY is not set")
 
     globs: list[str] = []
@@ -563,11 +608,12 @@ def main(
         try:
             scope = _load_mutmut_scope(Path.cwd())
         except (configparser.Error, OSError, TypeError, ValueError) as error:
+            emit("mutation_mutmut_outcome", "configuration_error")
             fail(f"Could not load mutmut source configuration: {error}")
 
         globs = files_to_module_globs(files, module_prefix_strip, scope)
         if not globs:
-            emit("mutation_mutmut_outcome", "changed files contain no mutable source")
+            emit("mutation_mutmut_outcome", "skipped_no_mutable_source")
             Path(results_file).write_text("", encoding="utf-8")
             _write_no_source_summary(summary_env)
             return

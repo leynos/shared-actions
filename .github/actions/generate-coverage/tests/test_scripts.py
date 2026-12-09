@@ -456,6 +456,30 @@ def test_run_rust_omitted_manifest_arg_ignores_blank_detected_manifest(
     assert cargo_args[mp_idx + 1] == "Cargo.toml"
 
 
+def _coverage_command(run_rust_module: ModuleType, **overrides: object) -> list[str]:
+    """Render the llvm-cov command with *overrides* applied to either record."""
+    targets = run_rust_module.CoverageTargets(
+        out=overrides.pop("out", Path("cov.lcov")),
+        lang="rust",
+        fmt=overrides.pop("fmt", "lcov"),
+        manifest_path=overrides.pop("manifest_path", Path("Cargo.toml")),
+        github_output=Path("gh.txt"),
+        baseline_file=None,
+    )
+    selection = run_rust_module.FeatureSelection(
+        features=overrides.pop("features", ""),
+        with_default=overrides.pop("with_default", True),
+        use_nextest=overrides.pop("use_nextest", False),
+        all_features=False,
+        all_targets=False,
+        doctests=False,
+        allow_no_tests=False,
+        extra_cargo_args=(),
+    )
+    assert not overrides, f"unused overrides: {overrides}"
+    return run_rust_module.get_cargo_coverage_cmd(targets, selection)
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -500,10 +524,10 @@ def test_get_cargo_coverage_cmd_variants(
     """``get_cargo_coverage_cmd`` varies arguments based on nextest usage."""
     use_nextest, features, with_default, manifest_path, expected = case
     out = Path("cov.lcov")
-    args = run_rust_module.get_cargo_coverage_cmd(
-        "lcov",
-        out,
-        features,
+    args = _coverage_command(
+        run_rust_module,
+        out=out,
+        features=features,
         manifest_path=Path(manifest_path),
         with_default=with_default,
         use_nextest=use_nextest,
@@ -526,14 +550,7 @@ def test_get_cargo_coverage_cmd_summary_only_by_format(
     expect_summary_only: bool,
 ) -> None:
     """File formats omit ``--summary-only``; streamed formats keep it."""
-    args = run_rust_module.get_cargo_coverage_cmd(
-        output_format,
-        Path(out_name),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=False,
-    )
+    args = _coverage_command(run_rust_module, fmt=output_format, out=Path(out_name))
     assert ("--summary-only" in args) is expect_summary_only
 
 
@@ -1078,7 +1095,7 @@ def test_main_reuses_cargo_env_for_cucumber(
     cucumber_call = cucumber_spy.call_args
     assert cucumber_call is not None
     assert cucumber_call.kwargs["cargo_env"] is cargo_env
-    assert cucumber_call.kwargs["extra_cargo_args"] == ("--exclude", "rustc-proxy")
+    assert cucumber_call.args[1].extra_cargo_args == ("--exclude", "rustc-proxy")
 
 
 def test_run_cargo_windows_nonzero_exit(

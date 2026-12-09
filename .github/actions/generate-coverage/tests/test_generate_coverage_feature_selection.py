@@ -73,6 +73,31 @@ def run_rust(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return _load_script(monkeypatch, "run_rust")
 
 
+def _command(run_rust: ModuleType, **overrides: object) -> list[str]:
+    """Render the cargo command with *overrides* applied to the selection."""
+    targets = run_rust.CoverageTargets(
+        out=Path("cov.lcov"),
+        lang="rust",
+        fmt="lcov",
+        manifest_path=Path("Cargo.toml"),
+        github_output=Path("gh.txt"),
+        baseline_file=None,
+    )
+    selection = run_rust.FeatureSelection(
+        features="",
+        with_default=True,
+        use_nextest=True,
+        all_features=False,
+        all_targets=False,
+        doctests=False,
+        allow_no_tests=False,
+        extra_cargo_args=(),
+    )
+    return run_rust.get_cargo_coverage_cmd(
+        targets, dataclasses.replace(selection, **overrides)
+    )
+
+
 @pytest.fixture
 def cargo_runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     """Return a freshly loaded ``_cargo_runner`` module."""
@@ -114,16 +139,7 @@ def test_all_targets_and_all_features_render_into_the_cargo_command(
     run_rust: ModuleType,
 ) -> None:
     """The rendered command must carry both flags when both inputs are set."""
-    args = run_rust.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=True,
-        all_features=True,
-        all_targets=True,
-    )
+    args = _command(run_rust, all_features=True, all_targets=True)
 
     assert args == [
         "llvm-cov",
@@ -141,14 +157,7 @@ def test_all_targets_and_all_features_render_into_the_cargo_command(
 
 def test_flags_are_absent_by_default(run_rust: ModuleType) -> None:
     """Neither flag may appear unless the caller asked for it."""
-    args = run_rust.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=True,
-    )
+    args = _command(run_rust)
 
     assert "--all-features" not in args
     assert "--all-targets" not in args

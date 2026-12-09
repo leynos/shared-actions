@@ -25,6 +25,39 @@ def run_rust_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return load_script_module(monkeypatch, "run_rust")
 
 
+def _targets(
+    run_rust_module: ModuleType,
+    *,
+    out: Path = Path("cov.lcov"),
+    fmt: str = "lcov",
+    manifest_path: Path = Path("Cargo.toml"),
+) -> object:
+    """Return coverage targets for a command-building test."""
+    return run_rust_module.CoverageTargets(
+        out=out,
+        lang="rust",
+        fmt=fmt,
+        manifest_path=manifest_path,
+        github_output=Path("gh.txt"),
+        baseline_file=None,
+    )
+
+
+def _selection(run_rust_module: ModuleType, **overrides: object) -> object:
+    """Return a feature selection with *overrides* applied to its defaults."""
+    defaults: dict[str, object] = {
+        "features": "",
+        "with_default": True,
+        "use_nextest": False,
+        "all_features": False,
+        "all_targets": False,
+        "doctests": False,
+        "allow_no_tests": False,
+        "extra_cargo_args": (),
+    }
+    return run_rust_module.FeatureSelection(**{**defaults, **overrides})
+
+
 _EXTRA_CARGO_ARGS_SETTINGS = settings(
     max_examples=100,
     deadline=None,
@@ -42,21 +75,11 @@ def test_get_cargo_coverage_cmd_inserts_extra_args_before_report_tail(
 ) -> None:
     """Extra Cargo arguments are inserted after workspace selection."""
     baseline = run_rust_module.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=False,
+        _targets(run_rust_module), _selection(run_rust_module)
     )
     with_extra = run_rust_module.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=False,
-        extra_cargo_args=["--exclude", "rustc-proxy"],
+        _targets(run_rust_module),
+        _selection(run_rust_module, extra_cargo_args=("--exclude", "rustc-proxy")),
     )
     assert baseline == [
         "llvm-cov",
@@ -90,13 +113,8 @@ def test_get_cargo_coverage_cmd_drops_workspace_for_package_selection(
 ) -> None:
     """Explicit package selection replaces the all-workspace default."""
     args = run_rust_module.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=False,
-        extra_cargo_args=package_args,
+        _targets(run_rust_module),
+        _selection(run_rust_module, extra_cargo_args=tuple(package_args)),
     )
     assert "--workspace" not in args
     assert args[3 : 3 + len(package_args)] == package_args
@@ -107,13 +125,8 @@ def test_get_cargo_coverage_cmd_keeps_workspace_for_exclusions(
 ) -> None:
     """Cargo exclusions retain the workspace selector they refine."""
     args = run_rust_module.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=False,
-        extra_cargo_args=["--exclude", "rustc-proxy"],
+        _targets(run_rust_module),
+        _selection(run_rust_module, extra_cargo_args=("--exclude", "rustc-proxy")),
     )
     assert args[3:6] == ["--workspace", "--exclude", "rustc-proxy"]
 
@@ -138,13 +151,8 @@ def test_extra_cargo_args_retain_order_in_primary_command(
     tokens = [f"--config={value}" for value in values]
     parsed = run_rust_module._parse_extra_cargo_args(shlex.join(tokens))
     args = run_rust_module.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=False,
-        extra_cargo_args=parsed,
+        _targets(run_rust_module),
+        _selection(run_rust_module, extra_cargo_args=tuple(parsed)),
     )
     workspace_index = args.index("--workspace")
     format_index = args.index("--lcov")
@@ -185,19 +193,24 @@ def test_parse_extra_cargo_args_allows_separator_inside_an_argument(
 def test_main_translates_invalid_extra_cargo_args_into_typer_exit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
     run_rust_module: ModuleType,
     raw_args: str,
 ) -> None:
     """Malformed Cargo arguments exit cleanly before Cargo can run."""
     output = tmp_path / "cov.lcov"
     github_output = tmp_path / "gh.txt"
+    messages: list[str] = []
 
     def fail_if_cargo_runs(*_args: object, **_kwargs: object) -> None:
         """Fail the test if argument validation ever reaches Cargo."""
         pytest.fail("cargo must not run when argument validation fails")
 
     monkeypatch.setattr(run_rust_module, "_run_cargo", fail_if_cargo_runs)
+    monkeypatch.setattr(
+        run_rust_module.typer,
+        "echo",
+        lambda message="", **_kwargs: messages.append(str(message)),
+    )
     with pytest.raises(run_rust_module.typer.Exit) as excinfo:
         run_rust_module.main(
             output,
@@ -212,7 +225,7 @@ def test_main_translates_invalid_extra_cargo_args_into_typer_exit(
             with_cucumber_rs=False,
         )
     assert _exit_code(excinfo.value) == 2
-    assert "Invalid extra-cargo-args value" in capsys.readouterr().err
+    assert "Invalid extra-cargo-args value" in "".join(messages)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -334,16 +347,12 @@ def test_extra_cargo_args_retain_order_in_cucumber_command(
 
     monkeypatch.setattr(run_rust_module, "_run_cargo", fake_run_cargo)
     run_rust_module.run_cucumber_rs_coverage(
-        out,
-        "lcov",
-        "",
-        manifest_path=Path("Cargo.toml"),
+        _targets(run_rust_module, out=out),
+        _selection(run_rust_module, extra_cargo_args=tuple(tokens)),
+        run_rust_module.CucumberSelection(
+            enabled=True, features="tests/features", args=""
+        ),
         cargo_env={},
-        with_default=True,
-        use_nextest=False,
-        cucumber_rs_features="tests/features",
-        cucumber_rs_args="",
-        extra_cargo_args=tokens,
     )
     assert len(cargo_calls) == 1
     args = cargo_calls[0]

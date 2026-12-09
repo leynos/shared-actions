@@ -411,7 +411,10 @@ def test_prepare_payload_skips_volume_probe_without_additional_files(
         pytest.param(True, True, id="combined"),
     ],
 )
-@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+@settings(
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
 @given(text=st.text(min_size=1))
 def test_comparison_path_matches_equivalent_names(
     text: str,

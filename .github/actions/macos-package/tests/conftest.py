@@ -56,7 +56,7 @@ def load_module(monkeypatch: pytest.MonkeyPatch) -> cabc.Callable[[str], object]
         # Dataclasses resolve string annotations through
         # ``sys.modules[cls.__module__]``; register the module so that lookup
         # succeeds on interpreters that require it.
-        sys.modules[module_name] = module
+        monkeypatch.setitem(sys.modules, module_name, module)
         spec.loader.exec_module(module)
         return module
 

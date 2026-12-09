@@ -3035,6 +3035,14 @@ Internals for maintainers:
   `test_mutation_cargo_install_mdtablefix.py` contract checks the inputs and
   ordering, while `tests/workflows/test_mutation_workflows.py` exercises the
   opt-in, opt-out and input-failure paths under `act`.
+- `submodules` is a string defaulting to `'false'`, because
+  `actions/checkout` accepts `true`, `false` or `recursive`; the `detect` and
+  `mutants` caller checkouts forward it verbatim. It lets a caller whose build
+  graph includes a git submodule populate it before the unmutated baseline
+  builds. Submodules remain bound to the caller's `github.token`; a private
+  secondary repository needs its own checkout and credentials.
+  `workflow_scripts/tests/test_mutation_workflow_shape.py` pins both jobs, the
+  `actions/checkout` identity, and the forwarded expression.
 - All non-trivial logic lives in `workflow_scripts/` helper scripts
   (Cyclopts, `INPUT_*` environment configuration, plumbum):
   `mutation_detect_changes.py` (change-detection guard and shard-matrix

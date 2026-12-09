@@ -56,6 +56,18 @@ def _nesting_pairs(paths: list[str]) -> list[tuple[str, str]]:
     return pairs
 
 
+def _entries(
+    values: list[str],
+    *,
+    reserved_destinations: tuple[str, ...] = (),
+) -> list[dict[str, typ.Any]]:
+    """Resolve mappings and build their nFPM entries."""
+    sources = additional_script.resolve_additional_sources(values)
+    return additional_script.build_additional_entries(
+        sources, reserved_destinations=reserved_destinations
+    )
+
+
 @given(
     st.lists(
         st.lists(_COMPONENTS, min_size=1, max_size=4),
@@ -74,19 +86,17 @@ def test_generated_destinations_are_pairwise_disjoint(
     ]
 
     if _nesting_pairs(destinations):
-        assert_packaging_error(
-            lambda: additional_script.build_additional_entries(specs), "collides"
-        )
+        assert_packaging_error(lambda: _entries(specs), "collides")
         return
 
-    entries = additional_script.build_additional_entries(specs)
+    entries = _entries(specs)
     accepted = [str(entry["dst"]) for entry in entries]
     assert accepted == destinations, "accepted destinations should preserve input order"
     assert _nesting_pairs(accepted) == [], (
         "accepted destinations should be pairwise non-nesting"
     )
 
-    reversed_entries = additional_script.build_additional_entries(list(reversed(specs)))
+    reversed_entries = _entries(list(reversed(specs)))
     assert {str(entry["dst"]) for entry in reversed_entries} == set(accepted), (
         "acceptance should not depend on entry order"
     )
@@ -102,9 +112,7 @@ def test_generated_destination_below_reserved_is_rejected(
     spec = f"{synthetic_project.completion}|{child}"
 
     assert_packaging_error(
-        lambda: additional_script.build_additional_entries(
-            [spec], reserved_destinations=["/usr/bin/toy"]
-        ),
+        lambda: _entries([spec], reserved_destinations=["/usr/bin/toy"]),
         "collides",
     )
 
@@ -118,7 +126,7 @@ def test_generated_prefix_sharing_siblings_are_accepted(
     base = "/" + "/".join(parts)
     sibling = f"{base}-extra"
 
-    entries = additional_script.build_additional_entries(
+    entries = _entries(
         [
             f"{synthetic_project.completion}|{base}",
             f"{synthetic_project.completion}|{sibling}",

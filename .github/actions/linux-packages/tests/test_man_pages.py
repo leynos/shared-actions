@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import gzip
 import sys
 import typing as typ
 
 import pytest
 from man_pages import plan_man_pages, stage_man_pages
+from packaging_errors import PackagingError
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -39,16 +41,27 @@ def test_plan_man_pages_does_not_write(
     assert not stage.exists(), "planning must not create the staging directory"
 
 
+def test_plan_man_pages_rejects_missing_source(tmp_path: Path) -> None:
+    """A missing man page raises PackagingError rather than exiting."""
+    with pytest.raises(PackagingError, match="man page not found"):
+        plan_man_pages([tmp_path / "missing.1"], "1", tmp_path / "stage")
+
+
 def test_stage_man_pages_writes_expected_gzip(
     synthetic_project: SyntheticProject, tmp_path: Path
 ) -> None:
     """Staging writes only the planned gzip path and returns its entry."""
     stage = tmp_path / "stage"
-    plans = plan_man_pages([_man_page(synthetic_project)], "1", stage)
+    source = _man_page(synthetic_project)
+    plans = plan_man_pages([source], "1", stage)
 
     entries = stage_man_pages(plans)
 
     assert plans[0].staged.is_file(), "staged man page should exist"
+    with gzip.open(plans[0].staged, "rb") as staged:
+        assert staged.read() == source.read_bytes(), (
+            "staged manual should decompress to the source bytes"
+        )
     assert [path.name for path in stage.iterdir()] == ["toy.1.gz"], (
         "staging should write only the planned gzip"
     )

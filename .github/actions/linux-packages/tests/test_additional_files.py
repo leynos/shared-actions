@@ -53,6 +53,18 @@ def _run_main(
     return config_out
 
 
+def _entries(
+    values: list[str] | None,
+    *,
+    reserved_destinations: tuple[str, ...] = (),
+) -> list[dict[str, typ.Any]]:
+    """Resolve mappings and build their nFPM entries."""
+    sources = additional_script.resolve_additional_sources(values)
+    return additional_script.build_additional_entries(
+        sources, reserved_destinations=reserved_destinations
+    )
+
+
 def test_build_additional_entries_resolves_symlinked_source(
     synthetic_project: SyntheticProject, tmp_path: Path
 ) -> None:
@@ -61,7 +73,7 @@ def test_build_additional_entries_resolves_symlinked_source(
     alias.symlink_to(synthetic_project.completion)
     spec = f"{alias}|{COMPLETION_DESTINATION}"
 
-    entries = additional_script.build_additional_entries([spec])
+    entries = _entries([spec])
 
     assert entries == [
         {
@@ -72,13 +84,18 @@ def test_build_additional_entries_resolves_symlinked_source(
     ], "symlinked source should resolve to the target file"
 
 
+@pytest.mark.parametrize(
+    "destination",
+    ["/usr/share/man/../toy", "/usr/share/./toy"],
+)
 def test_build_additional_entries_normalizes_dot_segments(
     synthetic_project: SyntheticProject,
+    destination: str,
 ) -> None:
-    """Parent segments are folded lexically before collision checks."""
-    spec = f"{synthetic_project.completion}|/usr/share/man/../toy"
+    """Internal dot segments are folded lexically before collision checks."""
+    spec = f"{synthetic_project.completion}|{destination}"
 
-    entries = additional_script.build_additional_entries([spec])
+    entries = _entries([spec])
 
     assert entries[0]["dst"] == "/usr/share/toy", (
         "destination should be lexically normalized"
@@ -92,9 +109,7 @@ def test_build_additional_entries_accepts_source_outside_project(
     outside = tmp_path / "outside.bash"
     outside.write_text("outside\n", encoding="utf-8")
 
-    entries = additional_script.build_additional_entries(
-        [f"{outside}|/usr/share/toy.bash"]
-    )
+    entries = _entries([f"{outside}|/usr/share/toy.bash"])
 
     assert entries[0]["src"] == outside.resolve().as_posix(), (
         "outside source should be resolved and accepted"
@@ -107,7 +122,7 @@ def test_build_additional_entries_normalizes_modes(
     """Returned entries pass through the octal-preserving mode normalizer."""
     spec = f"{synthetic_project.completion}|{COMPLETION_DESTINATION}"
 
-    entries = additional_script.build_additional_entries([spec])
+    entries = _entries([spec])
     normalized = packaging_script.normalize_file_modes(entries)
 
     mode = normalized[0]["file_info"]["mode"]
@@ -125,9 +140,7 @@ def test_build_additional_entries_preserves_special_mode_bits(
     source.write_text("setgid\n", encoding="utf-8")
     source.chmod(0o2755)
 
-    entries = additional_script.build_additional_entries(
-        [f"{source}|/usr/libexec/toy-setgid"]
-    )
+    entries = _entries([f"{source}|/usr/libexec/toy-setgid"])
 
     assert entries[0]["file_info"]["mode"] == "02755", (
         "special-bit modes need an octal prefix"
@@ -138,12 +151,8 @@ def test_build_additional_entries_ignores_blank_entries(
     synthetic_project: SyntheticProject,
 ) -> None:
     """Omitted and blank input lines do not create package entries."""
-    assert additional_script.build_additional_entries(None) == [], (
-        "None should produce no entries"
-    )
-    assert additional_script.build_additional_entries(["", "   "]) == [], (
-        "blank lines should produce no entries"
-    )
+    assert _entries(None) == [], "None should produce no entries"
+    assert _entries(["", "   "]) == [], "blank lines should produce no entries"
 
 
 def test_coerce_additional_files_reads_each_line() -> None:
@@ -170,6 +179,8 @@ def test_coerce_additional_files_absent() -> None:
         ("/", "must name a file"),
         ("//", "must name a file"),
         ("/..", "must name a file"),
+        ("/opt/extra/.", "must name a file"),
+        ("/opt/extra/..", "must name a file"),
         ("//usr/bin/toy", "must not start with '//'"),
         ("/usr/share/bash-completion/completions/", "must not end with '/'"),
     ],
@@ -180,9 +191,7 @@ def test_build_additional_entries_rejects_unsafe_destination(
     """Relative, root, parent-relative and directory destinations are rejected."""
     spec = f"{synthetic_project.completion}|{destination}"
 
-    assert_packaging_error(
-        lambda: additional_script.build_additional_entries([spec]), reason
-    )
+    assert_packaging_error(lambda: _entries([spec]), reason)
 
 
 @pytest.mark.parametrize(
@@ -194,7 +203,7 @@ def test_build_additional_entries_rejects_malformed_spec(
 ) -> None:
     """Mappings must contain exactly one non-empty source and destination."""
     assert_packaging_error(
-        lambda: additional_script.build_additional_entries([spec]),
+        lambda: _entries([spec]),
         "invalid additional file",
     )
 
@@ -269,9 +278,7 @@ def test_build_additional_entries_rejects_invalid_mappings(
     spec = make_spec(synthetic_project)
 
     assert_packaging_error(
-        lambda: additional_script.build_additional_entries(
-            [spec], reserved_destinations=reserved
-        ),
+        lambda: _entries([spec], reserved_destinations=reserved),
         reason,
     )
 
@@ -282,9 +289,7 @@ def test_build_additional_entries_rejects_duplicate_destination(
     """Two mappings may not install to the same destination."""
     spec = f"{synthetic_project.completion}|{COMPLETION_DESTINATION}"
 
-    assert_packaging_error(
-        lambda: additional_script.build_additional_entries([spec, spec]), "collides"
-    )
+    assert_packaging_error(lambda: _entries([spec, spec]), "collides")
 
 
 def test_build_additional_entries_rejects_child_of_additional(
@@ -295,7 +300,7 @@ def test_build_additional_entries_rejects_child_of_additional(
     child = f"{synthetic_project.completion}|/usr/share/toy/nested"
 
     assert_packaging_error(
-        lambda: additional_script.build_additional_entries([parent, child]),
+        lambda: _entries([parent, child]),
         "collides",
     )
 
@@ -307,7 +312,7 @@ def test_build_additional_entries_allows_sibling_paths(
     first = f"{synthetic_project.completion}|/usr/share/toy"
     second = f"{synthetic_project.completion}|/usr/share/toy-extra"
 
-    entries = additional_script.build_additional_entries([first, second])
+    entries = _entries([first, second])
 
     assert [entry["dst"] for entry in entries] == [
         "/usr/share/toy",

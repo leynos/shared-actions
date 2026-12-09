@@ -8,9 +8,11 @@ import typing as typ
 from pathlib import Path  # noqa: TC003 - doctest examples construct Paths
 
 try:
-    from .script_utils import ensure_directory, ensure_exists
+    from .packaging_errors import PackagingError
+    from .script_utils import ensure_directory
 except ImportError:  # pragma: no cover - fallback for direct execution
-    from script_utils import ensure_directory, ensure_exists
+    from packaging_errors import PackagingError
+    from script_utils import ensure_directory
 
 SECTION_RE = re.compile(r"\.(\d[\w-]*)($|\.gz$)")
 
@@ -103,6 +105,16 @@ def planned_gz_path(source: Path, stage_dir: Path) -> Path:
     return source if source.suffix == ".gz" else stage_dir / f"{source.name}.gz"
 
 
+def _require_man_page(source: Path) -> None:
+    """Raise when *source* is not an existing regular file."""
+    try:
+        exists = source.is_file()
+    except OSError as exc:
+        raise PackagingError.missing_man_page(source) from exc
+    if not exists:
+        raise PackagingError.missing_man_page(source)
+
+
 def plan_man_pages(
     man_sources: list[Path],
     default_section: str,
@@ -126,12 +138,12 @@ def plan_man_pages(
 
     Raises
     ------
-    typer.Exit
-        If a man page source does not exist.
+    PackagingError
+        If a man page source is missing or is not a regular file.
     """
     plans: list[ManPagePlan] = []
     for source in man_sources:
-        ensure_exists(source, "manpage not found")
+        _require_man_page(source)
         section = infer_section(source, default_section)
         base_no_section = stem_without_section(source.name)
         destination = f"/usr/share/man/man{section}/{base_no_section}.{section}.gz"

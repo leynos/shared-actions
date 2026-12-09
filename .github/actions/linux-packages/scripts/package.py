@@ -39,7 +39,11 @@ from cyclopts import App, Parameter
 from plumbum.commands.processes import ProcessExecutionError
 
 if typ.TYPE_CHECKING:
-    from .additional_files import coerce_additional_files
+    from .additional_files import (
+        AdditionalFile,
+        coerce_additional_files,
+        resolve_additional_sources,
+    )
     from .architectures import UnsupportedTargetError, nfpm_arch_for_target
     from .package_contents import (
         PackageContentsSpec,
@@ -55,7 +59,10 @@ if typ.TYPE_CHECKING:
     )
 else:  # pragma: no cover - runtime fallback when executed as a script
     try:
-        from .additional_files import coerce_additional_files
+        from .additional_files import (
+            coerce_additional_files,
+            resolve_additional_sources,
+        )
         from .architectures import UnsupportedTargetError, nfpm_arch_for_target
         from .package_contents import (
             PackageContentsSpec,
@@ -70,7 +77,7 @@ else:  # pragma: no cover - runtime fallback when executed as a script
             run_cmd,
         )
     except ImportError:  # pragma: no cover - fallback for direct execution
-        from additional_files import coerce_additional_files
+        from additional_files import coerce_additional_files, resolve_additional_sources
         from package_contents import (
             PackageContentsSpec,
             plan_package_contents,
@@ -195,6 +202,17 @@ def _coerce_path_list(values: list[Path] | None, env_var: str) -> list[Path]:
             continue
         cleaned.append(Path(text))
     return cleaned
+
+
+def _licence_path() -> Path | None:
+    """Return the workspace ``LICENSE`` file when it exists."""
+    licence_file = Path("LICENSE")
+    return licence_file if licence_file.exists() else None
+
+
+def _additional_sources(value: str | None) -> list[AdditionalFile]:
+    """Resolve the additional-files input into install entries."""
+    return resolve_additional_sources(coerce_additional_files(value))
 
 
 def _normalize_list(values: list[str] | None, *, default: list[str]) -> list[str]:
@@ -453,9 +471,12 @@ def _debug_deb_contents(outdir: Path, bin_name: str) -> None:
 
 def _aliases_config_path(source: Path, config_out: Path, config_resolved: Path) -> bool:
     """Return whether *source* aliases the resolved config output."""
-    if source.resolve() == config_resolved:
-        return True
-    return config_out.exists() and config_out.samefile(source)
+    try:
+        if source.resolve() == config_resolved:
+            return True
+        return config_out.exists() and config_out.samefile(source)
+    except OSError as exc:
+        raise PackagingError.path_inspection_failed(source) from exc
 
 
 def _ensure_config_not_source(
@@ -532,18 +553,16 @@ def main(
     ensure_directory(paths.config_out.parent)
 
     man_sources = _coerce_path_list(man_paths, "INPUT_MAN_PATHS")
-    licence_file = Path("LICENSE")
-    licence_path = licence_file if licence_file.exists() else None
     plan = plan_package_contents(
         PackageContentsSpec(
             bin_path=bin_path,
             bin_name=bin_value,
             package_name=package_value,
-            licence_path=licence_path,
+            licence_path=_licence_path(),
             man_sources=man_sources,
             man_section=(man_section or "1").strip() or "1",
             man_stage=paths.man_stage,
-            additional_files=coerce_additional_files(additional_files),
+            additional_files=_additional_sources(additional_files),
         )
     )
     contents = stage_package_contents(plan)

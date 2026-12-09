@@ -1,8 +1,8 @@
 """Plan and stage the nFPM contents for a Linux package.
 
-Planning is pure: it resolves inputs, checks collisions and returns a
-``PackageContentsPlan`` without touching the filesystem. Staging is a command:
-it writes the planned man-page gzip files and returns the nFPM entries.
+Planning resolves and validates inputs, checks collisions and returns a
+``PackageContentsPlan`` without writing. Staging is a command: it writes the
+planned man-page gzip files and returns the nFPM entries.
 """
 
 from __future__ import annotations
@@ -11,11 +11,14 @@ import typing as typ
 from pathlib import Path  # noqa: TC003 - doctest examples construct Paths
 
 try:
-    from .additional_files import additional_source_paths, build_additional_entries
+    from .additional_files import (
+        AdditionalFile,
+        build_additional_entries,
+    )
     from .man_pages import ManPagePlan, plan_man_pages, stage_man_pages
     from .packaging_errors import PackagingError
 except ImportError:  # pragma: no cover - fallback for direct execution
-    from additional_files import additional_source_paths, build_additional_entries
+    from additional_files import AdditionalFile, build_additional_entries
     from man_pages import ManPagePlan, plan_man_pages, stage_man_pages
     from packaging_errors import PackagingError
 
@@ -59,8 +62,8 @@ class PackageContentsSpec(typ.NamedTuple):
         Section used when a man page name has no numeric suffix.
     man_stage : Path
         Directory used to stage gzipped man pages.
-    additional_files : list[str] | None
-        ``source|destination`` mappings supplied by the caller.
+    additional_files : list[AdditionalFile]
+        Resolved ``source|destination`` mappings supplied by the caller.
 
     Examples
     --------
@@ -72,7 +75,7 @@ class PackageContentsSpec(typ.NamedTuple):
     ...     man_sources=[],
     ...     man_section="1",
     ...     man_stage=Path("dist/.man"),
-    ...     additional_files=None,
+    ...     additional_files=[],
     ... )
     >>> spec.bin_name
     'toy'
@@ -85,7 +88,7 @@ class PackageContentsSpec(typ.NamedTuple):
     man_sources: list[Path]
     man_section: str
     man_stage: Path
-    additional_files: list[str] | None
+    additional_files: list[AdditionalFile]
 
 
 class PackageContentsPlan(typ.NamedTuple):
@@ -110,13 +113,15 @@ def plan_package_contents(spec: PackageContentsSpec) -> PackageContentsPlan:
     """Return the planned package contents without writing any files.
 
     The binary and optional licence are planned first, followed by man pages
-    and caller-supplied additional files. Additional destinations are checked
-    against every destination already assigned.
+    and caller-supplied additional files. Man-page sources must exist, and
+    additional sources must already be resolved by
+    :func:`additional_files.resolve_additional_sources`. Additional
+    destinations are checked against every destination already assigned.
 
     Parameters
     ----------
     spec : PackageContentsSpec
-        Paths and caller mappings that describe the package payload.
+        Paths and resolved caller mappings that describe the package payload.
 
     Returns
     -------
@@ -126,10 +131,9 @@ def plan_package_contents(spec: PackageContentsSpec) -> PackageContentsPlan:
     Raises
     ------
     PackagingError
-        If an additional file mapping is invalid or a staged man page would
-        overwrite an additional source.
-    typer.Exit
-        If a man page listed in ``spec.man_sources`` does not exist.
+        If a man page is missing, an additional destination conflicts with an
+        assigned path, or a staged man page would overwrite an additional
+        source.
 
     Examples
     --------
@@ -142,7 +146,7 @@ def plan_package_contents(spec: PackageContentsSpec) -> PackageContentsPlan:
     ...         man_sources=[],
     ...         man_section="1",
     ...         man_stage=Path("dist/.man"),
-    ...         additional_files=None,
+    ...         additional_files=[],
     ...     )
     ... )
     >>> plan.base_entries[0]["dst"]
@@ -166,7 +170,7 @@ def plan_package_contents(spec: PackageContentsSpec) -> PackageContentsPlan:
 
     man_pages = plan_man_pages(spec.man_sources, spec.man_section, spec.man_stage)
     _reject_man_stage_collisions(
-        man_pages, additional_source_paths(spec.additional_files)
+        man_pages, [item.source for item in spec.additional_files]
     )
     reserved_destinations = [str(entry["dst"]) for entry in base_entries] + [
         plan.destination for plan in man_pages

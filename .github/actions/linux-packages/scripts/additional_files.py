@@ -89,12 +89,19 @@ def _resolve_additional_source(spec: str, source: Path) -> tuple[Path, int]:
     return resolved, mode
 
 
+def _terminal_component(destination: str) -> str:
+    """Return the final path component, ignoring trailing slashes."""
+    return destination.rstrip("/").rsplit("/", 1)[-1]
+
+
 def _validate_additional_destination(spec: str, destination: str) -> str:
     """Return *destination* normalized, rejecting unsafe install paths."""
     normalized = posixpath.normpath(destination)
     path = PurePosixPath(normalized)
+    terminal = _terminal_component(destination)
     rules = (
         (not path.is_absolute(), "destination must be absolute"),
+        (terminal in {".", ".."}, "destination must name a file"),
         (not path.name, "destination must name a file"),
         (destination.startswith("//"), "destination must not start with '//'"),
         (destination.endswith("/"), "destination must not end with '/'"),
@@ -116,13 +123,61 @@ def _destination_conflicts(destination: str, used: cabc.Iterable[str]) -> bool:
     return any(_paths_are_related(path, PurePosixPath(other)) for other in used)
 
 
-def additional_source_paths(values: list[str] | None) -> list[Path]:
-    """Return resolved additional sources without building package entries."""
-    sources: list[Path] = []
-    for spec in _non_blank(values):
-        source, _ = _parse_additional_file(spec)
-        resolved, _ = _resolve_additional_source(spec, source)
-        sources.append(resolved)
+class AdditionalFile(typ.NamedTuple):
+    """One resolved ``source|destination`` mapping.
+
+    Attributes
+    ----------
+    spec : str
+        Original mapping text, used in diagnostics.
+    source : Path
+        Resolved regular-file source.
+    install_path : str
+        Lexically normalized absolute destination.
+    mode : int
+        Source permission bits, including special bits.
+    """
+
+    spec: str
+    source: Path
+    install_path: str
+    mode: int
+
+
+def resolve_additional_sources(value: list[str] | None) -> list[AdditionalFile]:
+    """Resolve every mapping in *value* into a validated install entry.
+
+    Parameters
+    ----------
+    value : list[str] | None
+        Mapping lines to parse. Blank entries are ignored and ``None`` yields
+        no entries.
+
+    Returns
+    -------
+    list[AdditionalFile]
+        One resolved mapping per non-blank line, in input order.
+
+    Raises
+    ------
+    PackagingError
+        If a mapping is malformed, a source is missing or not a regular file,
+        or a destination is unsafe.
+
+    Examples
+    --------
+    >>> sources = resolve_additional_sources(
+    ...     [f"{__file__}|/usr/share/additional_files.py"]
+    ... )
+    >>> sources[0].install_path
+    '/usr/share/additional_files.py'
+    """
+    sources: list[AdditionalFile] = []
+    for spec in _non_blank(value):
+        source, destination = _parse_additional_file(spec)
+        resolved, mode = _resolve_additional_source(spec, source)
+        install_path = _validate_additional_destination(spec, destination)
+        sources.append(AdditionalFile(spec, resolved, install_path, mode))
     return sources
 
 
@@ -132,43 +187,24 @@ def _file_mode(mode: int) -> str:
     return format(mode, f"0{width}o")
 
 
-def _additional_entry(spec: str, used: set[str]) -> dict[str, typ.Any]:
-    """Return one nFPM entry for *spec*, recording its destination."""
-    source, destination = _parse_additional_file(spec)
-    resolved, mode = _resolve_additional_source(spec, source)
-    install_path = _validate_additional_destination(spec, destination)
-    if _destination_conflicts(install_path, used):
-        raise PackagingError.additional_destination_collision(spec, install_path)
-    used.add(install_path)
-    return {
-        "src": resolved.as_posix(),
-        "dst": install_path,
-        "file_info": {"mode": _file_mode(mode)},
-    }
-
-
 def build_additional_entries(
-    values: list[str] | None,
+    sources: cabc.Iterable[AdditionalFile],
     *,
     reserved_destinations: cabc.Iterable[str] = (),
 ) -> list[dict[str, typ.Any]]:
-    """Return nFPM ``contents`` entries for ``source|destination`` mappings.
+    """Return nFPM ``contents`` entries for resolved *sources*.
 
-    Each non-blank entry maps one source file to an absolute install path.
-    Sources are resolved strictly, so a symlink to a regular file is accepted
-    while broken links and directories are rejected. Destinations must be
-    absolute, name a file, avoid a leading ``//``, and neither duplicate,
-    contain, nor be contained by a reserved or additional destination.
-    Destinations are lexically normalized before collision checks, so ``..``
-    segments are folded rather than rejected. Permission bits come from the
-    source file. Sources may be relative to the current directory or absolute,
-    including paths and symlink targets outside the project directory.
+    The function performs no filesystem access: sources must already be
+    resolved by :func:`resolve_additional_sources`. Destinations must neither
+    duplicate, contain, nor be contained by a reserved or additional
+    destination. Collision checks use the normalized install paths, so internal
+    ``..`` segments have already been folded. Permission bits come from each
+    resolved source.
 
     Parameters
     ----------
-    values : list[str] | None
-        Mappings to parse. Blank entries are ignored and ``None`` yields no
-        entries.
+    sources : Iterable[AdditionalFile]
+        Resolved mappings, in the order entries should be built.
     reserved_destinations : Iterable[str], optional
         Destinations already assigned by the binary, licence or man pages.
 
@@ -180,24 +216,35 @@ def build_additional_entries(
     Raises
     ------
     PackagingError
-        If a mapping is malformed, a source is missing or not a regular file,
-        a destination is unsafe, or a destination conflicts with an assigned
-        path.
+        If a destination conflicts with an assigned path.
 
     Examples
     --------
-    >>> entries = build_additional_entries(
-    ...     [f"{__file__}|/usr/share/additional_files.py"]
-    ... )
-    >>> entries[0]["dst"]
-    '/usr/share/additional_files.py'
+    >>> entry = AdditionalFile("toy", Path("/tmp/toy"), "/usr/share/toy", 0o644)
+    >>> build_additional_entries([entry])[0]["dst"]
+    '/usr/share/toy'
     """
     used = {posixpath.normpath(entry) for entry in reserved_destinations}
-    return [_additional_entry(spec, used) for spec in _non_blank(values)]
+    entries: list[dict[str, typ.Any]] = []
+    for item in sources:
+        if _destination_conflicts(item.install_path, used):
+            raise PackagingError.additional_destination_collision(
+                item.spec, item.install_path
+            )
+        used.add(item.install_path)
+        entries.append(
+            {
+                "src": item.source.as_posix(),
+                "dst": item.install_path,
+                "file_info": {"mode": _file_mode(item.mode)},
+            }
+        )
+    return entries
 
 
 __all__ = [
-    "additional_source_paths",
+    "AdditionalFile",
     "build_additional_entries",
     "coerce_additional_files",
+    "resolve_additional_sources",
 ]

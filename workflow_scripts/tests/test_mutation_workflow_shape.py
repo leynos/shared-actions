@@ -249,9 +249,8 @@ def _git_show(path: str, revision: str) -> str:
         )
         if shallow.returncode == 0 and shallow.stdout.strip() == "true":
             pytest.skip(f"revision {revision} is unavailable in a shallow checkout")
-        raise AssertionError(
-            f"revision {revision} could not be read: {completed.stderr.strip()}"
-        )
+        msg = f"revision {revision} could not be read: {completed.stderr.strip()}"
+        raise AssertionError(msg)
     return completed.stdout
 
 

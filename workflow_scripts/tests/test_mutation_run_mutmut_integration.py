@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 import tempfile
@@ -15,75 +16,115 @@ from workflow_scripts import mutation_run_mutmut as run_mutmut
 if sys.platform == "win32":
     pytestmark = pytest.mark.skip(reason="mutmut requires a POSIX runtime")
 
+_CALC_SOURCE = "def positive(value: int) -> bool:\n    return value > 0\n"
 
-def test_real_mutmut_scopes_source_and_skips_excluded_only_changes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Real mutmut sees sanitized baseline env and the configured module glob."""
-    project = tmp_path
-    (project / "src/pkg").mkdir(parents=True)
-    (project / "src/pkg/calc.py").write_text(
-        "def positive(value: int) -> bool:\n    return value > 0\n",
-        encoding="utf-8",
-    )
-    (project / "tests").mkdir()
-    (project / "tests/test_calc.py").write_text(
-        "import os\n"
-        "from pkg.calc import positive\n\n"
-        "def test_positive_values() -> None:\n"
-        "    assert positive(1) is True\n"
-        "    assert positive(-1) is False\n\n"
-        "def test_workflow_inputs_are_absent_from_baseline() -> None:\n"
-        "    assert 'INPUT_FILES' not in os.environ\n"
-        "    assert 'INPUT_MODULE_PREFIX_STRIP' not in os.environ\n",
-        encoding="utf-8",
-    )
-    (project / "pyproject.toml").write_text(
-        "[project]\n"
-        'name = "mutmut-runner-integration"\n'
-        'version = "0.1.0"\n'
-        'requires-python = ">=3.13"\n'
-        'dependencies = ["pytest>=8,<9.2"]\n\n'
-        "[tool.uv]\n"
-        "package = false\n\n"
-        "[tool.mutmut]\n"
-        'source_paths = ["src/"]\n'
-        'only_mutate = ["src/pkg/*"]\n'
-        'do_not_mutate = ["src/pkg/tests/*"]\n'
-        'pytest_add_cli_args_test_selection = ["tests/"]\n',
-        encoding="utf-8",
-    )
-    summary_path = project / "summary.md"
-    results_path = project / "results.txt"
+_CALC_TEST = (
+    "import os\n"
+    "from pkg.calc import positive\n\n"
+    "def test_positive_values() -> None:\n"
+    "    assert positive(1) is True\n"
+    "    assert positive(-1) is False\n\n"
+    "def test_workflow_inputs_are_absent_from_baseline() -> None:\n"
+    "    assert 'INPUT_FILES' not in os.environ\n"
+    "    assert 'INPUT_MODULE_PREFIX_STRIP' not in os.environ\n"
+)
+
+_PYPROJECT = (
+    "[project]\n"
+    'name = "mutmut-runner-integration"\n'
+    'version = "0.1.0"\n'
+    'requires-python = ">=3.13"\n'
+    'dependencies = ["pytest>=8,<9.2"]\n\n'
+    "[tool.uv]\n"
+    "package = false\n\n"
+    "[tool.mutmut]\n"
+    'source_paths = ["src/"]\n'
+    'only_mutate = ["src/pkg/*"]\n'
+    'do_not_mutate = ["src/pkg/tests/*"]\n'
+    'pytest_add_cli_args_test_selection = ["tests/"]\n'
+)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class MutmutProject:
+    """Paths and context for one real mutmut run."""
+
+    root: Path
+    summary_path: Path
+    results_path: Path
+    repository: Path
+
+
+def _create_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MutmutProject:
+    """Create a small caller project configured for a scoped mutmut run."""
+    for name in ("INPUT_FILES", "INPUT_MUTMUT_VERSION", "INPUT_EXTRA_ARGS"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "src/pkg").mkdir(parents=True)
+    (tmp_path / "src/pkg/calc.py").write_text(_CALC_SOURCE, encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_calc.py").write_text(_CALC_TEST, encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(_PYPROJECT, encoding="utf-8")
+    summary_path = tmp_path / "summary.md"
+    results_path = tmp_path / "results.txt"
     summary_path.touch()
-    monkeypatch.chdir(project)
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_path))
-    monkeypatch.setenv("INPUT_FILES", "src/pkg/calc.py")
     monkeypatch.setenv("INPUT_MODULE_PREFIX_STRIP", "src/")
     monkeypatch.setenv("INPUT_RESULTS_FILE", str(results_path))
-
     repository = Path(__file__).resolve().parents[2]
-    with tempfile.TemporaryDirectory(prefix=".mutmut-e2e-", dir=repository) as work:
+    return MutmutProject(tmp_path, summary_path, results_path, repository)
+
+
+def _run_project(project: MutmutProject, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the CLI inside a temporary uv project environment."""
+    with tempfile.TemporaryDirectory(
+        prefix=".mutmut-e2e-", dir=project.repository
+    ) as work:
         monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(Path(work) / ".venv"))
         _invoke_cyclopts_successfully(run_mutmut.app, [])
 
-        mutant_names = [
-            line.split(":", maxsplit=1)[0].strip()
-            for line in results_path.read_text(encoding="utf-8").splitlines()
-            if "__mutmut_" in line
-        ]
-        assert mutant_names, "a scoped real mutmut run should produce mutants"
-        assert all(name.startswith("pkg.calc.") for name in mutant_names), (
-            f"only the configured source module should be mutated: {mutant_names}"
-        )
 
-        monkeypatch.setenv("INPUT_FILES", "src/pkg/tests/test_helper.py")
-        _invoke_cyclopts_successfully(run_mutmut.app, [])
+def _mutant_names(results_path: Path) -> list[str]:
+    """Return the mutant names listed in a results file."""
+    return [
+        line.split(":", maxsplit=1)[0].strip()
+        for line in results_path.read_text(encoding="utf-8").splitlines()
+        if "__mutmut_" in line
+    ]
 
-    assert results_path.read_text(encoding="utf-8") == "", (
+
+def test_real_mutmut_scopes_source_change_to_configured_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scoped source change runs the intended module with a clean baseline."""
+    project = _create_project(tmp_path, monkeypatch)
+    monkeypatch.setenv("INPUT_FILES", "src/pkg/calc.py")
+
+    _run_project(project, monkeypatch)
+
+    mutant_names = _mutant_names(project.results_path)
+    assert mutant_names, "a scoped real mutmut run should produce mutants"
+    assert all(name.startswith("pkg.calc.") for name in mutant_names), (
+        f"only the configured source module should be mutated: {mutant_names}"
+    )
+    assert os.environ["INPUT_FILES"] == "src/pkg/calc.py", (
+        "the caller's environment should remain unchanged after the real run"
+    )
+
+
+def test_real_mutmut_skips_excluded_only_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An excluded-only change skips mutmut and records the no-source note."""
+    project = _create_project(tmp_path, monkeypatch)
+    monkeypatch.setenv("INPUT_FILES", "src/pkg/tests/test_helper.py")
+
+    _run_project(project, monkeypatch)
+
+    assert project.results_path.read_text(encoding="utf-8") == "", (
         "an excluded-only change should replace results with an empty file"
     )
-    summary = summary_path.read_text(encoding="utf-8")
+    summary = project.summary_path.read_text(encoding="utf-8")
     assert "changed files contain no mutable source" in summary, (
         "an excluded-only change should record the no-source skip"
     )

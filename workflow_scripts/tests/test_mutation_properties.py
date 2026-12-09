@@ -167,29 +167,32 @@ def test_test_only_paths_outside_source_scope_produce_no_globs(
     )
 
 
-@st.composite
-def _scope_filter_cases(
-    draw: st.DrawFn,
-) -> tuple[list[str], run_mutmut.MutmutScope, list[str]]:
-    """Generate changed paths and overlapping mutmut scope prefixes."""
-    path_segment = SEGMENT.filter(lambda value: value not in {"test", "tests"})
-    module_name = SEGMENT.filter(
-        lambda value: (
-            value != "conftest"
-            and not value.startswith("test_")
-            and not value.endswith("_test")
-        )
+_NON_TEST_SEGMENT = SEGMENT.filter(lambda value: value not in {"test", "tests"})
+_MUTABLE_MODULE_NAME = SEGMENT.filter(
+    lambda value: (
+        value != "conftest"
+        and not value.startswith("test_")
+        and not value.endswith("_test")
     )
-    package = draw(path_segment)
-    sibling = draw(path_segment.filter(lambda value: value != package))
-    child = draw(path_segment)
-    module = draw(module_name)
+)
 
-    paths = [
+
+def _scope_paths(package: str, sibling: str, child: str, module: str) -> list[str]:
+    """Build changed paths that share generated directory prefixes."""
+    return [
         f"src/{package}/{child}/{module}.py",
         f"src/{sibling}/{module}.py",
         f"vendor/{module}.py",
     ]
+
+
+def _draw_scope_filters(
+    draw: st.DrawFn,
+    package: str,
+    sibling: str,
+    child: str,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Draw overlapping source, inclusion, and exclusion filters."""
     source_paths = draw(
         st.sampled_from(
             [
@@ -223,24 +226,46 @@ def _scope_filter_cases(
             unique=True,
         )
     )
+    return source_paths, only_mutate, tuple(exclusions)
 
+
+def _matches_scope_oracle(path: str, scope: run_mutmut.MutmutScope) -> bool:
+    """Return whether the oracle considers ``path`` a mutable source."""
+    if not any(_matches_prefix_oracle(path, p) for p in scope.source_paths):
+        return False
+    if not any(_matches_prefix_oracle(path, p) for p in scope.only_mutate):
+        return False
+    return not any(_matches_prefix_oracle(path, p) for p in scope.do_not_mutate)
+
+
+def _expected_scope_globs(paths: list[str], scope: run_mutmut.MutmutScope) -> list[str]:
+    """Compute the module globs an independent prefix oracle expects."""
+    return [
+        path.removeprefix("src/").removesuffix(".py").replace("/", ".") + ".*"
+        for path in paths
+        if _matches_scope_oracle(path, scope)
+    ]
+
+
+@st.composite
+def _scope_filter_cases(
+    draw: st.DrawFn,
+) -> tuple[list[str], run_mutmut.MutmutScope, list[str]]:
+    """Generate changed paths and overlapping mutmut scope prefixes."""
+    package = draw(_NON_TEST_SEGMENT)
+    sibling = draw(_NON_TEST_SEGMENT.filter(lambda value: value != package))
+    child = draw(_NON_TEST_SEGMENT)
+    module = draw(_MUTABLE_MODULE_NAME)
+    paths = _scope_paths(package, sibling, child, module)
+    source_paths, only_mutate, exclusions = _draw_scope_filters(
+        draw, package, sibling, child
+    )
     scope = run_mutmut.MutmutScope(
         source_paths=source_paths,
         only_mutate=only_mutate,
-        do_not_mutate=tuple(exclusions),
+        do_not_mutate=exclusions,
     )
-
-    expected: list[str] = []
-    for path in paths:
-        in_source = any(
-            _matches_prefix_oracle(path, pattern) for pattern in source_paths
-        )
-        included = any(_matches_prefix_oracle(path, pattern) for pattern in only_mutate)
-        excluded = any(_matches_prefix_oracle(path, pattern) for pattern in exclusions)
-        if in_source and included and not excluded:
-            module_path = path.removeprefix("src/").removesuffix(".py")
-            expected.append(module_path.replace("/", ".") + ".*")
-    return paths, scope, expected
+    return paths, scope, _expected_scope_globs(paths, scope)
 
 
 def _matches_prefix_oracle(path: str, pattern: str) -> bool:

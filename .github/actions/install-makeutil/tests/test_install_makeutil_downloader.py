@@ -23,6 +23,12 @@ from makeutil_errors import DownloadError
 _ASSET_URL = "https://github.com/leynos/makeutil/releases/download/v0.1.0/x"
 
 
+class _StubResponse(urllib.response.addinfourl):
+    """Stub HTTPS response carrying the ``msg`` reason urllib reads."""
+
+    msg = "stub"
+
+
 class _StubHttpsHandler(urllib.request.BaseHandler):
     """Serve canned HTTPS responses keyed by URL, recording every request."""
 
@@ -38,9 +44,7 @@ class _StubHttpsHandler(urllib.request.BaseHandler):
         headers = email.message.Message()
         if location:
             headers["Location"] = location
-        return urllib.response.addinfourl(
-            io.BytesIO(body), headers, req.full_url, status
-        )
+        return _StubResponse(io.BytesIO(body), headers, req.full_url, status)
 
 
 class TestHttpsOnly:

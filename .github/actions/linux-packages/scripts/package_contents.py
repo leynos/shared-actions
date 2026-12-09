@@ -20,6 +20,9 @@ except ImportError:  # pragma: no cover - fallback for direct execution
     from packaging_errors import PackagingError
     from script_utils import ensure_directory, ensure_exists
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 SECTION_RE = re.compile(r"\.(\d[\w-]*)($|\.gz$)")
 
 
@@ -214,7 +217,7 @@ def _validate_additional_destination(spec: str, destination: str) -> str:
     return path.as_posix()
 
 
-def _destination_conflicts(destination: str, used: typ.Iterable[str]) -> bool:
+def _destination_conflicts(destination: str, used: cabc.Iterable[str]) -> bool:
     """Return whether *destination* duplicates or contains an assigned path."""
     path = PurePosixPath(destination)
     for other in used:
@@ -262,7 +265,7 @@ def coerce_additional_files(
 def build_additional_entries(
     values: list[str] | None,
     *,
-    reserved_destinations: typ.Iterable[str] = (),
+    reserved_destinations: cabc.Iterable[str] = (),
 ) -> list[dict[str, typ.Any]]:
     """Return nFPM ``contents`` entries for ``source|destination`` mappings.
 
@@ -271,7 +274,9 @@ def build_additional_entries(
     while broken links and directories are rejected. Destinations must be
     absolute, name a file, avoid a leading ``//`` and ``..``, and neither
     duplicate, contain, nor be contained by a reserved or additional
-    destination. Permission bits come from the source file.
+    destination. Permission bits come from the source file. Sources may be
+    relative to the current directory or absolute, including paths and symlink
+    targets outside the project directory.
 
     Parameters
     ----------

@@ -88,7 +88,8 @@ newline-separated values; when provided as a multi-line YAML string each line
 is treated as a distinct entry.
 
 The `additional-files` input accepts one `source|destination` mapping per line.
-Sources are resolved relative to `project-dir`; a symlink to a regular file is
+Sources may be relative to `project-dir` or absolute; sources and symlink
+targets outside `project-dir` are allowed. A symlink to a regular file is
 followed, while broken links and directories are rejected. Destinations must be
 absolute, must name a file (a trailing slash is rejected), and must not collide
 with, contain, or be contained by another packaged path. Additional files keep

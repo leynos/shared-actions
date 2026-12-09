@@ -21,6 +21,9 @@ from plumbum import local
 
 from cmd_utils_importer import import_cmd_utils
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 run_cmd = import_cmd_utils().run_cmd
 
 packaging_script = pkg_utils.packaging_script
@@ -110,7 +113,9 @@ def _assert_packaging_error(action: typ.Callable[[], object], reason: str) -> No
     """Assert *action* raises ``PackagingError`` whose message contains *reason*."""
     with pytest.raises(packaging_script.PackagingError) as excinfo:
         action()
-    assert reason in str(excinfo.value)
+    assert reason in str(excinfo.value), (
+        f"expected {reason!r} in {str(excinfo.value)!r}"
+    )
 
 
 def _read_ar_members(path: Path) -> dict[str, bytes]:
@@ -204,7 +209,23 @@ def test_build_additional_entries_resolves_symlinked_source(
             "dst": COMPLETION_DESTINATION,
             "file_info": {"mode": "0640"},
         }
-    ]
+    ], "symlinked source should resolve to the target file"
+
+
+def test_build_additional_entries_accepts_source_outside_project(
+    synthetic_project: SyntheticProject, tmp_path: Path
+) -> None:
+    """Absolute sources outside the project directory are packaged."""
+    outside = tmp_path / "outside.bash"
+    outside.write_text("outside\n", encoding="utf-8")
+
+    entries = contents_script.build_additional_entries(
+        [f"{outside}|/usr/share/toy.bash"]
+    )
+
+    assert entries[0]["src"] == outside.resolve().as_posix(), (
+        "outside source should be resolved and accepted"
+    )
 
 
 def test_build_additional_entries_normalizes_modes(
@@ -217,16 +238,22 @@ def test_build_additional_entries_normalizes_modes(
     normalized = packaging_script.normalize_file_modes(entries)
 
     mode = normalized[0]["file_info"]["mode"]
-    assert isinstance(mode, packaging_script.OctalInt)
-    assert int(mode) == 0o640
+    assert isinstance(mode, packaging_script.OctalInt), (
+        "normalized mode should be an OctalInt"
+    )
+    assert int(mode) == 0o640, f"expected 0o640 mode, found {oct(int(mode))}"
 
 
 def test_build_additional_entries_ignores_blank_entries(
     synthetic_project: SyntheticProject,
 ) -> None:
     """Omitted and blank input lines do not create package entries."""
-    assert contents_script.build_additional_entries(None) == []
-    assert contents_script.build_additional_entries(["", "   "]) == []
+    assert contents_script.build_additional_entries(None) == [], (
+        "None should produce no entries"
+    )
+    assert contents_script.build_additional_entries(["", "   "]) == [], (
+        "blank lines should produce no entries"
+    )
 
 
 def test_coerce_additional_files_reads_each_line(
@@ -241,14 +268,27 @@ def test_coerce_additional_files_reads_each_line(
     assert contents_script.coerce_additional_files("INPUT_ADDITIONAL_FILES") == [
         "assets/toy copy.bash|/usr/share/toy",
         "second|/usr/share/other",
-    ]
+    ], "each non-blank line should become one mapping"
+
+
+def test_coerce_additional_files_prefers_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scalar CLI value takes precedence over the environment."""
+    monkeypatch.setenv("INPUT_ADDITIONAL_FILES", "env|/usr/share/env")
+
+    assert contents_script.coerce_additional_files(
+        "INPUT_ADDITIONAL_FILES", override="cli|/usr/share/cli"
+    ) == ["cli|/usr/share/cli"], "CLI value should win over the environment"
 
 
 def test_coerce_additional_files_absent(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unset input produces no additional entries."""
     monkeypatch.delenv("INPUT_ADDITIONAL_FILES", raising=False)
 
-    assert contents_script.coerce_additional_files("INPUT_ADDITIONAL_FILES") is None
+    assert contents_script.coerce_additional_files("INPUT_ADDITIONAL_FILES") is None, (
+        "unset input should produce None"
+    )
 
 
 @pytest.mark.parametrize(
@@ -339,7 +379,7 @@ def test_build_additional_entries_rejects_malformed_spec(
 )
 def test_build_additional_entries_rejects_invalid_mappings(
     synthetic_project: SyntheticProject,
-    make_spec: typ.Callable[[SyntheticProject], str],
+    make_spec: cabc.Callable[[SyntheticProject], str],
     reason: str,
     reserved: tuple[str, ...],
 ) -> None:
@@ -390,7 +430,7 @@ def test_build_additional_entries_allows_sibling_paths(
     assert [entry["dst"] for entry in entries] == [
         "/usr/share/toy",
         "/usr/share/toy-extra",
-    ]
+    ], "prefix-sharing siblings should both be accepted"
 
 
 def test_main_rejects_relative_destination(
@@ -477,12 +517,20 @@ def test_additional_file_installs_in_deb_and_rpm(
     rpm_entries = _rpm_entries(rpms[0])
     for destination, (text, mode) in expected.items():
         deb_bytes, deb_mode = deb_entries[destination]
-        assert deb_bytes.decode("utf-8") == text
-        assert deb_mode == mode
+        assert deb_bytes.decode("utf-8") == text, (
+            f"unexpected deb contents for {destination}"
+        )
+        assert deb_mode == mode, (
+            f"expected mode {oct(mode)} for {destination}, found {oct(deb_mode)}"
+        )
 
         rpm_bytes, rpm_mode = rpm_entries[destination]
-        assert rpm_bytes.decode("utf-8") == text
-        assert rpm_mode == mode
+        assert rpm_bytes.decode("utf-8") == text, (
+            f"unexpected rpm contents for {destination}"
+        )
+        assert rpm_mode == mode, (
+            f"expected mode {oct(mode)} for {destination}, found {oct(rpm_mode)}"
+        )
 
 
 def _run_packaging_script(
@@ -539,8 +587,12 @@ def test_script_accepts_multiline_additional_files(
     debs = list((synthetic_project.root / "dist").glob("*.deb"))
     assert len(debs) == 1, f"expected one deb, found {debs}"
     entries = _deb_entries(debs[0])
-    assert entries["/usr/share/bash-completion/completions/toy-one"][0] == b"first\n"
-    assert entries["/usr/share/bash-completion/completions/toy-two"][0] == b"second\n"
+    assert entries["/usr/share/bash-completion/completions/toy-one"][0] == b"first\n", (
+        "first mapping should be packaged"
+    )
+    assert (
+        entries["/usr/share/bash-completion/completions/toy-two"][0] == b"second\n"
+    ), "second mapping should be packaged"
 
 
 _COMPONENTS = st.sampled_from(["bin", "share", "toy", "doc", "man", "extra"])
@@ -603,11 +655,15 @@ def test_generated_destinations_are_pairwise_disjoint(
 
     entries = contents_script.build_additional_entries(specs)
     accepted = [str(entry["dst"]) for entry in entries]
-    assert accepted == destinations
-    assert _nesting_pairs(accepted) == []
+    assert accepted == destinations, "accepted destinations should preserve input order"
+    assert _nesting_pairs(accepted) == [], (
+        "accepted destinations should be pairwise non-nesting"
+    )
 
     reversed_entries = contents_script.build_additional_entries(list(reversed(specs)))
-    assert {str(entry["dst"]) for entry in reversed_entries} == set(accepted)
+    assert {str(entry["dst"]) for entry in reversed_entries} == set(accepted), (
+        "acceptance should not depend on entry order"
+    )
 
 
 @given(st.lists(_COMPONENTS, min_size=1, max_size=3))
@@ -643,4 +699,6 @@ def test_generated_prefix_sharing_siblings_are_accepted(
         ]
     )
 
-    assert [entry["dst"] for entry in entries] == [base, sibling]
+    assert [entry["dst"] for entry in entries] == [base, sibling], (
+        "prefix-sharing siblings should both be accepted"
+    )

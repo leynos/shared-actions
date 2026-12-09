@@ -290,19 +290,33 @@ def test_doctest_command_omits_all_targets(
     monkeypatch.setattr(run_rust, "_run_cargo", fake_run_cargo)
 
     run_rust.run_doctests(
-        "",
-        manifest_path=Path("Cargo.toml"),
+        run_rust.CoverageTargets(
+            out=Path("cov.lcov"),
+            lang="rust",
+            fmt="lcov",
+            manifest_path=Path("Cargo.toml"),
+            github_output=Path("gh.txt"),
+            baseline_file=None,
+        ),
+        run_rust.FeatureSelection(
+            features="",
+            with_default=True,
+            use_nextest=False,
+            all_features=True,
+            all_targets=False,
+            doctests=True,
+            allow_no_tests=False,
+            extra_cargo_args=(),
+        ),
         cargo_env={},
-        with_default=True,
-        all_features=True,
     )
 
     assert recorded["args"] == [
         "test",
         "--doc",
-        "--workspace",
         "--manifest-path",
         "Cargo.toml",
+        "--workspace",
         "--all-features",
     ]
 
@@ -360,7 +374,8 @@ def test_doctests_run_after_the_instrumented_run(
 
     assert len(calls) == 2
     assert calls[0][0] == "llvm-cov"
-    assert calls[1][:3] == ["test", "--doc", "--workspace"]
+    assert calls[1][:3] == ["test", "--doc", "--manifest-path"]
+    assert "--workspace" in calls[1]
     assert "llvm-cov" not in calls[1]
 
 
@@ -498,9 +513,9 @@ def test_main_forwards_a_narrow_selection_to_the_doc_tests(
     assert doctest_args == [
         "test",
         "--doc",
-        "--workspace",
         "--manifest-path",
         "Cargo.toml",
+        "--workspace",
         "--no-default-features",
         "--features",
         "cli,tui",
@@ -610,9 +625,9 @@ def test_run_rust_script_honours_the_input_environment(
     assert doctest_call.argv == [
         "test",
         "--doc",
-        "--workspace",
         "--manifest-path",
         "Cargo.toml",
+        "--workspace",
         "--all-features",
     ]
     assert coverage_call.env["RUSTFLAGS"] == "-D warnings"

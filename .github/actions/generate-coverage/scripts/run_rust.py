@@ -135,23 +135,28 @@ def _run_cargo(
 
 
 def run_doctests(
-    features: str,
+    targets: CoverageTargets,
+    selection: FeatureSelection,
     *,
-    manifest_path: Path,
-    cargo_env: typ.Mapping[str, str],
-    with_default: bool,
-    all_features: bool,
+    cargo_env: cabc.Mapping[str, str],
 ) -> None:
-    """Run the workspace doc tests uninstrumented.
+    """Run the doc tests uninstrumented for the selected packages.
 
     ``cargo llvm-cov nextest`` cannot execute doc tests, so they are invoked
     as a plain ``cargo test --doc`` afterwards and contribute no coverage.
     ``--all-targets`` is deliberately not forwarded: doc tests are their own
-    target kind and the two selections are mutually exclusive.
+    target kind and the two selections are mutually exclusive. The package
+    selection is, so a scoped coverage run does not fail on an excluded
+    crate's doctests; report-only options stay with ``cargo llvm-cov``.
     """
-    args = ["test", "--doc", "--workspace", "--manifest-path", str(manifest_path)]
+    args = ["test", "--doc", "--manifest-path", str(targets.manifest_path)]
+    if not _selects_packages(selection.extra_cargo_args):
+        args.append("--workspace")
+    args += package_selection_args(selection.extra_cargo_args)
     args += feature_selection_args(
-        features, with_default=with_default, all_features=all_features
+        selection.features,
+        with_default=selection.with_default,
+        all_features=selection.all_features,
     )
     _run_cargo(
         args,
@@ -490,13 +495,7 @@ def _run_primary_coverage(
         )
         _run_optional_cucumber_coverage(targets, selection, cucumber, cargo_env)
     if selection.doctests:
-        run_doctests(
-            selection.features,
-            manifest_path=targets.manifest_path,
-            cargo_env=cargo_env,
-            with_default=selection.with_default,
-            all_features=selection.all_features,
-        )
+        run_doctests(targets, selection, cargo_env=cargo_env)
     return stdout
 
 

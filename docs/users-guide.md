@@ -1188,9 +1188,10 @@ instrumented build, and a package selector replaces its default `--workspace`.
 The cache warm-up therefore compiles the same packages as the later coverage
 run; report-only options are not forwarded.
 
-Doc tests run separately as `cargo test --doc --workspace` with the selected
-features and do not receive `extra-cargo-args`, so package selectors and
-exclusions do not narrow doc-test coverage.
+Doc tests run separately as `cargo test --doc` with the selected features and
+the same package selection: `--workspace` remains for an exclusion, while a
+package selector replaces it. Report-only options in `extra-cargo-args` are not
+forwarded to the doctest run.
 
 ### Rust tool installation
 

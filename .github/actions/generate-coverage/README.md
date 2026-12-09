@@ -139,7 +139,7 @@ Known limitations:
 | with-default-features  | Enable default Cargo features (Rust)                                                                                                                                                                                                                                   | no       | `true`                      |
 | all-features           | Pass `--all-features`. Supersedes `with-default-features`; rejected alongside a non-empty `features` list.                                                                                                                                                             | no       | `false`                     |
 | all-targets            | Pass `--all-targets` so benches, examples, and every test target run under coverage.                                                                                                                                                                                   | no       | `false`                     |
-| doctests               | Run `cargo test --doc --workspace` after the instrumented run, uninstrumented.                                                                                                                                                                                         | no       | `false`                     |
+| doctests               | Run `cargo test --doc` after the instrumented run, uninstrumented; the package selection applies too.                                                                                                                                                                  | no       | `false`                     |
 | language               | Coverage language scope: `auto`, `rust`, `python`, or `mixed`. `auto` keeps manifest-based detection; explicit values force the scope and fail fast when its prerequisites are missing. See below.                                                                     | no       | `auto`                      |
 | cargo-manifest         | Optional path to Cargo.toml if root Cargo.toml is missing                                                                                                                                                                                                              | no       |                             |
 | coverage-command       | A shell command that writes the Rust report to `$GC_COVERAGE_OUTPUT` (format in `$GC_COVERAGE_FORMAT`, `lcov` or `cobertura`) in place of `cargo llvm-cov`; the ratchet, baseline and artefacts still apply. See below                                                 | no       | ''                          |
@@ -202,10 +202,12 @@ name, and accepting both would misreport a narrower set as measured when a
 wider one ran.
 
 `all-targets` does not cover doc tests, which are a separate Cargo target kind.
-`doctests` runs them afterwards through `cargo test --doc --workspace` with the
-same feature selection. That run is uninstrumented and contributes no coverage,
-because `cargo llvm-cov`'s nextest path cannot execute doc tests; it is there
-to make the doc tests fail the job when they break.
+`doctests` runs them afterwards through `cargo test --doc` with the same
+feature selection and the same package selection as the coverage command:
+`--workspace` stays for an exclusion, while a package selector replaces it.
+That run is uninstrumented and contributes no coverage, because
+`cargo llvm-cov`'s nextest path cannot execute doc tests; it is there to make
+the doc tests fail the job when they break.
 
 Those are two `cargo` invocations, and this action arms the watchdog separately
 for each, so a step with `doctests: 'true'` has two watchdog windows rather

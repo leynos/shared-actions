@@ -2237,6 +2237,8 @@ retains `--workspace` because the exclusion refines that selection.
 `_selects_packages` decides whether that warm-up keeps its default
 `--workspace`. The warm-up then compiles the same package set as the coverage
 run, and an excluded or unbuildable crate cannot fail only the warm-up path.
+`run_doctests` applies the same selection to its separate `cargo test --doc`
+invocation, so an opt-in doctest run is scoped too.
 
 When cucumber.rs coverage is requested with `with-cucumber-rs` and a
 `cucumber-rs-features` path, `_run_primary_coverage` calls

@@ -200,6 +200,42 @@ def test_build_only_drops_workspace_for_package_selection(
     assert args[-2:] == ["--package", "coverage-helper"]
 
 
+@pytest.mark.parametrize(
+    ("extra_cargo_args", "expect_workspace"),
+    [
+        pytest.param(("--exclude", "fixture"), True, id="exclusion"),
+        pytest.param(("--package", "coverage-helper"), False, id="package"),
+    ],
+)
+def test_doctests_apply_package_selection(
+    run_rust_module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    extra_cargo_args: tuple[str, ...],
+    expect_workspace: bool,
+) -> None:
+    """Doc tests use the same package selection as the coverage run."""
+    calls: list[list[str]] = []
+
+    def fake_run_cargo(args: list[str], **_kwargs: object) -> str:
+        """Record the doctest command arguments."""
+        calls.append(args)
+        return ""
+
+    monkeypatch.setattr(run_rust_module, "_run_cargo", fake_run_cargo)
+    run_rust_module.run_doctests(
+        _targets(run_rust_module),
+        _selection(run_rust_module, extra_cargo_args=extra_cargo_args),
+        cargo_env={},
+    )
+
+    assert len(calls) == 1
+    args = calls[0]
+    assert args[:4] == ["test", "--doc", "--manifest-path", "Cargo.toml"]
+    assert ("--workspace" in args) is expect_workspace
+    assert args[-2:] == list(extra_cargo_args)
+
+
 @_EXTRA_CARGO_ARGS_SETTINGS
 @given(tokens=st.lists(_CARGO_ARG_TOKEN, max_size=8))
 def test_parse_extra_cargo_args_round_trips_shell_quoted_tokens(

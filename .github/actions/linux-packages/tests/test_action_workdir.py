@@ -132,7 +132,9 @@ def test_action_maps_additional_files_input() -> None:
     """Ensure the additional-files input reaches the packaging environment."""
     data = _load_action()
     inputs = data["inputs"]
-    assert inputs["additional-files"]["default"] == ""
+    assert inputs["additional-files"]["default"] == "", (
+        "additional-files should default to an empty string"
+    )
 
     steps = data["runs"]["steps"]
     package_step = next(
@@ -141,4 +143,6 @@ def test_action_maps_additional_files_input() -> None:
     )
     assert package_step is not None, "Packaging step not found"
     env = package_step["env"]
-    assert env["INPUT_ADDITIONAL_FILES"] == "${{ inputs.additional-files }}"
+    assert env["INPUT_ADDITIONAL_FILES"] == "${{ inputs.additional-files }}", (
+        "packaging step should map the additional-files input"
+    )

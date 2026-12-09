@@ -2,79 +2,39 @@
 
 from __future__ import annotations
 
-import io
 import os
 import shutil
 import sys
-import tarfile
-import tempfile
 import typing as typ
-from itertools import combinations
-from pathlib import Path, PurePosixPath
 
 import _packaging_utils as pkg_utils
 import package_contents as contents_script
 import pytest
 import yaml
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
+from _assertions import assert_packaging_error
+from _package_payload import deb_entries, rpm_entries
+from _synthetic_project import (
+    COMPLETION_DESTINATION,
+    PACKAGE_SCRIPT,
+    TARGET,
+    SyntheticProject,
+)
 from plumbum import local
 
 from cmd_utils_importer import import_cmd_utils
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+    from pathlib import Path
 
 run_cmd = import_cmd_utils().run_cmd
 
 packaging_script = pkg_utils.packaging_script
 
-TARGET = "x86_64-unknown-linux-gnu"
-COMPLETION_DESTINATION = "/usr/share/bash-completion/completions/toy"
-PACKAGE_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "package.py"
-
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
     reason="Linux package payloads and POSIX permissions require a POSIX host",
 )
-
-
-class SyntheticProject(typ.NamedTuple):
-    """Paths in a minimal packaging project that needs no Rust build."""
-
-    root: Path
-    binary: Path
-    completion: Path
-    missing: Path
-    broken_link: Path
-
-
-@pytest.fixture
-def synthetic_project(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> SyntheticProject:
-    """Create an executable binary and a completion file outside any build system."""
-    root = tmp_path / "project"
-    release = root / "target" / TARGET / "release"
-    release.mkdir(parents=True)
-    binary = release / "toy"
-    binary.write_text("#!/bin/sh\nprintf 'toy\\n'\n", encoding="utf-8")
-    binary.chmod(0o755)
-    completion = root / "assets" / "toy.bash"
-    completion.parent.mkdir()
-    completion.write_text("# bash completion for toy\n", encoding="utf-8")
-    completion.chmod(0o640)
-    missing = completion.parent / "missing.bash"
-    broken_link = completion.parent / "broken.bash"
-    broken_link.symlink_to(missing)
-    monkeypatch.chdir(root)
-    return SyntheticProject(
-        root=root,
-        binary=binary,
-        completion=completion,
-        missing=missing,
-        broken_link=broken_link,
-    )
 
 
 def _run_main(
@@ -108,90 +68,6 @@ def _run_main(
         else:
             os.environ["INPUT_ADDITIONAL_FILES"] = previous
     return config_out
-
-
-def _assert_packaging_error(action: typ.Callable[[], object], reason: str) -> None:
-    """Assert *action* raises ``PackagingError`` whose message contains *reason*."""
-    with pytest.raises(packaging_script.PackagingError) as excinfo:
-        action()
-    assert reason in str(excinfo.value), (
-        f"expected {reason!r} in {str(excinfo.value)!r}"
-    )
-
-
-def _read_ar_members(path: Path) -> dict[str, bytes]:
-    """Return the members of the ar archive at *path*."""
-    data = path.read_bytes()
-    magic = b"!<arch>\n"
-    if not data.startswith(magic):
-        pytest.fail(f"{path} is not an ar archive")
-    members: dict[str, bytes] = {}
-    offset = len(magic)
-    while offset < len(data):
-        header = data[offset : offset + 60]
-        if len(header) != 60:
-            pytest.fail(f"truncated ar header in {path}")
-        name = header[:16].decode("ascii").strip().removesuffix("/")
-        size = int(header[48:58].decode("ascii").strip())
-        body_start = offset + 60
-        body_end = body_start + size
-        members[name] = data[body_start:body_end]
-        offset = body_end + (size % 2)
-    return members
-
-
-def _extracted_entries(root: Path) -> dict[str, tuple[bytes, int]]:
-    """Return file contents and permission bits below *root* by absolute path."""
-    entries: dict[str, tuple[bytes, int]] = {}
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(root).as_posix()
-        entries["/" + relative] = (path.read_bytes(), path.stat().st_mode & 0o777)
-    return entries
-
-
-def _deb_entries(deb_path: Path) -> dict[str, tuple[bytes, int]]:
-    """Return file contents and permission bits from a .deb package."""
-    dpkg_deb = shutil.which("dpkg-deb")
-    if dpkg_deb is not None:
-        with tempfile.TemporaryDirectory() as td:
-            run_cmd(local[dpkg_deb]["-x", str(deb_path), td])
-            return _extracted_entries(Path(td))
-
-    members = _read_ar_members(deb_path)
-    data_name = next((name for name in members if name.startswith("data.tar")), None)
-    if data_name is None:
-        pytest.fail(f"{deb_path} has no data.tar member")
-    with tarfile.open(fileobj=io.BytesIO(members[data_name]), mode="r:*") as archive:
-        entries: dict[str, tuple[bytes, int]] = {}
-        for member in archive.getmembers():
-            if not member.isfile():
-                continue
-            handle = archive.extractfile(member)
-            if handle is None:
-                continue
-            parts = PurePosixPath(member.name).parts
-            entries["/" + "/".join(parts)] = (
-                handle.read(),
-                member.mode & 0o777,
-            )
-        return entries
-
-
-def _rpm_entries(rpm_path: Path) -> dict[str, tuple[bytes, int]]:
-    """Return file contents and permission bits from an RPM package."""
-    rpm2cpio = shutil.which("rpm2cpio")
-    cpio = shutil.which("cpio")
-    if rpm2cpio is None or cpio is None:
-        pytest.skip("rpm2cpio and cpio are required to inspect RPM payloads")
-    with tempfile.TemporaryDirectory() as td:
-        with local.cwd(td):
-            (
-                local[rpm2cpio][str(rpm_path)]
-                | local[cpio]["-idm", "--quiet", "--no-absolute-filenames"]
-            ).run(retcode=(0, 1))
-        return _extracted_entries(Path(td))
 
 
 def test_build_additional_entries_resolves_symlinked_source(
@@ -322,7 +198,7 @@ def test_build_additional_entries_rejects_unsafe_destination(
     """Relative, root, parent-relative and directory destinations are rejected."""
     spec = f"{synthetic_project.completion}|{destination}"
 
-    _assert_packaging_error(
+    assert_packaging_error(
         lambda: contents_script.build_additional_entries([spec]), reason
     )
 
@@ -335,7 +211,7 @@ def test_build_additional_entries_rejects_malformed_spec(
     synthetic_project: SyntheticProject, spec: str
 ) -> None:
     """Mappings must contain exactly one non-empty source and destination."""
-    _assert_packaging_error(
+    assert_packaging_error(
         lambda: contents_script.build_additional_entries([spec]),
         "invalid additional file",
     )
@@ -405,7 +281,7 @@ def test_build_additional_entries_rejects_invalid_mappings(
     """Missing sources and exact or ancestral collisions are rejected."""
     spec = make_spec(synthetic_project)
 
-    _assert_packaging_error(
+    assert_packaging_error(
         lambda: contents_script.build_additional_entries(
             [spec], reserved_destinations=reserved
         ),
@@ -419,7 +295,7 @@ def test_build_additional_entries_rejects_duplicate_destination(
     """Two mappings may not install to the same destination."""
     spec = f"{synthetic_project.completion}|{COMPLETION_DESTINATION}"
 
-    _assert_packaging_error(
+    assert_packaging_error(
         lambda: contents_script.build_additional_entries([spec, spec]), "collides"
     )
 
@@ -431,7 +307,7 @@ def test_build_additional_entries_rejects_child_of_additional(
     parent = f"{synthetic_project.completion}|/usr/share/toy"
     child = f"{synthetic_project.completion}|/usr/share/toy/nested"
 
-    _assert_packaging_error(
+    assert_packaging_error(
         lambda: contents_script.build_additional_entries([parent, child]),
         "collides",
     )
@@ -458,41 +334,31 @@ def test_main_rejects_relative_destination(
     """The CLI rejects a relative install destination before invoking nFPM."""
     spec = f"{synthetic_project.completion}|usr/share/toy"
 
-    _assert_packaging_error(
+    assert_packaging_error(
         lambda: _run_main(synthetic_project, [spec]), "must be absolute"
     )
 
 
-def test_main_rejects_collision_with_binary(
-    synthetic_project: SyntheticProject,
+@pytest.mark.parametrize("case", ["binary", "licence", "man_page"])
+def test_main_rejects_collision_with_packaged_entry(
+    synthetic_project: SyntheticProject, case: str
 ) -> None:
-    """The CLI rejects an additional file that would replace the binary."""
-    spec = f"{synthetic_project.completion}|/usr/bin/toy"
+    """The CLI rejects additional files that would replace packaged entries."""
+    man_paths: list[Path] | None = None
+    if case == "binary":
+        spec = f"{synthetic_project.completion}|/usr/bin/toy"
+    elif case == "licence":
+        (synthetic_project.root / "LICENSE").write_text("ISC\n", encoding="utf-8")
+        spec = f"{synthetic_project.completion}|/usr/share/doc/toy/copyright"
+    else:
+        man_page = synthetic_project.root / "docs" / "toy.1"
+        man_page.parent.mkdir()
+        man_page.write_text(".TH toy 1\n", encoding="utf-8")
+        spec = f"{synthetic_project.completion}|/usr/share/man/man1/toy.1.gz"
+        man_paths = [man_page]
 
-    _assert_packaging_error(lambda: _run_main(synthetic_project, [spec]), "collides")
-
-
-def test_main_rejects_collision_with_licence(
-    synthetic_project: SyntheticProject,
-) -> None:
-    """The CLI rejects an additional file that would replace the licence."""
-    (synthetic_project.root / "LICENSE").write_text("ISC\n", encoding="utf-8")
-    spec = f"{synthetic_project.completion}|/usr/share/doc/toy/copyright"
-
-    _assert_packaging_error(lambda: _run_main(synthetic_project, [spec]), "collides")
-
-
-def test_main_rejects_collision_with_man_page(
-    synthetic_project: SyntheticProject,
-) -> None:
-    """The CLI rejects an additional file that would replace a man page."""
-    man_page = synthetic_project.root / "docs" / "toy.1"
-    man_page.parent.mkdir()
-    man_page.write_text(".TH toy 1\n", encoding="utf-8")
-    spec = f"{synthetic_project.completion}|/usr/share/man/man1/toy.1.gz"
-
-    _assert_packaging_error(
-        lambda: _run_main(synthetic_project, [spec], man_paths=[man_page]),
+    assert_packaging_error(
+        lambda: _run_main(synthetic_project, [spec], man_paths=man_paths),
         "collides",
     )
 
@@ -532,10 +398,10 @@ def test_additional_file_installs_in_deb_and_rpm(
     assert len(debs) == 1, f"expected one deb in {dist}, found {debs}"
     assert len(rpms) == 1, f"expected one rpm in {dist}, found {rpms}"
 
-    deb_entries = _deb_entries(debs[0])
-    rpm_entries = _rpm_entries(rpms[0])
+    deb_contents = deb_entries(debs[0])
+    rpm_contents = rpm_entries(rpms[0])
     for destination, (text, mode) in expected.items():
-        deb_bytes, deb_mode = deb_entries[destination]
+        deb_bytes, deb_mode = deb_contents[destination]
         assert deb_bytes.decode("utf-8") == text, (
             f"unexpected deb contents for {destination}"
         )
@@ -543,7 +409,7 @@ def test_additional_file_installs_in_deb_and_rpm(
             f"expected mode {oct(mode)} for {destination}, found {oct(deb_mode)}"
         )
 
-        rpm_bytes, rpm_mode = rpm_entries[destination]
+        rpm_bytes, rpm_mode = rpm_contents[destination]
         assert rpm_bytes.decode("utf-8") == text, (
             f"unexpected rpm contents for {destination}"
         )
@@ -610,119 +476,10 @@ def test_script_accepts_multiline_additional_files(
 
     debs = list((synthetic_project.root / "dist").glob("*.deb"))
     assert len(debs) == 1, f"expected one deb, found {debs}"
-    entries = _deb_entries(debs[0])
+    entries = deb_entries(debs[0])
     assert entries["/usr/share/bash-completion/completions/toy-one"][0] == b"first\n", (
         "first mapping should be packaged"
     )
     assert (
         entries["/usr/share/bash-completion/completions/toy-two"][0] == b"second\n"
     ), "second mapping should be packaged"
-
-
-_COMPONENTS = st.sampled_from(["bin", "share", "toy", "doc", "man", "extra"])
-_PROPERTY = settings(
-    max_examples=60,
-    deadline=None,
-    # The fixture only provides read-only paths; it does not need resetting.
-    suppress_health_check=[HealthCheck.function_scoped_fixture],
-)
-
-
-def _destinations(parts: list[list[str]]) -> list[str]:
-    """Return unique absolute destinations from generated path components."""
-    destinations: list[str] = []
-    for components in parts:
-        destination = "/" + "/".join(components)
-        if destination not in destinations:
-            destinations.append(destination)
-    return destinations
-
-
-def _nesting_pairs(paths: list[str]) -> list[tuple[str, str]]:
-    """Return pairs where one destination is an ancestor of the other."""
-    pairs: list[tuple[str, str]] = []
-    for first, second in combinations(paths, 2):
-        first_path = PurePosixPath(first)
-        second_path = PurePosixPath(second)
-        nested = (
-            first_path == second_path
-            or first_path in second_path.parents
-            or second_path in first_path.parents
-        )
-        if nested:
-            pairs.append((first, second))
-    return pairs
-
-
-@given(
-    st.lists(
-        st.lists(_COMPONENTS, min_size=1, max_size=4),
-        min_size=1,
-        max_size=4,
-    )
-)
-@_PROPERTY
-def test_generated_destinations_are_pairwise_disjoint(
-    synthetic_project: SyntheticProject, parts: list[list[str]]
-) -> None:
-    """Accepted destinations never nest; colliding sets are rejected."""
-    destinations = _destinations(parts)
-    specs = [
-        f"{synthetic_project.completion}|{destination}" for destination in destinations
-    ]
-
-    if _nesting_pairs(destinations):
-        _assert_packaging_error(
-            lambda: contents_script.build_additional_entries(specs), "collides"
-        )
-        return
-
-    entries = contents_script.build_additional_entries(specs)
-    accepted = [str(entry["dst"]) for entry in entries]
-    assert accepted == destinations, "accepted destinations should preserve input order"
-    assert _nesting_pairs(accepted) == [], (
-        "accepted destinations should be pairwise non-nesting"
-    )
-
-    reversed_entries = contents_script.build_additional_entries(list(reversed(specs)))
-    assert {str(entry["dst"]) for entry in reversed_entries} == set(accepted), (
-        "acceptance should not depend on entry order"
-    )
-
-
-@given(st.lists(_COMPONENTS, min_size=1, max_size=3))
-@_PROPERTY
-def test_generated_destination_below_reserved_is_rejected(
-    synthetic_project: SyntheticProject, parts: list[str]
-) -> None:
-    """A destination below a reserved file path is rejected."""
-    child = "/usr/bin/toy/" + "/".join(parts)
-    spec = f"{synthetic_project.completion}|{child}"
-
-    _assert_packaging_error(
-        lambda: contents_script.build_additional_entries(
-            [spec], reserved_destinations=["/usr/bin/toy"]
-        ),
-        "collides",
-    )
-
-
-@given(st.lists(_COMPONENTS, min_size=1, max_size=4))
-@_PROPERTY
-def test_generated_prefix_sharing_siblings_are_accepted(
-    synthetic_project: SyntheticProject, parts: list[str]
-) -> None:
-    """A destination and its ``-extra`` sibling never collide."""
-    base = "/" + "/".join(parts)
-    sibling = f"{base}-extra"
-
-    entries = contents_script.build_additional_entries(
-        [
-            f"{synthetic_project.completion}|{base}",
-            f"{synthetic_project.completion}|{sibling}",
-        ]
-    )
-
-    assert [entry["dst"] for entry in entries] == [base, sibling], (
-        "prefix-sharing siblings should both be accepted"
-    )

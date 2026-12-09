@@ -17,8 +17,17 @@ from _packaging_utils import (
     package_project,
     packaging_project,
 )
+from _synthetic_project import SyntheticProject, make_synthetic_project
 
 IteratorNone = typ.Iterator[None]
+
+
+@pytest.fixture
+def synthetic_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> SyntheticProject:
+    """Create a minimal packaging project outside any build system."""
+    return make_synthetic_project(tmp_path, monkeypatch)
 
 
 @pytest.fixture

@@ -1312,18 +1312,9 @@ relative to `project-dir` or absolute; a symlink to a regular file is followed
 and outside sources are allowed. Destinations must be absolute and must not
 collide with, contain, or be contained by another packaged path. Each file
 keeps its source permission bits, and nFPM globbing is disabled so paths are
-treated literally.
-
-```yaml
-- uses: leynos/shared-actions/.github/actions/linux-packages@<sha>
-  with:
-    bin-name: rust-toy-app
-    version: 1.2.3
-    formats: deb,rpm
-    additional-files: |
-      dist/rust-toy-app.bash|/usr/share/bash-completion/completions/rust-toy-app
-      dist/_rust-toy-app|/usr/share/zsh/site-functions/_rust-toy-app
-```
+treated literally. See the
+[action README](../.github/actions/linux-packages/README.md) for a runnable
+multiline example.
 
 ## `validate-linux-packages` action
 

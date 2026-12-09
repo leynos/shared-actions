@@ -11,9 +11,7 @@ from __future__ import annotations
 import dataclasses
 import gzip
 import shutil
-import tempfile
 import typing as typ
-import unicodedata
 from pathlib import Path, PurePosixPath
 
 from _utils import (
@@ -24,6 +22,11 @@ from _utils import (
     ensure_regular_file,
     remove_file,
     run_app,
+)
+from _volume_semantics import (
+    VolumeSemantics,
+    comparison_path,
+    probe_volume_semantics_in_scratch,
 )
 
 if typ.TYPE_CHECKING:
@@ -163,45 +166,6 @@ def _resolve_additional_destination(
     return destination
 
 
-@dataclasses.dataclass(frozen=True)
-class _VolumeSemantics:
-    """Filename comparison rules of the payload filesystem."""
-
-    ignore_case: bool
-    normalize_unicode: bool
-
-
-def _probe_volume_semantics_in_scratch(directory: Path) -> _VolumeSemantics:
-    """Return the filename comparison rules of ``directory``'s filesystem."""
-    with tempfile.TemporaryDirectory(
-        dir=directory, prefix="MacosPackageProbe"
-    ) as probe_text:
-        probe_dir = Path(probe_text)
-        case_probe = probe_dir / "MacosPackageCaseProbe"
-        case_probe.write_text("", encoding="utf-8")
-        composed = "MacosPackageCafé"
-        normalization_probe = probe_dir / composed
-        normalization_probe.write_text("", encoding="utf-8")
-        return _VolumeSemantics(
-            ignore_case=(probe_dir / case_probe.name.lower()).exists(),
-            normalize_unicode=(
-                probe_dir / unicodedata.normalize("NFD", composed)
-            ).exists(),
-        )
-
-
-def _comparison_path(path: Path, semantics: _VolumeSemantics) -> Path:
-    """Return ``path`` normalized for destination collision checks."""
-    text = str(path)
-    if semantics.normalize_unicode:
-        text = unicodedata.normalize("NFD", text)
-    if semantics.ignore_case:
-        text = text.casefold()
-    if semantics.normalize_unicode:
-        text = unicodedata.normalize("NFC", text)
-    return Path(text)
-
-
 def _paths_overlap(first: Path, second: Path) -> bool:
     """Return whether ``first`` and ``second`` are equal or nested."""
     if first == second:
@@ -253,16 +217,16 @@ def _validate_additional_conflicts(
     extras: cabc.Sequence[_AdditionalFile],
     reserved: cabc.Mapping[Path, str],
     *,
-    semantics: _VolumeSemantics,
+    semantics: VolumeSemantics,
 ) -> None:
     """Reject conflicting additional destinations before staging begins."""
     reserved_lookup = {
-        _comparison_path(path, semantics): (path, description)
+        comparison_path(path, semantics): (path, description)
         for path, description in reserved.items()
     }
     staged: dict[Path, _AdditionalFile] = {}
     for extra in extras:
-        destination = _comparison_path(extra.destination, semantics)
+        destination = comparison_path(extra.destination, semantics)
         _reject_staged_destination(destination, extra.destination, staged)
         _reject_reserved_destination(destination, extra.destination, reserved_lookup)
         staged[destination] = extra
@@ -273,7 +237,7 @@ def _prepare_additional_files(
     prefix: Path,
     reserved: cabc.Mapping[Path, str],
     *,
-    semantics: _VolumeSemantics,
+    semantics: VolumeSemantics,
 ) -> list[_AdditionalFile]:
     """Validate the parsed additional payload files."""
     extras: list[_AdditionalFile] = []
@@ -393,7 +357,7 @@ def main(
     specs = _split_additional_specs(additional_files)
     extras: list[_AdditionalFile] = []
     if specs:
-        semantics = _probe_volume_semantics_in_scratch(work_dir)
+        semantics = probe_volume_semantics_in_scratch(work_dir)
         extras = _prepare_additional_files(
             specs, destination_prefix, reserved, semantics=semantics
         )

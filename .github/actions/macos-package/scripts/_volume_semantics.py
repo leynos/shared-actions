@@ -1,0 +1,105 @@
+"""Filename-comparison semantics of the macOS payload filesystem."""
+
+from __future__ import annotations
+
+import dataclasses
+import tempfile
+import unicodedata
+from pathlib import Path
+
+from _utils import ActionError
+
+__all__ = [
+    "VolumeSemantics",
+    "comparison_path",
+    "probe_volume_semantics_in_scratch",
+]
+
+
+@dataclasses.dataclass(frozen=True)
+class VolumeSemantics:
+    """Filename comparison rules reported by a filesystem.
+
+    Attributes
+    ----------
+    ignore_case : bool
+        Whether names that differ only by case identify the same file.
+    normalize_unicode : bool
+        Whether canonically equivalent Unicode spellings identify the same
+        file.
+    """
+
+    ignore_case: bool
+    normalize_unicode: bool
+
+
+def probe_volume_semantics_in_scratch(directory: Path) -> VolumeSemantics:
+    """Probe ``directory``'s filesystem for its filename comparison rules.
+
+    The probe writes two temporary entries inside an isolated
+    ``TemporaryDirectory`` beneath ``directory`` and removes it before
+    returning, leaving existing files untouched.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        Existing directory on the filesystem to test.
+
+    Returns
+    -------
+    VolumeSemantics
+        The case and Unicode normalization rules observed on that filesystem.
+
+    Raises
+    ------
+    ActionError
+        If the probe cannot be created or removed.
+    """
+    try:
+        with tempfile.TemporaryDirectory(
+            dir=directory, prefix="MacosPackageProbe"
+        ) as probe_text:
+            probe_dir = Path(probe_text)
+            case_probe = probe_dir / "MacosPackageCaseProbe"
+            case_probe.write_text("", encoding="utf-8")
+            composed = "MacosPackageCafé"
+            normalization_probe = probe_dir / composed
+            normalization_probe.write_text("", encoding="utf-8")
+            return VolumeSemantics(
+                ignore_case=(probe_dir / case_probe.name.lower()).exists(),
+                normalize_unicode=(
+                    probe_dir / unicodedata.normalize("NFD", composed)
+                ).exists(),
+            )
+    except OSError as exc:
+        msg = f"Could not probe volume semantics in {directory}: {exc}"
+        raise ActionError(msg) from exc
+
+
+def comparison_path(path: Path, semantics: VolumeSemantics) -> Path:
+    """Return ``path`` normalized for destination collision checks.
+
+    Canonical caseless matching normalizes to NFD before case folding and to
+    NFC afterwards, so canonically equivalent spellings share a key when the
+    volume reports both rules.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Absolute destination path.
+    semantics : VolumeSemantics
+        Filename comparison rules of the target filesystem.
+
+    Returns
+    -------
+    pathlib.Path
+        A comparison key; it is not a path to copy to.
+    """
+    text = str(path)
+    if semantics.normalize_unicode:
+        text = unicodedata.normalize("NFD", text)
+    if semantics.ignore_case:
+        text = text.casefold()
+    if semantics.normalize_unicode:
+        text = unicodedata.normalize("NFC", text)
+    return Path(text)

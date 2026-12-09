@@ -26,12 +26,12 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 
 
 @pytest.fixture(scope="module")
-def payload_module() -> object:
-    """Load the payload script once for property-based tests."""
-    script = SCRIPTS_DIR / "prepare_payload.py"
-    spec = importlib.util.spec_from_file_location("property_prepare_payload", script)
+def volume_module() -> object:
+    """Load the volume-semantics module once for property-based tests."""
+    script = SCRIPTS_DIR / "_volume_semantics.py"
+    spec = importlib.util.spec_from_file_location("property_volume_semantics", script)
     if spec is None or spec.loader is None:
-        msg = "Failed to load prepare_payload for property tests"
+        msg = "Failed to load _volume_semantics for property tests"
         raise RuntimeError(msg)
     module = importlib.util.module_from_spec(spec)
     with pytest.MonkeyPatch.context() as patch:
@@ -245,11 +245,12 @@ def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
 ) -> None:
     """Reject a case-only alias of the binary on a case-insensitive volume."""
     module = load_module("prepare_payload")
+    volumes = load_module("_volume_semantics")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         module,
-        "_probe_volume_semantics_in_scratch",
-        lambda _directory: module._VolumeSemantics(
+        "probe_volume_semantics_in_scratch",
+        lambda _directory: volumes.VolumeSemantics(
             ignore_case=True, normalize_unicode=False
         ),
     )
@@ -325,6 +326,7 @@ def test_validate_additional_conflicts_honours_volume_semantics(
     if case.case_sensitive_only and sys.platform == "win32":
         pytest.skip("WindowsPath compares case-insensitively")
     module = load_module("prepare_payload")
+    volumes = load_module("_volume_semantics")
     prefix = tmp_path / "pkgroot"
     extras = [
         module._AdditionalFile(
@@ -334,8 +336,8 @@ def test_validate_additional_conflicts_honours_volume_semantics(
         for index, destination in enumerate(case.destinations)
     ]
     reserved = {prefix / path: "binary" for path in case.reserved}
-    permissive = module._VolumeSemantics(ignore_case=False, normalize_unicode=False)
-    enforcing = module._VolumeSemantics(
+    permissive = volumes.VolumeSemantics(ignore_case=False, normalize_unicode=False)
+    enforcing = volumes.VolumeSemantics(
         ignore_case=case.ignore_case, normalize_unicode=case.normalize_unicode
     )
 
@@ -349,9 +351,9 @@ def test_volume_semantics_probe_leaves_no_probe_file(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:
     """Leave no probe file behind after detecting volume semantics."""
-    module = load_module("prepare_payload")
+    volumes = load_module("_volume_semantics")
 
-    module._probe_volume_semantics_in_scratch(tmp_path)
+    volumes.probe_volume_semantics_in_scratch(tmp_path)
 
     assert not any(tmp_path.iterdir())
 
@@ -360,10 +362,10 @@ def test_volume_semantics_probe_keeps_existing_files(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:
     """Leave same-named workspace files untouched while probing."""
-    module = load_module("prepare_payload")
+    volumes = load_module("_volume_semantics")
     existing = _write_file(tmp_path / "MacosPackageCafé", "keep me")
 
-    module._probe_volume_semantics_in_scratch(tmp_path)
+    volumes.probe_volume_semantics_in_scratch(tmp_path)
 
     assert existing.read_text(encoding="utf-8") == "keep me"
 
@@ -380,7 +382,7 @@ def test_probe_volume_semantics_matches_filesystem_capabilities(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:
     """Match independently observed case and normalization capabilities."""
-    module = load_module("prepare_payload")
+    volumes = load_module("_volume_semantics")
     case_probe = _write_file(tmp_path / "MacosPackageCaseProbe", "")
     composed = "MacosPackageCafé"
     normalization_probe = _write_file(tmp_path / composed, "")
@@ -394,7 +396,7 @@ def test_probe_volume_semantics_matches_filesystem_capabilities(
         case_probe.unlink()
         normalization_probe.unlink()
 
-    semantics = module._probe_volume_semantics_in_scratch(tmp_path)
+    semantics = volumes.probe_volume_semantics_in_scratch(tmp_path)
 
     assert semantics.ignore_case is expected_case
     assert semantics.normalize_unicode is expected_normalization
@@ -413,7 +415,7 @@ def test_prepare_payload_skips_volume_probe_without_additional_files(
         """Fail the test if the volume probe runs."""
         pytest.fail("volume probe ran without additional files")
 
-    monkeypatch.setattr(module, "_probe_volume_semantics_in_scratch", _unexpected_probe)
+    monkeypatch.setattr(module, "probe_volume_semantics_in_scratch", _unexpected_probe)
     binary = _write_file(tmp_path / "dist" / "mytool", "binary")
 
     module.main(name="mytool", install_prefix="/usr/local", binary=str(binary))
@@ -436,14 +438,14 @@ def test_comparison_path_matches_equivalent_names(
     *,
     ignore_case: bool,
     normalize_unicode: bool,
-    payload_module: object,
+    volume_module: object,
 ) -> None:
     """Equivalent names share a comparison key under volume semantics."""
-    module = payload_module
-    semantics = module._VolumeSemantics(
+    module = volume_module
+    semantics = module.VolumeSemantics(
         ignore_case=ignore_case, normalize_unicode=normalize_unicode
     )
-    canonical = module._comparison_path(Path(text), semantics)
+    canonical = module.comparison_path(Path(text), semantics)
     variants = [text]
     if normalize_unicode:
         variants.extend(unicodedata.normalize(form, text) for form in ("NFC", "NFD"))
@@ -451,7 +453,7 @@ def test_comparison_path_matches_equivalent_names(
         variants.append(text.lower())
 
     for variant in variants:
-        assert module._comparison_path(Path(variant), semantics) == canonical
+        assert module.comparison_path(Path(variant), semantics) == canonical
 
 
 @pytest.mark.parametrize(
@@ -467,12 +469,12 @@ def test_comparison_path_normalizes_around_folding(
     load_module: cabc.Callable[[str], object],
 ) -> None:
     """Canonical equivalents share a key across case folding."""
-    module = load_module("prepare_payload")
-    semantics = module._VolumeSemantics(ignore_case=True, normalize_unicode=True)
+    module = load_module("_volume_semantics")
+    semantics = module.VolumeSemantics(ignore_case=True, normalize_unicode=True)
 
-    assert module._comparison_path(
+    assert module.comparison_path(
         Path(f"share/{first}"), semantics
-    ) == module._comparison_path(Path(f"share/{second}"), semantics)
+    ) == module.comparison_path(Path(f"share/{second}"), semantics)
 
 
 @dataclasses.dataclass(frozen=True)

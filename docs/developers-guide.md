@@ -288,16 +288,17 @@ per line.
    licence, or another additional file, including parent/child nesting.
 5. Copy each file with `shutil.copy2`, preserving its mode.
 
-Collision comparisons use the payload filesystem's semantics.
-`_probe_volume_semantics_in_scratch()` creates temporary entries in an isolated
-temporary directory on the same volume, runs only when `additional-files` is
-non-empty, and reports whether the filesystem compares names case-insensitively
-and whether it treats canonically equivalent Unicode names as the same file.
-Comparison keys apply NFC normalization and case folding when the probe reports
-those rules, so a case-only or composed/decomposed alias cannot overwrite a
-staged file on APFS. The macOS `rust-toy-app` lane expands the built product
-package with `pkgutil --expand-full` and compares an added completion fixture
-with its source.
+Collision comparisons use the payload filesystem's semantics, which
+`_volume_semantics` owns. Its `probe_volume_semantics_in_scratch()` creates
+temporary entries in an isolated temporary directory on the same volume, runs
+only when `additional-files` is non-empty, converts probe `OSError`s into
+`ActionError`, and reports whether the filesystem compares names
+case-insensitively and whether it treats canonically equivalent Unicode names
+as the same file. Its `comparison_path()` applies NFD, case folding and NFC
+when the probe reports those rules, so a case-only or composed/decomposed alias
+cannot overwrite a staged file on APFS. The macOS `rust-toy-app` lane expands
+the built product package with `pkgutil --expand-full` and compares an added
+completion fixture with its source.
 
 ## Makefile Tool Resolution
 

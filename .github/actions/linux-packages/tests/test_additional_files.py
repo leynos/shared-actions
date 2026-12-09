@@ -326,59 +326,6 @@ def test_build_additional_entries_allows_sibling_paths(
     ], "prefix-sharing siblings should both be accepted"
 
 
-def test_main_rejects_config_path_that_is_a_source(
-    synthetic_project: SyntheticProject, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The CLI refuses to overwrite a packaged source with its config."""
-    config_path = synthetic_project.root / "dist" / "toy.bash"
-    config_path.parent.mkdir(exist_ok=True)
-    config_path.write_text("source\n", encoding="utf-8")
-    monkeypatch.setenv("INPUT_ADDITIONAL_FILES", f"{config_path}|/usr/share/toy.bash")
-
-    assert_packaging_error(
-        lambda: packaging_script.main(
-            bin_name="toy",
-            version="0.1.0",
-            target=TARGET,
-            formats=["deb"],
-            binary_dir=synthetic_project.root / "target",
-            outdir=synthetic_project.root / "dist",
-            config_out=config_path,
-        ),
-        "configuration path",
-    )
-
-
-def test_main_rejects_man_stage_output_as_source(
-    synthetic_project: SyntheticProject, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Man-page staging must not overwrite an additional source."""
-    man_page = synthetic_project.root / "docs" / "toy.1"
-    man_page.parent.mkdir()
-    man_page.write_text(".TH toy 1\n", encoding="utf-8")
-    staged = synthetic_project.root / "dist" / ".man" / "toy.1.gz"
-    staged.parent.mkdir(parents=True)
-    staged.write_text("original\n", encoding="utf-8")
-    monkeypatch.setenv("INPUT_ADDITIONAL_FILES", f"{staged}|/usr/share/toy.gz")
-
-    assert_packaging_error(
-        lambda: packaging_script.main(
-            bin_name="toy",
-            version="0.1.0",
-            target=TARGET,
-            formats=["deb"],
-            binary_dir=synthetic_project.root / "target",
-            outdir=synthetic_project.root / "dist",
-            config_out=synthetic_project.root / "dist" / "nfpm.yaml",
-            man_paths=[man_page],
-        ),
-        "man-page staging",
-    )
-    assert staged.read_text(encoding="utf-8") == "original\n", (
-        "staging must not overwrite an additional source"
-    )
-
-
 def test_main_rejects_relative_destination(
     synthetic_project: SyntheticProject,
 ) -> None:

@@ -248,19 +248,26 @@ def _additional_source_paths(values: list[str] | None) -> list[Path]:
     return sources
 
 
+def _matches_planned_output(source: Path, output: Path) -> bool:
+    """Return whether *source* aliases *output* by path or inode."""
+    return source.resolve() == output.resolve() or (
+        output.exists() and source.samefile(output)
+    )
+
+
 def _reject_man_stage_collisions(
     man_sources: list[Path],
     man_stage: Path,
     additional_files: list[str] | None,
 ) -> None:
     """Raise when man staging would overwrite an additional source."""
-    planned_outputs = {
-        _planned_gz_path(source, man_stage).resolve()
+    planned_outputs = [
+        _planned_gz_path(source, man_stage)
         for source in man_sources
         if source.suffix != ".gz"
-    }
+    ]
     for source in _additional_source_paths(additional_files):
-        if source.resolve() in planned_outputs:
+        if any(_matches_planned_output(source, output) for output in planned_outputs):
             raise PackagingError.man_stage_collision(source)
 
 

@@ -436,13 +436,20 @@ def _debug_deb_contents(outdir: Path, bin_name: str) -> None:
         print(f"DEBUG: Package inspection failed: {e}", file=sys.stderr)
 
 
+def _aliases_config_path(source: Path, config_out: Path, config_resolved: Path) -> bool:
+    """Return whether *source* aliases the resolved config output."""
+    if source.resolve() == config_resolved:
+        return True
+    return config_out.exists() and config_out.samefile(source)
+
+
 def _ensure_config_not_source(
     config_out: Path, contents: list[dict[str, typ.Any]]
 ) -> None:
     """Raise when *config_out* is also a source staged for packaging."""
     config_resolved = config_out.resolve()
     for entry in contents:
-        if Path(entry["src"]).resolve() == config_resolved:
+        if _aliases_config_path(Path(entry["src"]), config_out, config_resolved):
             raise PackagingError.config_source_collision(config_resolved)
 
 

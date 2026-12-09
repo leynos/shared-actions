@@ -365,6 +365,22 @@ def test_probe_volume_semantics_detects_linux_defaults(
     assert semantics.normalize_unicode is False
 
 
+@pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="APFS filename semantics are exercised on the macOS lane",
+)
+def test_probe_volume_semantics_detects_apfs_aliases(
+    tmp_path: Path, load_module: cabc.Callable[[str], object]
+) -> None:
+    """Detect the case and normalization aliasing APFS provides by default."""
+    module = load_module("prepare_payload")
+
+    semantics = module.probe_volume_semantics(tmp_path)
+
+    assert semantics.ignore_case is True
+    assert semantics.normalize_unicode is True
+
+
 def test_prepare_payload_skips_volume_probe_without_additional_files(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

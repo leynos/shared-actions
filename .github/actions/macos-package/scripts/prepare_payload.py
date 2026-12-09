@@ -269,18 +269,13 @@ def _validate_additional_conflicts(
 
 
 def _prepare_additional_files(
-    raw: str | None,
+    specs: cabc.Sequence[tuple[str, str]],
     prefix: Path,
     reserved: cabc.Mapping[Path, str],
     *,
-    probe_dir: Path,
+    semantics: _VolumeSemantics,
 ) -> list[_AdditionalFile]:
-    """Parse and validate the additional payload files."""
-    specs = _split_additional_specs(raw)
-    if not specs:
-        return []
-
-    semantics = probe_volume_semantics(probe_dir)
+    """Validate the parsed additional payload files."""
     extras: list[_AdditionalFile] = []
     for source_text, destination_text in specs:
         source_path = Path(source_text)
@@ -333,6 +328,42 @@ def _stage_additional_file(extra: _AdditionalFile) -> None:
     shutil.copy2(extra.source, extra.destination)
 
 
+@dataclasses.dataclass(frozen=True)
+class _OptionalFiles:
+    """Validated paths of the optional man page and licence."""
+
+    manpage: Path | None
+    license: Path | None
+
+
+def _resolve_optional_files(
+    manpage: str | None, license_file: str | None
+) -> _OptionalFiles:
+    """Validate the optional man page and licence inputs."""
+    manpage_path = ensure_regular_file(Path(manpage), "Manpage") if manpage else None
+    license_path = (
+        ensure_regular_file(Path(license_file), "License file")
+        if license_file
+        else None
+    )
+    return _OptionalFiles(manpage=manpage_path, license=license_path)
+
+
+def _reserved_destinations(
+    prefix: Path,
+    name: str,
+    optional: _OptionalFiles,
+) -> dict[Path, str]:
+    """Return the built-in payload paths that additional files must not use."""
+    reserved = {_binary_destination(prefix, name).resolve(): "binary"}
+    if optional.manpage is not None:
+        manpage_destination = _manpage_destination(prefix, name, optional.manpage)
+        reserved[manpage_destination.resolve()] = "manpage"
+    if optional.license is not None:
+        reserved[_license_destination(prefix, name).resolve()] = "licence"
+    return reserved
+
+
 @app.default
 def main(
     *,
@@ -356,41 +387,24 @@ def main(
     remove_file(dist_xml, context=f"Distribution XML '{dist_xml}'")
 
     destination_prefix = _normalize_prefix(root, install_prefix)
+    optional = _resolve_optional_files(manpage, license_file)
+    reserved = _reserved_destinations(destination_prefix, name, optional)
 
-    manpage_path = None
-    if manpage:
-        manpage_path = ensure_regular_file(Path(manpage), "Manpage")
-
-    license_path = None
-    if license_file:
-        license_path = ensure_regular_file(Path(license_file), "License file")
-
-    reserved = {
-        _binary_destination(destination_prefix, name).resolve(): "binary",
-    }
-    if manpage_path is not None:
-        manpage_destination = _manpage_destination(
-            destination_prefix, name, manpage_path
+    specs = _split_additional_specs(additional_files)
+    extras: list[_AdditionalFile] = []
+    if specs:
+        semantics = probe_volume_semantics(work_dir)
+        extras = _prepare_additional_files(
+            specs, destination_prefix, reserved, semantics=semantics
         )
-        reserved[manpage_destination.resolve()] = "manpage"
-    if license_path is not None:
-        license_destination = _license_destination(destination_prefix, name)
-        reserved[license_destination.resolve()] = "licence"
-
-    extras = _prepare_additional_files(
-        additional_files,
-        destination_prefix,
-        reserved,
-        probe_dir=work_dir,
-    )
 
     _stage_binary(binary_path, destination_prefix, name)
 
-    if manpage_path is not None:
-        _stage_manpage(manpage_path, destination_prefix, name)
+    if optional.manpage is not None:
+        _stage_manpage(optional.manpage, destination_prefix, name)
 
-    if license_path is not None:
-        _stage_license(license_path, destination_prefix, name)
+    if optional.license is not None:
+        _stage_license(optional.license, destination_prefix, name)
 
     for extra in extras:
         _stage_additional_file(extra)

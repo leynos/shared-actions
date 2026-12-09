@@ -33,7 +33,7 @@ action the caller composes itself.
 | Recommended        | Diagnostics           | Read the uploaded diagnostics directory while adopting, rather than only the job summary                  |
 | Recommended        | Local runs            | Run the helper by hand until every phase reports `pass`, `skipped` or `unknown`                           |
 | Required if called | install-nixie default | Check the Mermaid target against Merman 0.8.0, or pin `0.7.0` (section 8)                                 |
-| Required if called | Linux glibc floor     | Use Ubuntu 24.04 (glibc 2.38) or pin a release needing glibc 2.35                                         |
+| Required if called | Linux glibc floor     | Use Ubuntu 24.04 (glibc 2.39, above the 2.38 floor) or pin a release needing glibc 2.35                   |
 
 _Table 1: Obligations when moving from v1.2.2 to v1.3.0._
 
@@ -186,13 +186,15 @@ caller that sets `merman-version` explicitly sees no change.
 Before, a caller that does not pass `merman-version` installs `0.7.0`. After,
 it installs `0.8.0`, the first stable release that publishes binaries for every
 supported target. The Merman command-line interface differs between the two:
-the markdown export of `0.7.0` is refused by `0.8.0` when the artefacts
-directory lies outside the input's directory, so a Makefile that exports
-Mermaid diagrams should call `merman-cli batch` with an output directory per
-file.
+`0.8.0` refuses a markdown export unless the artefacts directory lies below the
+parent of the rewritten output document, not of the input. An output in
+`build/` with artefacts in `docs/` fails even when the input is in `docs/`. A
+Makefile that exports Mermaid diagrams should call `merman-cli batch` with an
+output directory per file.
 
 To keep the old behaviour, pin it:
 
+<!-- tested-example: install-nixie-pin-merman-0-7-0 -->
 ```yaml
 - uses: leynos/shared-actions/.github/actions/install-nixie@<pinned-sha>
   with:
@@ -212,9 +214,11 @@ _Table 2: glibc floors read from the published `x86_64` Linux archives; 0.8.0
 was checked for `aarch64` as well._
 
 The floor follows no version order, so the action does not gate on it. When the
-installed binary fails its version probe, the error names the runner's glibc,
-and adds advice when that glibc is below 2.38. On an Ubuntu 22.04 runner, move
-the job to Ubuntu 24.04 or pin a release that needs glibc 2.35.
+installed binary fails its version probe on Linux, the error names the runner's
+glibc and adds advice when that glibc is below 2.38. If `getconf` fails or
+returns no value, the error adds neither the version nor the advice. On an
+Ubuntu 22.04 runner, move the job to Ubuntu 24.04 or pin a release that needs
+glibc 2.35.
 
 ### 8.3 Linux/ARM64 runners
 

@@ -226,7 +226,10 @@ _MIGRATION_IDENTIFIERS = (
     "mutmut-caller-before",
     "mutmut-caller-after",
     "manual-run",
+    "install-nixie-pin-merman-0-7-0",
 )
+
+_NIXIE_ACTION = _REPOSITORY_ROOT / ".github" / "actions" / "install-nixie"
 
 
 def _migration_example(identifier: str) -> Example:
@@ -296,3 +299,22 @@ class TestMigrationGuideExamples:
         prose = MIGRATION_DOCUMENT.read_text(encoding="utf-8").replace(body, "", 1)
         documented = set(_INPUT_VARIABLE.findall(prose))
         assert named <= documented, "the section must list every variable it uses"
+
+    def test_the_nixie_pin_example_overrides_a_real_input_of_the_action(self) -> None:
+        """The pin must name the action's input and differ from its default."""
+        steps = typ.cast(
+            "list[dict[str, object]]",
+            yaml.safe_load(_migration_example("install-nixie-pin-merman-0-7-0").body),
+        )
+        (step,) = steps
+        target = str(step["uses"]).split("@", 1)[0]
+        assert target == "leynos/shared-actions/.github/actions/install-nixie"
+        action = typ.cast(
+            "dict[str, object]",
+            yaml.safe_load((_NIXIE_ACTION / "action.yml").read_text(encoding="utf-8")),
+        )
+        inputs = typ.cast("dict[str, dict[str, object]]", action["inputs"])
+        pinned = typ.cast("dict[str, object]", step["with"])["merman-version"]
+        assert pinned != inputs["merman-version"]["default"], (
+            "an example that pins the default shows no migration"
+        )

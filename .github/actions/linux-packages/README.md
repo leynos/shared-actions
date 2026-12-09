@@ -52,6 +52,7 @@ None.
 
 ```yaml
 # Local usage (same repository)
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 - uses: ./.github/actions/linux-packages
   with:
     project-dir: rust-toy-app
@@ -92,11 +93,12 @@ The `additional-files` input accepts one `source|destination` mapping per line.
 Sources may be relative to `project-dir` or absolute; sources and symlink
 targets outside `project-dir` are allowed. A symlink to a regular file is
 followed, while broken links and directories are rejected. Destinations must be
-absolute, must name a file (a trailing slash is rejected), and must not collide
-with, contain, or be contained by another packaged path. Destinations are
-lexically normalized before collision checks, so `..` segments are folded.
-Additional files keep the source file's permission bits. The generated manifest
-disables nFPM globbing, so every source path is treated literally.
+absolute, must name a file (a trailing slash or a final `.` or `..` component
+is rejected), and must not collide with, contain, or be contained by another
+packaged path. Destinations are lexically normalized before collision checks,
+so internal `..` segments are folded. Additional files keep the source file's
+permission bits. The generated manifest disables nFPM globbing, so every source
+path is treated literally.
 
 ## Release History
 

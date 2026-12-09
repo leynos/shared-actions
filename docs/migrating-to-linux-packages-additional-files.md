@@ -76,8 +76,8 @@ applies only when both features are in use.
   - **Fix:** Start the destination with `/`. A relative destination would land
     wherever nFPM resolves it, so it is rejected.
 - **Error:** `invalid additional file '<spec>': destination must name a file`
-  - **Fix:** Name the installed file after the final slash. A bare `/` names no
-    file.
+  - **Fix:** Name the installed file after the final slash. A bare `/` or a
+    final `.` or `..` component names no file.
 - **Error:** `invalid additional file '<spec>': destination must not end with
   '/'`
   - **Fix:** Drop the trailing slash and name the installed file.

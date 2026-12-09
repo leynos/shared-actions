@@ -309,7 +309,7 @@ def build_additional_entries(
     >>> entries[0]["dst"]
     '/usr/share/package_contents.py'
     """
-    used = set(reserved_destinations)
+    used = {posixpath.normpath(entry) for entry in reserved_destinations}
     entries: list[dict[str, typ.Any]] = []
     for raw in values or []:
         spec = raw.strip()

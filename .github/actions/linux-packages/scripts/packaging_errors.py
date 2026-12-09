@@ -63,5 +63,10 @@ class PackagingError(RuntimeError):
             f"content for '{spec}': {destination}"
         )
 
+    @classmethod
+    def config_source_collision(cls, path: Path) -> PackagingError:
+        """Return an error when the config path overwrites a packaged source."""
+        return cls(f"configuration path is also a packaged source: {path}")
+
 
 __all__ = ["PackagingError"]

@@ -436,6 +436,16 @@ def _debug_deb_contents(outdir: Path, bin_name: str) -> None:
         print(f"DEBUG: Package inspection failed: {e}", file=sys.stderr)
 
 
+def _ensure_config_not_source(
+    config_out: Path, contents: list[dict[str, typ.Any]]
+) -> None:
+    """Raise when *config_out* is also a source staged for packaging."""
+    config_resolved = config_out.resolve()
+    for entry in contents:
+        if Path(entry["src"]).resolve() == config_resolved:
+            raise PackagingError.config_source_collision(config_resolved)
+
+
 def _write_config(config: dict[str, typ.Any], config_out: Path) -> None:
     """Write *config* to *config_out* as YAML."""
     config_out.write_text(
@@ -526,6 +536,7 @@ def main(
         _normalize_depends(deb_depends, rpm_depends),
         metadata,
     )
+    _ensure_config_not_source(paths.config_out, contents)
     _write_config(config, paths.config_out)
 
     resolved_formats = _run_nfpm(paths, formats)

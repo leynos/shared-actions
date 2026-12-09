@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import os
 import re
 import selectors
@@ -31,6 +32,12 @@ from _build_only import (
 )
 from _cargo_runner import _run_cargo
 from _cranelift import _CARGO_COVERAGE_ENV_UNSETS, get_cargo_coverage_env
+from _rust_commands import (  # noqa: F401 - re-exported for callers and tests
+    check_feature_selection,
+    feature_selection_args,
+    feature_selection_diagnostics,
+    get_cargo_coverage_cmd,
+)
 from _rust_selection import (  # noqa: F401 - re-exported for callers and tests
     CoverageTargets,
     CucumberSelection,
@@ -122,138 +129,6 @@ def _run_cargo(
         args,
         env_overrides=env_overrides,
         env_unsets=env_unsets,
-    )
-
-
-#: Diagnostics ``check_feature_selection`` reports, keyed by the condition it
-#: found. The rejection is fatal; the supersession is a warning.
-FEATURE_SELECTION_CONFLICT = (
-    "::error::all-features cannot be combined with a features list; "
-    "--all-features already enables every feature"
-)
-FEATURE_SELECTION_SUPERSEDED = (
-    "::warning::all-features supersedes with-default-features; "
-    "--no-default-features is not passed"
-)
-
-
-def feature_selection_diagnostics(
-    features: str, *, with_default: bool, all_features: bool
-) -> tuple[str | None, str | None]:
-    """Return the ``(error, warning)`` a feature selection deserves.
-
-    A pure query, so the command builders can stay pure too. ``main`` turns
-    the result into output and an exit code.
-    """
-    if not all_features:
-        return None, None
-    if features.strip():
-        return FEATURE_SELECTION_CONFLICT, None
-    if not with_default:
-        return None, FEATURE_SELECTION_SUPERSEDED
-    return None, None
-
-
-def check_feature_selection(
-    features: str, *, with_default: bool, all_features: bool
-) -> None:
-    """Report on a feature selection at the command boundary, or fail.
-
-    ``--all-features`` already enables every feature a list could name, so a
-    caller naming both is rejected rather than silently widened: accepting it
-    would leave them believing a narrower set was measured than the one that
-    ran.
-    """
-    error, warning = feature_selection_diagnostics(
-        features, with_default=with_default, all_features=all_features
-    )
-    if warning is not None:
-        typer.echo(warning, err=True)
-    if error is not None:
-        typer.echo(error, err=True)
-        raise typer.Exit(1)
-
-
-def feature_selection_args(
-    features: str, *, with_default: bool, all_features: bool
-) -> list[str]:
-    """Return the Cargo feature flags shared by every invocation.
-
-    A pure function: it neither validates nor reports. ``all_features`` wins
-    outright, superseding both ``with_default`` and ``features``, so the
-    contradictory pair ``--all-features --no-default-features`` can never be
-    produced. ``check_feature_selection`` reports the selections this silently
-    resolves.
-    """
-    if all_features:
-        return ["--all-features"]
-    args: list[str] = []
-    if not with_default:
-        args.append("--no-default-features")
-    if features:
-        args += ["--features", features]
-    return args
-
-
-def get_cargo_coverage_cmd(
-    fmt: str,
-    out: Path,
-    features: str,
-    *,
-    manifest_path: Path,
-    with_default: bool,
-    use_nextest: bool,
-    all_features: bool = False,
-    all_targets: bool = False,
-    allow_no_tests: bool = False,
-    extra_cargo_args: cabc.Sequence[str] = (),
-) -> list[str]:
-    """Return the cargo llvm-cov command arguments.
-
-    File formats (lcov, cobertura) omit ``--summary-only``: with it,
-    cargo-llvm-cov exports only summary information, so the report lacks
-    per-line execution records (LCOV ``DA`` lines, Cobertura ``<line>``
-    elements) and consumers such as CodeScene cannot evaluate changed-line
-    coverage. Other formats keep the flag so the streamed summary output
-    remains parseable.
-
-    ``all_targets`` adds benches, examples, and every test target to the run.
-    Doc tests are not among them; ``run_doctests`` covers those separately.
-
-    ``allow_no_tests`` adds ``--no-tests=pass`` so nextest, which exits 4 when
-    it finds nothing to run, lets a crate without tests report zero coverage.
-    It is a nextest option, so it is not rendered for a plain ``cargo
-    llvm-cov`` run, which already tolerates an empty test set.
-
-    ``extra_cargo_args`` contains already-split Cargo argument tokens. They
-    follow workspace and feature selection and precede the format and output
-    arguments. Package-selection tokens suppress the default ``--workspace``.
-    """
-    args = ["llvm-cov"]
-    if use_nextest:
-        args.append("nextest")
-    args += ["--manifest-path", str(manifest_path)]
-    if not _selects_packages(extra_cargo_args):
-        args.append("--workspace")
-    if use_nextest and allow_no_tests:
-        args.append("--no-tests=pass")
-    if all_targets:
-        args.append("--all-targets")
-    if fmt not in ("lcov", "cobertura"):
-        args.append("--summary-only")
-    args += feature_selection_args(
-        features, with_default=with_default, all_features=all_features
-    )
-    args += extra_cargo_args
-    args += [f"--{fmt}", "--output-path", str(out)]
-    return args
-
-
-def _selects_packages(args: cabc.Sequence[str]) -> bool:
-    """Return whether Cargo arguments select packages explicitly."""
-    return any(
-        arg.startswith("-p") or arg == "--package" or arg.startswith("--package=")
-        for arg in args
     )
 
 
@@ -363,34 +238,18 @@ def _merge_lcov(base: Path, extra: Path) -> None:
 
 
 def run_cucumber_rs_coverage(
-    out: Path,
-    fmt: str,
-    features: str,
+    targets: CoverageTargets,
+    selection: FeatureSelection,
+    cucumber: CucumberSelection,
     *,
-    manifest_path: Path,
     cargo_env: typ.Mapping[str, str],
-    with_default: bool,
-    use_nextest: bool,
-    cucumber_rs_features: str,
-    cucumber_rs_args: str,
-    all_features: bool = False,
-    all_targets: bool = False,
-    allow_no_tests: bool = False,
-    extra_cargo_args: cabc.Sequence[str] = (),
 ) -> None:
-    """Run cucumber.rs coverage and merge results into ``out``."""
-    cucumber_file = out.with_name(f"{out.stem}.cucumber{out.suffix}")
+    """Run cucumber.rs coverage and merge results into ``targets.out``."""
+    cucumber_file = targets.out.with_name(
+        f"{targets.out.stem}.cucumber{targets.out.suffix}"
+    )
     c_args = get_cargo_coverage_cmd(
-        fmt,
-        cucumber_file,
-        features,
-        manifest_path=manifest_path,
-        with_default=with_default,
-        use_nextest=use_nextest,
-        all_features=all_features,
-        all_targets=all_targets,
-        allow_no_tests=allow_no_tests,
-        extra_cargo_args=extra_cargo_args,
+        dataclasses.replace(targets, out=cucumber_file), selection
     )
     c_args += [
         "--",
@@ -399,10 +258,10 @@ def run_cucumber_rs_coverage(
         "--",
         "cucumber",
         "--features",
-        cucumber_rs_features,
+        cucumber.features,
     ]
-    if cucumber_rs_args:
-        c_args += shlex.split(cucumber_rs_args)
+    if cucumber.args:
+        c_args += shlex.split(cucumber.args)
 
     _run_cargo(
         c_args,
@@ -410,11 +269,11 @@ def run_cucumber_rs_coverage(
         env_unsets=_CARGO_COVERAGE_ENV_UNSETS,
     )
 
-    if fmt == "cobertura":
+    if targets.fmt == "cobertura":
         from plumbum.cmd import uvx
 
         try:
-            cmd = uvx["merge-cobertura", str(out), str(cucumber_file)]
+            cmd = uvx["merge-cobertura", str(targets.out), str(cucumber_file)]
             merged = run_cmd(cmd)
         except (ProcessExecutionError, subprocess.CalledProcessError) as exc:
             retcode = getattr(exc, "retcode", getattr(exc, "returncode", None))
@@ -424,9 +283,9 @@ def run_cucumber_rs_coverage(
                 err=True,
             )
             raise typer.Exit(code=retcode or 1) from exc
-        out.write_text(merged)
+        targets.out.write_text(merged)
     else:
-        _merge_lcov(out, cucumber_file)
+        _merge_lcov(targets.out, cucumber_file)
 
     cucumber_file.unlink()
 
@@ -597,21 +456,7 @@ def _run_optional_cucumber_coverage(
 ) -> None:
     """Run cucumber.rs coverage only when enabled and configured."""
     if cucumber.requested:
-        run_cucumber_rs_coverage(
-            targets.out,
-            targets.fmt,
-            selection.features,
-            manifest_path=targets.manifest_path,
-            cargo_env=cargo_env,
-            with_default=selection.with_default,
-            use_nextest=selection.use_nextest,
-            cucumber_rs_features=cucumber.features,
-            cucumber_rs_args=cucumber.args,
-            all_features=selection.all_features,
-            all_targets=selection.all_targets,
-            allow_no_tests=selection.allow_no_tests,
-            extra_cargo_args=selection.extra_cargo_args,
-        )
+        run_cucumber_rs_coverage(targets, selection, cucumber, cargo_env=cargo_env)
 
 
 def _run_primary_coverage(
@@ -624,18 +469,7 @@ def _run_primary_coverage(
     Returns the captured stdout of the instrumented run, from which the
     percentage is parsed for streamed formats.
     """
-    args = get_cargo_coverage_cmd(
-        targets.fmt,
-        targets.out,
-        selection.features,
-        manifest_path=targets.manifest_path,
-        with_default=selection.with_default,
-        use_nextest=selection.use_nextest,
-        all_features=selection.all_features,
-        all_targets=selection.all_targets,
-        allow_no_tests=selection.allow_no_tests,
-        extra_cargo_args=selection.extra_cargo_args,
-    )
+    args = get_cargo_coverage_cmd(targets, selection)
     config_context = (
         ensure_nextest_config() if selection.use_nextest else contextlib.nullcontext()
     )
@@ -675,6 +509,41 @@ def _produce_report(
     return _run_primary_coverage(targets, selection, cucumber)
 
 
+def _resolve_run(
+    raw: _RawInputs, env: cabc.Mapping[str, str]
+) -> tuple[CoverageTargets, FeatureSelection, CucumberSelection]:
+    """Resolve every record the run needs, rejecting a contradictory selection."""
+    targets = _resolve_targets(raw, env)
+    selection = _resolve_features(raw, env)
+    cucumber = _resolve_cucumber(raw, env)
+    check_feature_selection(
+        selection.features,
+        with_default=selection.with_default,
+        all_features=selection.all_features,
+    )
+    return targets, selection, cucumber
+
+
+def _publish_run(
+    command: str,
+    targets: CoverageTargets,
+    selection: FeatureSelection,
+    cucumber: CucumberSelection,
+) -> None:
+    """Produce the report and publish its figures for the resolved run."""
+    if selection.build_only:
+        build_instrumented_tests(targets, selection)
+        return
+    targets.out.parent.mkdir(parents=True, exist_ok=True)
+    stdout = _produce_report(command, targets, selection, cucumber)
+    percent = _compute_coverage_percent(targets.fmt, targets.out, stdout)
+    previous = read_previous_coverage(targets.baseline_file)
+    _report_coverage(percent, previous, targets.github_output, targets.out)
+
+
+# Typer builds the CLI from this signature, so one option per action input is
+# the framework contract rather than a missing argument abstraction (2026-12-09).
+# @codescene(disable:"Excess Number of Function Arguments")
 def main(
     output_path: typ.Annotated[Path | None, typer.Option()] = None,
     features: typ.Annotated[str | None, typer.Option()] = None,
@@ -698,50 +567,27 @@ def main(
 ) -> None:
     """Run Rust coverage and publish its report and ratchet result.
 
+    Each input resolves from its option, then its ``INPUT_*`` environment variable.
+
     Parameters
     ----------
-    output_path : Path or None
-        Coverage report path; falls back to ``INPUT_OUTPUT_PATH``.
+    output_path, lang, fmt, github_output : Path or str or None
+        Required destinations and formats; missing values fail fast.
     features : str or None
-        Space- or comma-separated Cargo features to enable.
-    with_default : bool or None
-        Whether to enable Cargo's default features; defaults to true.
-    use_nextest : bool or None
-        Whether to run coverage through cargo-nextest; defaults to true.
-    lang : str or None
-        Coverage language scope, resolved from ``DETECTED_LANG`` when omitted.
-    fmt : str or None
-        Coverage report format, resolved from ``DETECTED_FMT`` when omitted.
+        Cargo features to enable.
     manifest_path : Path or None
-        Cargo manifest path; falls back to ``DETECTED_CARGO_MANIFEST`` and
-        then ``Cargo.toml``.
-    github_output : Path or None
-        GitHub Actions output file; falls back to ``GITHUB_OUTPUT``.
-    cucumber_rs_features : str or None
-        Path to cucumber-rs feature files.
-    cucumber_rs_args : str or None
-        Additional shell-parsed arguments for the cucumber-rs runner.
+        Manifest; falls back to ``DETECTED_CARGO_MANIFEST`` then ``Cargo.toml``.
+    cucumber_rs_features, cucumber_rs_args : str or None
+        cucumber-rs feature path and runner arguments.
     extra_cargo_args : str or None
-        Shell-parsed Cargo arguments appended to coverage commands. Package
-        selectors replace the default workspace selection.
-    with_cucumber_rs : bool or None
-        Whether to include cucumber-rs scenarios when features are supplied.
-    all_features : bool or None
-        Whether to pass ``--all-features``; incompatible with ``features``.
-    all_targets : bool or None
-        Whether to pass ``--all-targets`` to the coverage command.
-    doctests : bool or None
-        Whether to run workspace documentation tests after coverage.
-    allow_no_tests : bool or None
-        Whether an empty nextest selection may pass without tests.
+        Shell-parsed Cargo arguments for every coverage command.
+    with_default, use_nextest, all_features, all_targets, doctests,
+    allow_no_tests, with_cucumber_rs, build_only : bool or None
+        Boolean selections; see the action inputs for their defaults.
     baseline_file : Path or None
-        Optional coverage baseline used by ratchet reporting.
+        Previous-coverage baseline.
 
-    Returns
-    -------
-    None
-        The report is written to disk and the result is published to the
-        GitHub Actions output file.
+    Invalid ``extra_cargo_args`` exits with status 2 before Cargo starts.
     """
     raw = _RawInputs(
         output_path=output_path,
@@ -763,27 +609,10 @@ def main(
         baseline_file=baseline_file,
         build_only=build_only,
     )
-    # The one place ambient process state is read; the resolvers below are
-    # functions of their arguments.
     env: cabc.Mapping[str, str] = os.environ
-    targets = _resolve_targets(raw, env)
-    selection = _resolve_features(raw, env)
-    cucumber = _resolve_cucumber(raw, env)
-    check_feature_selection(
-        selection.features,
-        with_default=selection.with_default,
-        all_features=selection.all_features,
-    )
+    targets, selection, cucumber = _resolve_run(raw, env)
     command = _coverage_command.command_for(env, targets.fmt, selection, cucumber)
-    if selection.build_only:
-        build_instrumented_tests(targets, selection)
-        return
-    targets.out.parent.mkdir(parents=True, exist_ok=True)
-
-    stdout = _produce_report(command, targets, selection, cucumber)
-    percent = _compute_coverage_percent(targets.fmt, targets.out, stdout)
-    previous = read_previous_coverage(targets.baseline_file)
-    _report_coverage(percent, previous, targets.github_output, targets.out)
+    _publish_run(command, targets, selection, cucumber)
 
 
 if __name__ == "__main__":

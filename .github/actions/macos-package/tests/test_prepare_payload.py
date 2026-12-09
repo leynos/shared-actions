@@ -349,36 +349,36 @@ def test_volume_semantics_probe_keeps_existing_files(
     assert existing.read_text(encoding="utf-8") == "keep me"
 
 
-@pytest.mark.skipif(
-    sys.platform != "linux",
-    reason="Linux filesystems are case- and normalization-sensitive",
-)
-def test_probe_volume_semantics_detects_linux_defaults(
+def _same_file(first: Path, second: Path) -> bool:
+    """Return whether ``second`` resolves to ``first`` on this filesystem."""
+    try:
+        return first.samefile(second)
+    except FileNotFoundError:
+        return False
+
+
+def test_probe_volume_semantics_matches_filesystem_capabilities(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:
-    """Detect case- and normalization-sensitive comparisons on Linux."""
+    """Match independently observed case and normalization capabilities."""
     module = load_module("prepare_payload")
+    case_probe = _write_file(tmp_path / "MacosPackageCaseProbe", "")
+    composed = "MacosPackageCafé"
+    normalization_probe = _write_file(tmp_path / composed, "")
+    try:
+        expected_case = _same_file(case_probe, tmp_path / case_probe.name.lower())
+        expected_normalization = _same_file(
+            normalization_probe,
+            tmp_path / unicodedata.normalize("NFD", composed),
+        )
+    finally:
+        case_probe.unlink()
+        normalization_probe.unlink()
 
     semantics = module.probe_volume_semantics(tmp_path)
 
-    assert semantics.ignore_case is False
-    assert semantics.normalize_unicode is False
-
-
-@pytest.mark.skipif(
-    sys.platform != "darwin",
-    reason="APFS filename semantics are exercised on the macOS lane",
-)
-def test_probe_volume_semantics_detects_apfs_aliases(
-    tmp_path: Path, load_module: cabc.Callable[[str], object]
-) -> None:
-    """Detect the case and normalization aliasing APFS provides by default."""
-    module = load_module("prepare_payload")
-
-    semantics = module.probe_volume_semantics(tmp_path)
-
-    assert semantics.ignore_case is True
-    assert semantics.normalize_unicode is True
+    assert semantics.ignore_case is expected_case
+    assert semantics.normalize_unicode is expected_normalization
 
 
 def test_prepare_payload_skips_volume_probe_without_additional_files(

@@ -1,10 +1,10 @@
 # Migrating to validated mutmut source scope
 
 This guide covers changes to the mutmut reusable workflow in the next release.
-Scoped (`schedule` and `workflow_dispatch` with a base ref) runs now validate
-the caller's mutmut configuration, exclude conventional test paths, and remove
-workflow inputs from the baseline environment. A caller that already declares a
-valid `source_paths` and does not mutate test-named modules needs no change.
+Scheduled (`schedule`) runs now validate the caller's mutmut configuration,
+exclude conventional test paths, and remove workflow inputs from the baseline
+environment. A caller that already declares a valid `source_paths` and does not
+mutate test-named modules needs no change.
 
 ## What changed
 

@@ -153,7 +153,8 @@ INVALID_MUTMUT_SCOPE_CASES = [
     pytest.param(
         InvalidMutmutScopeCase(
             "pyproject.toml",
-            '[tool.mutmut]\nsource_paths = ["src/"]\ndo_not_mutate = ["src/tests/*", 1]\n',
+            '[tool.mutmut]\nsource_paths = ["src/"]\n'
+            'do_not_mutate = ["src/tests/*", 1]\n',
             TypeError,
             "mutmut do_not_mutate must contain only strings",
         ),
@@ -823,7 +824,8 @@ class TestMainEntry:
             "invalid scope configuration should produce a clear error"
         )
         assert case.expected_message in captured.err, (
-            f"the error should identify the invalid configuration: {case.expected_message}"
+            "the error should identify the invalid configuration: "
+            f"{case.expected_message}"
         )
         assert "mutation_mutmut_outcome=configuration_error" in captured.out, (
             "invalid scope configuration should emit a bounded outcome"

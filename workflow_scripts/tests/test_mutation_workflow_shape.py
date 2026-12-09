@@ -37,6 +37,9 @@ CHECKOUT_PATH = "./workflow-src"
 RELOCATED_DIR_EXPR = "${{ steps.relocate-workflow-source.outputs.workflow_dir }}"
 LOCAL_WORKFLOW_SRC_PREFIX = "./workflow-src/"
 REMOTE_SETUP_RUST_PREFIX = "leynos/shared-actions/.github/actions/setup-rust@"
+SETUP_RUST_ACTION = (
+    Path(__file__).resolve().parents[2] / ".github" / "actions" / "setup-rust"
+)
 
 pytestmark = pytest.mark.skipif(
     not all((WORKFLOWS_DIR / name).exists() for name in WORKFLOW_NAMES),
@@ -82,7 +85,7 @@ def _condition(step: dict[str, object]) -> str:
 def test_no_step_references_a_relocated_workflow_src_action(
     workflow_name: str,
 ) -> None:
-    """No step invokes a composite action via the ``./workflow-src/`` path.
+    """No step invokes a composite action through the relocated checkout.
 
     A workspace-relative ``uses: ./workflow-src/...`` reference breaks at
     job teardown: the Actions runtime re-resolves the local action's
@@ -92,14 +95,19 @@ def test_no_step_references_a_relocated_workflow_src_action(
     an otherwise green run (issue #365). Composite actions with post hooks
     must instead be referenced remotely (pinned by SHA); the runner
     materialises those under its managed ``_actions`` directory, outside the
-    caller's workspace and surviving teardown.
+    caller's workspace and surviving teardown. The checkout root counts too,
+    because ``uses: ./workflow-src`` is valid when that directory holds an
+    ``action.yml``.
     """
     for job_name, job in _jobs(workflow_name).items():
         for step in _steps(job):
             uses = step.get("uses")
             if not isinstance(uses, str):
                 continue
-            assert not uses.startswith(LOCAL_WORKFLOW_SRC_PREFIX), (
+            local_action = uses == CHECKOUT_PATH or uses.startswith(
+                LOCAL_WORKFLOW_SRC_PREFIX
+            )
+            assert not local_action, (
                 f"{workflow_name}:{job_name} step {step.get('name')!r} "
                 f"references {uses!r}; a workspace-relative workflow-src "
                 f"action path breaks its post hook once workflow-src is "
@@ -163,6 +171,39 @@ def test_hosted_post_hook_smoke_enables_cache_save_post_steps() -> None:
     assert isinstance(inputs, dict)
     assert inputs.get("cache-provider") == "github"
     assert inputs.get("save-cache") == "true"
+
+
+def test_setup_rust_steps_forward_only_declared_inputs() -> None:
+    """Every input forwarded to Setup Rust is declared by the action.
+
+    The steps reference a remote revision pinned by SHA, so the action
+    metadata shipped in this checkout is the input contract the workflow must
+    match. Forwarding an input the action does not declare is ignored at
+    runtime: a caller asking for that input would silently get nothing. The
+    pinned revision must therefore be at least as new as the action metadata
+    here; the pin is advanced when this step starts using a newer input.
+    """
+    document = yaml.safe_load(
+        (SETUP_RUST_ACTION / "action.yml").read_text(encoding="utf-8")
+    )
+    inputs = document.get("inputs")
+    assert isinstance(inputs, dict), "setup-rust action must declare inputs"
+    declared = set(inputs)
+
+    steps = [
+        *_steps(_jobs("mutation-cargo.yml")["mutants"]),
+        *_steps(_jobs(POST_HOOK_SMOKE_WORKFLOW)["post-hook"]),
+    ]
+    setup_rust_steps = [step for step in steps if step.get("name") == "Setup Rust"]
+    assert setup_rust_steps, "both workflows must run Setup Rust"
+    for step in setup_rust_steps:
+        forwarded = typ.cast("dict[str, object]", step.get("with") or {})
+        undeclared = set(forwarded) - declared
+        assert not undeclared, (
+            f"Setup Rust forwards undeclared input(s) {sorted(undeclared)}; "
+            f"the action ignores them at runtime, so the caller's request "
+            f"would silently do nothing"
+        )
 
 
 @pytest.mark.parametrize("workflow_name", WORKFLOW_NAMES)

@@ -277,8 +277,9 @@ jobs:
         if: ${{ env.ACT != 'true' }}
         # Reference the composite action from its own repository, pinned by
         # SHA, so its cache-save post hook survives workflow-src relocation.
-        # Bump this pin in step with the resolve-workflow-source pin above.
-        uses: leynos/shared-actions/.github/actions/setup-rust@62733fd653cc577f9858645d9a3e4daf90998c55
+        # Pin a revision whose action.yml declares every input forwarded
+        # below; advance it when this step starts using a newer action input.
+        uses: leynos/shared-actions/.github/actions/setup-rust@0724d40faefa28df83bb1228408b744d910ffe0a
         with:
           install-mold: ${{ inputs.install-mold }}
           install-clang-lld: ${{ inputs.install-clang-lld }}

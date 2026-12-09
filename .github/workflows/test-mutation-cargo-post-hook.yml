@@ -32,12 +32,23 @@ jobs:
             > workflow-src/Cargo.lock
 
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@62733fd653cc577f9858645d9a3e4daf90998c55
+        uses: leynos/shared-actions/.github/actions/setup-rust@0724d40faefa28df83bb1228408b744d910ffe0a
         with:
           cache-provider: 'github'
           install-binstall: 'false'
           use-sccache: 'false'
           save-cache: 'true'
+
+      - name: Seed the cargo registry cache
+        # The cache-save post hook only archives paths that exist. Seeding the
+        # registry makes the post phase exercise a real save instead of
+        # skipping an absent directory.
+        shell: bash
+        run: |
+          set -euo pipefail
+          registry="${CARGO_HOME:-${HOME}/.cargo}/registry/smoke"
+          mkdir -p "${registry}"
+          printf 'cache-save smoke\n' > "${registry}/probe.txt"
 
       - name: Relocate workflow source
         shell: bash

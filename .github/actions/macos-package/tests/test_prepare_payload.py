@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import gzip
+import importlib.util
 import sys
 import typing as typ
 import unicodedata
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 
 from test_support.cyclopts_app_support import _invoke_cyclopts_successfully
@@ -20,6 +21,24 @@ if typ.TYPE_CHECKING:
     from collections import abc as cabc
 else:  # pragma: no cover - runtime fallback for annotations
     cabc = typ.cast("object", None)
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
+
+
+@pytest.fixture(scope="module")
+def payload_module() -> object:
+    """Load the payload script once for property-based tests."""
+    script = SCRIPTS_DIR / "prepare_payload.py"
+    spec = importlib.util.spec_from_file_location("property_prepare_payload", script)
+    if spec is None or spec.loader is None:
+        msg = "Failed to load prepare_payload for property tests"
+        raise RuntimeError(msg)
+    module = importlib.util.module_from_spec(spec)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.syspath_prepend(str(SCRIPTS_DIR))
+        patch.setitem(sys.modules, spec.name, module)
+        spec.loader.exec_module(module)
+    return module
 
 
 def test_prepare_payload_stages_assets(
@@ -229,7 +248,7 @@ def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         module,
-        "probe_volume_semantics_in_scratch",
+        "_probe_volume_semantics_in_scratch",
         lambda _directory: module._VolumeSemantics(
             ignore_case=True, normalize_unicode=False
         ),
@@ -332,7 +351,7 @@ def test_volume_semantics_probe_leaves_no_probe_file(
     """Leave no probe file behind after detecting volume semantics."""
     module = load_module("prepare_payload")
 
-    module.probe_volume_semantics_in_scratch(tmp_path)
+    module._probe_volume_semantics_in_scratch(tmp_path)
 
     assert not any(tmp_path.iterdir())
 
@@ -344,7 +363,7 @@ def test_volume_semantics_probe_keeps_existing_files(
     module = load_module("prepare_payload")
     existing = _write_file(tmp_path / "MacosPackageCafé", "keep me")
 
-    module.probe_volume_semantics_in_scratch(tmp_path)
+    module._probe_volume_semantics_in_scratch(tmp_path)
 
     assert existing.read_text(encoding="utf-8") == "keep me"
 
@@ -357,7 +376,7 @@ def _same_file(first: Path, second: Path) -> bool:
         return False
 
 
-def test_probe_volume_semantics_in_scratch_matches_filesystem_capabilities(
+def test_probe_volume_semantics_matches_filesystem_capabilities(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:
     """Match independently observed case and normalization capabilities."""
@@ -375,7 +394,7 @@ def test_probe_volume_semantics_in_scratch_matches_filesystem_capabilities(
         case_probe.unlink()
         normalization_probe.unlink()
 
-    semantics = module.probe_volume_semantics_in_scratch(tmp_path)
+    semantics = module._probe_volume_semantics_in_scratch(tmp_path)
 
     assert semantics.ignore_case is expected_case
     assert semantics.normalize_unicode is expected_normalization
@@ -394,7 +413,7 @@ def test_prepare_payload_skips_volume_probe_without_additional_files(
         """Fail the test if the volume probe runs."""
         pytest.fail("volume probe ran without additional files")
 
-    monkeypatch.setattr(module, "probe_volume_semantics_in_scratch", _unexpected_probe)
+    monkeypatch.setattr(module, "_probe_volume_semantics_in_scratch", _unexpected_probe)
     binary = _write_file(tmp_path / "dist" / "mytool", "binary")
 
     module.main(name="mytool", install_prefix="/usr/local", binary=str(binary))
@@ -411,20 +430,16 @@ def test_prepare_payload_skips_volume_probe_without_additional_files(
         pytest.param(True, True, id="combined"),
     ],
 )
-@settings(
-    deadline=None,
-    suppress_health_check=[HealthCheck.function_scoped_fixture],
-)
 @given(text=st.text(min_size=1))
 def test_comparison_path_matches_equivalent_names(
     text: str,
     *,
     ignore_case: bool,
     normalize_unicode: bool,
-    load_module: cabc.Callable[[str], object],
+    payload_module: object,
 ) -> None:
     """Equivalent names share a comparison key under volume semantics."""
-    module = load_module("prepare_payload")
+    module = payload_module
     semantics = module._VolumeSemantics(
         ignore_case=ignore_case, normalize_unicode=normalize_unicode
     )

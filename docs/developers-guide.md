@@ -289,7 +289,7 @@ per line.
 5. Copy each file with `shutil.copy2`, preserving its mode.
 
 Collision comparisons use the payload filesystem's semantics.
-`probe_volume_semantics_in_scratch()` creates temporary entries in an isolated
+`_probe_volume_semantics_in_scratch()` creates temporary entries in an isolated
 temporary directory on the same volume, runs only when `additional-files` is
 non-empty, and reports whether the filesystem compares names case-insensitively
 and whether it treats canonically equivalent Unicode names as the same file.

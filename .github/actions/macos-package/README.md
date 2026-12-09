@@ -10,18 +10,18 @@ executing any packaging commands.
 
 ## Inputs
 
-| Name                     | Description                                                                                           | Required | Default      |
-| ------------------------ | ----------------------------------------------------------------------------------------------------- | -------- | ------------ |
-| `name`                   | Display name of the packaged CLI (also used for output filenames).                                    | yes      | –            |
-| `identifier`             | Reverse-DNS package identifier (for example `com.example.tool`).                                      | yes      | –            |
-| `install-prefix`         | Installation prefix within the target filesystem.                                                     | no       | `/usr/local` |
-| `binary`                 | Path to the compiled binary to install.                                                               | yes      | –            |
-| `manpage`                | Optional path to a man page (`.1`, `.1.gz`, etc.) to embed.                                           | no       | empty        |
-| `license-file`           | Path to the licence text copied into the package and optional UI.                                     | no       | `LICENSE`    |
-| `additional-files`       | Extra files to install beneath `install-prefix`, one `source\|relative/destination` mapping per line. | no       | empty        |
-| `include-license-panel`  | Show the licence text inside the installer UI (requires `license-file`).                              | no       | `false`      |
-| `version`                | Override the package version. Defaults to the Git tag (`v*`) or falls back to the commit SHA.         | no       | derived      |
-| `developer-id-installer` | Developer ID Installer identity used with `productsign` for notarized packages.                       | no       | empty        |
+| Name                     | Type    | Description                                                                                           | Required | Default      |
+| ------------------------ | ------- | ----------------------------------------------------------------------------------------------------- | -------- | ------------ |
+| `name`                   | string  | Display name of the packaged CLI (also used for output filenames).                                    | yes      | –            |
+| `identifier`             | string  | Reverse-DNS package identifier (for example `com.example.tool`).                                      | yes      | –            |
+| `install-prefix`         | string  | Installation prefix within the target filesystem.                                                     | no       | `/usr/local` |
+| `binary`                 | string  | Path to the compiled binary to install.                                                               | yes      | –            |
+| `manpage`                | string  | Optional path to a man page (`.1`, `.1.gz`, etc.) to embed.                                           | no       | empty        |
+| `license-file`           | string  | Path to the licence text copied into the package and optional UI.                                     | no       | `LICENSE`    |
+| `additional-files`       | string  | Extra files to install beneath `install-prefix`, one `source\|relative/destination` mapping per line. | no       | empty        |
+| `include-license-panel`  | boolean | Show the licence text inside the installer UI (requires `license-file`).                              | no       | `false`      |
+| `version`                | string  | Override the package version. Defaults to the Git tag (`v*`) or falls back to the commit SHA.         | no       | derived      |
+| `developer-id-installer` | string  | Developer ID Installer identity used with `productsign` for notarized packages.                       | no       | empty        |
 
 ## Outputs
 

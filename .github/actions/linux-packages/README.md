@@ -64,6 +64,7 @@ None.
       dist/rust-toy-app_linux_amd64/rust-toy-app.1
     additional-files: |
       dist/rust-toy-app.bash|/usr/share/bash-completion/completions/rust-toy-app
+      dist/_rust-toy-app|/usr/share/zsh/site-functions/_rust-toy-app
 
 # Remote usage (after tagging this repo with v1)
 - uses: leynos/shared-actions/.github/actions/linux-packages@v1
@@ -92,9 +93,10 @@ Sources may be relative to `project-dir` or absolute; sources and symlink
 targets outside `project-dir` are allowed. A symlink to a regular file is
 followed, while broken links and directories are rejected. Destinations must be
 absolute, must name a file (a trailing slash is rejected), and must not collide
-with, contain, or be contained by another packaged path. Additional files keep
-the source file's permission bits. The generated manifest disables nFPM
-globbing, so every source path is treated literally.
+with, contain, or be contained by another packaged path. Destinations are
+lexically normalized before collision checks, so `..` segments are folded.
+Additional files keep the source file's permission bits. The generated manifest
+disables nFPM globbing, so every source path is treated literally.
 
 ## Release History
 

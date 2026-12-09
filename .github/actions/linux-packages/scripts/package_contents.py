@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gzip
 import os
+import posixpath
 import re
 import stat
 import typing as typ
@@ -203,18 +204,18 @@ def _resolve_additional_source(spec: str, source: Path) -> tuple[Path, int]:
 
 def _validate_additional_destination(spec: str, destination: str) -> str:
     """Return *destination* normalized, rejecting unsafe install paths."""
-    path = PurePosixPath(destination)
+    normalized = posixpath.normpath(destination)
+    path = PurePosixPath(normalized)
     rules = (
         (not path.is_absolute(), "destination must be absolute"),
         (not path.name, "destination must name a file"),
         (destination.startswith("//"), "destination must not start with '//'"),
         (destination.endswith("/"), "destination must not end with '/'"),
-        (".." in path.parts, "destination must not contain '..'"),
     )
     for invalid, reason in rules:
         if invalid:
             raise PackagingError.invalid_additional_file(spec, reason)
-    return path.as_posix()
+    return normalized
 
 
 def _destination_conflicts(destination: str, used: cabc.Iterable[str]) -> bool:
@@ -272,9 +273,11 @@ def build_additional_entries(
     Each non-blank entry maps one source file to an absolute install path.
     Sources are resolved strictly, so a symlink to a regular file is accepted
     while broken links and directories are rejected. Destinations must be
-    absolute, name a file, avoid a leading ``//`` and ``..``, and neither
-    duplicate, contain, nor be contained by a reserved or additional
-    destination. Permission bits come from the source file. Sources may be
+    absolute, name a file, avoid a leading ``//``, and neither duplicate,
+    contain, nor be contained by a reserved or additional destination.
+    Destinations are lexically normalized before collision checks, so ``..``
+    segments are folded rather than rejected. Permission bits come from the
+    source file. Sources may be
     relative to the current directory or absolute, including paths and symlink
     targets outside the project directory.
 

@@ -213,6 +213,19 @@ def test_build_additional_entries_resolves_symlinked_source(
     ], "symlinked source should resolve to the target file"
 
 
+def test_build_additional_entries_normalizes_dot_segments(
+    synthetic_project: SyntheticProject,
+) -> None:
+    """Parent segments are folded lexically before collision checks."""
+    spec = f"{synthetic_project.completion}|/usr/share/man/../toy"
+
+    entries = contents_script.build_additional_entries([spec])
+
+    assert entries[0]["dst"] == "/usr/share/toy", (
+        "destination should be lexically normalized"
+    )
+
+
 def test_build_additional_entries_accepts_source_outside_project(
     synthetic_project: SyntheticProject, tmp_path: Path
 ) -> None:
@@ -298,8 +311,8 @@ def test_coerce_additional_files_absent(monkeypatch: pytest.MonkeyPatch) -> None
         ("usr/share/bash-completion/completions/toy", "must be absolute"),
         ("/", "must name a file"),
         ("//", "must name a file"),
+        ("/..", "must name a file"),
         ("//usr/bin/toy", "must not start with '//'"),
-        ("/usr/share/../etc/toy", "must not contain '..'"),
         ("/usr/share/bash-completion/completions/", "must not end with '/'"),
     ],
 )
@@ -363,6 +376,11 @@ def test_build_additional_entries_rejects_malformed_spec(
         ),
         (
             lambda project: f"{project.completion}|/usr/bin/./toy",
+            "collides",
+            ("/usr/bin/toy",),
+        ),
+        (
+            lambda project: f"{project.completion}|/usr/bin/../bin/toy",
             "collides",
             ("/usr/bin/toy",),
         ),

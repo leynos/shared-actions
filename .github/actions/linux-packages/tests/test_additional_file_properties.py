@@ -7,7 +7,7 @@ import typing as typ
 from itertools import combinations
 from pathlib import PurePosixPath
 
-import package_contents as contents_script
+import additional_files as additional_script
 import pytest
 from _assertions import assert_packaging_error
 from hypothesis import HealthCheck, given, settings
@@ -75,18 +75,18 @@ def test_generated_destinations_are_pairwise_disjoint(
 
     if _nesting_pairs(destinations):
         assert_packaging_error(
-            lambda: contents_script.build_additional_entries(specs), "collides"
+            lambda: additional_script.build_additional_entries(specs), "collides"
         )
         return
 
-    entries = contents_script.build_additional_entries(specs)
+    entries = additional_script.build_additional_entries(specs)
     accepted = [str(entry["dst"]) for entry in entries]
     assert accepted == destinations, "accepted destinations should preserve input order"
     assert _nesting_pairs(accepted) == [], (
         "accepted destinations should be pairwise non-nesting"
     )
 
-    reversed_entries = contents_script.build_additional_entries(list(reversed(specs)))
+    reversed_entries = additional_script.build_additional_entries(list(reversed(specs)))
     assert {str(entry["dst"]) for entry in reversed_entries} == set(accepted), (
         "acceptance should not depend on entry order"
     )
@@ -102,7 +102,7 @@ def test_generated_destination_below_reserved_is_rejected(
     spec = f"{synthetic_project.completion}|{child}"
 
     assert_packaging_error(
-        lambda: contents_script.build_additional_entries(
+        lambda: additional_script.build_additional_entries(
             [spec], reserved_destinations=["/usr/bin/toy"]
         ),
         "collides",
@@ -118,7 +118,7 @@ def test_generated_prefix_sharing_siblings_are_accepted(
     base = "/" + "/".join(parts)
     sibling = f"{base}-extra"
 
-    entries = contents_script.build_additional_entries(
+    entries = additional_script.build_additional_entries(
         [
             f"{synthetic_project.completion}|{base}",
             f"{synthetic_project.completion}|{sibling}",

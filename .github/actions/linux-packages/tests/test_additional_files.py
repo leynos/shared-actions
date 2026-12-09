@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import sys
 import typing as typ
 
 import _packaging_utils as pkg_utils
-import package_contents as contents_script
+import additional_files as additional_script
 import pytest
 from _assertions import assert_packaging_error
 from _package_payload import deb_entries, rpm_entries
@@ -39,27 +38,18 @@ def _run_main(
 ) -> Path:
     """Run the packaging CLI and return the generated nFPM configuration path."""
     config_out = project.root / "dist" / "nfpm.yaml"
-    previous = os.environ.get("INPUT_ADDITIONAL_FILES")
-    if additional_files is None:
-        os.environ.pop("INPUT_ADDITIONAL_FILES", None)
-    else:
-        os.environ["INPUT_ADDITIONAL_FILES"] = "\n".join(additional_files)
-    try:
-        packaging_script.main(
-            bin_name="toy",
-            version="0.1.0",
-            target=TARGET,
-            formats=formats or ["deb"],
-            binary_dir=project.root / "target",
-            outdir=project.root / "dist",
-            config_out=config_out,
-            man_paths=man_paths,
-        )
-    finally:
-        if previous is None:
-            os.environ.pop("INPUT_ADDITIONAL_FILES", None)
-        else:
-            os.environ["INPUT_ADDITIONAL_FILES"] = previous
+    value = None if additional_files is None else "\n".join(additional_files)
+    packaging_script.main(
+        bin_name="toy",
+        version="0.1.0",
+        target=TARGET,
+        formats=formats or ["deb"],
+        binary_dir=project.root / "target",
+        outdir=project.root / "dist",
+        config_out=config_out,
+        man_paths=man_paths,
+        additional_files=value,
+    )
     return config_out
 
 
@@ -71,7 +61,7 @@ def test_build_additional_entries_resolves_symlinked_source(
     alias.symlink_to(synthetic_project.completion)
     spec = f"{alias}|{COMPLETION_DESTINATION}"
 
-    entries = contents_script.build_additional_entries([spec])
+    entries = additional_script.build_additional_entries([spec])
 
     assert entries == [
         {
@@ -88,7 +78,7 @@ def test_build_additional_entries_normalizes_dot_segments(
     """Parent segments are folded lexically before collision checks."""
     spec = f"{synthetic_project.completion}|/usr/share/man/../toy"
 
-    entries = contents_script.build_additional_entries([spec])
+    entries = additional_script.build_additional_entries([spec])
 
     assert entries[0]["dst"] == "/usr/share/toy", (
         "destination should be lexically normalized"
@@ -102,7 +92,7 @@ def test_build_additional_entries_accepts_source_outside_project(
     outside = tmp_path / "outside.bash"
     outside.write_text("outside\n", encoding="utf-8")
 
-    entries = contents_script.build_additional_entries(
+    entries = additional_script.build_additional_entries(
         [f"{outside}|/usr/share/toy.bash"]
     )
 
@@ -117,7 +107,7 @@ def test_build_additional_entries_normalizes_modes(
     """Returned entries pass through the octal-preserving mode normalizer."""
     spec = f"{synthetic_project.completion}|{COMPLETION_DESTINATION}"
 
-    entries = contents_script.build_additional_entries([spec])
+    entries = additional_script.build_additional_entries([spec])
     normalized = packaging_script.normalize_file_modes(entries)
 
     mode = normalized[0]["file_info"]["mode"]
@@ -135,7 +125,7 @@ def test_build_additional_entries_preserves_special_mode_bits(
     source.write_text("setgid\n", encoding="utf-8")
     source.chmod(0o2755)
 
-    entries = contents_script.build_additional_entries(
+    entries = additional_script.build_additional_entries(
         [f"{source}|/usr/libexec/toy-setgid"]
     )
 
@@ -148,46 +138,28 @@ def test_build_additional_entries_ignores_blank_entries(
     synthetic_project: SyntheticProject,
 ) -> None:
     """Omitted and blank input lines do not create package entries."""
-    assert contents_script.build_additional_entries(None) == [], (
+    assert additional_script.build_additional_entries(None) == [], (
         "None should produce no entries"
     )
-    assert contents_script.build_additional_entries(["", "   "]) == [], (
+    assert additional_script.build_additional_entries(["", "   "]) == [], (
         "blank lines should produce no entries"
     )
 
 
-def test_coerce_additional_files_reads_each_line(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The environment input keeps each non-blank line as one mapping."""
-    monkeypatch.setenv(
-        "INPUT_ADDITIONAL_FILES",
-        " assets/toy copy.bash|/usr/share/toy \n\n second|/usr/share/other \n",
-    )
+def test_coerce_additional_files_reads_each_line() -> None:
+    """The scalar input keeps each non-blank line as one mapping."""
+    value = " assets/toy copy.bash|/usr/share/toy \n\n second|/usr/share/other \n"
 
-    assert contents_script.coerce_additional_files("INPUT_ADDITIONAL_FILES") == [
+    assert additional_script.coerce_additional_files(value) == [
         "assets/toy copy.bash|/usr/share/toy",
         "second|/usr/share/other",
     ], "each non-blank line should become one mapping"
 
 
-def test_coerce_additional_files_prefers_override(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The scalar CLI value takes precedence over the environment."""
-    monkeypatch.setenv("INPUT_ADDITIONAL_FILES", "env|/usr/share/env")
-
-    assert contents_script.coerce_additional_files(
-        "INPUT_ADDITIONAL_FILES", override="cli|/usr/share/cli"
-    ) == ["cli|/usr/share/cli"], "CLI value should win over the environment"
-
-
-def test_coerce_additional_files_absent(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An unset input produces no additional entries."""
-    monkeypatch.delenv("INPUT_ADDITIONAL_FILES", raising=False)
-
-    assert contents_script.coerce_additional_files("INPUT_ADDITIONAL_FILES") is None, (
-        "unset input should produce None"
+def test_coerce_additional_files_absent() -> None:
+    """An absent input produces no additional entries."""
+    assert additional_script.coerce_additional_files(None) is None, (
+        "absent input should produce None"
     )
 
 
@@ -209,7 +181,7 @@ def test_build_additional_entries_rejects_unsafe_destination(
     spec = f"{synthetic_project.completion}|{destination}"
 
     assert_packaging_error(
-        lambda: contents_script.build_additional_entries([spec]), reason
+        lambda: additional_script.build_additional_entries([spec]), reason
     )
 
 
@@ -222,7 +194,7 @@ def test_build_additional_entries_rejects_malformed_spec(
 ) -> None:
     """Mappings must contain exactly one non-empty source and destination."""
     assert_packaging_error(
-        lambda: contents_script.build_additional_entries([spec]),
+        lambda: additional_script.build_additional_entries([spec]),
         "invalid additional file",
     )
 
@@ -297,7 +269,7 @@ def test_build_additional_entries_rejects_invalid_mappings(
     spec = make_spec(synthetic_project)
 
     assert_packaging_error(
-        lambda: contents_script.build_additional_entries(
+        lambda: additional_script.build_additional_entries(
             [spec], reserved_destinations=reserved
         ),
         reason,
@@ -311,7 +283,7 @@ def test_build_additional_entries_rejects_duplicate_destination(
     spec = f"{synthetic_project.completion}|{COMPLETION_DESTINATION}"
 
     assert_packaging_error(
-        lambda: contents_script.build_additional_entries([spec, spec]), "collides"
+        lambda: additional_script.build_additional_entries([spec, spec]), "collides"
     )
 
 
@@ -323,7 +295,7 @@ def test_build_additional_entries_rejects_child_of_additional(
     child = f"{synthetic_project.completion}|/usr/share/toy/nested"
 
     assert_packaging_error(
-        lambda: contents_script.build_additional_entries([parent, child]),
+        lambda: additional_script.build_additional_entries([parent, child]),
         "collides",
     )
 
@@ -335,7 +307,7 @@ def test_build_additional_entries_allows_sibling_paths(
     first = f"{synthetic_project.completion}|/usr/share/toy"
     second = f"{synthetic_project.completion}|/usr/share/toy-extra"
 
-    entries = contents_script.build_additional_entries([first, second])
+    entries = additional_script.build_additional_entries([first, second])
 
     assert [entry["dst"] for entry in entries] == [
         "/usr/share/toy",

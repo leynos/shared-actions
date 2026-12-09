@@ -73,5 +73,10 @@ class PackagingError(RuntimeError):
         """Return an error when man staging would overwrite an additional source."""
         return cls(f"man-page staging output is also an additional source: {path}")
 
+    @classmethod
+    def path_inspection_failed(cls, path: Path) -> PackagingError:
+        """Return an error when a source path cannot be inspected."""
+        return cls(f"could not inspect packaged source: {path}")
+
 
 __all__ = ["PackagingError"]

@@ -27,8 +27,10 @@ def _run_main_with(
     *,
     config_out: Path,
     man_paths: list[Path] | None = None,
+    additional_files: list[str] | None = None,
 ) -> None:
-    """Run the packaging CLI with explicit config and man page inputs."""
+    """Run the packaging CLI with explicit config, man page and file inputs."""
+    additional_value = None if additional_files is None else "\n".join(additional_files)
     packaging_script.main(
         bin_name="toy",
         version="0.1.0",
@@ -38,20 +40,23 @@ def _run_main_with(
         outdir=project.root / "dist",
         config_out=config_out,
         man_paths=man_paths,
+        additional_files=additional_value,
     )
 
 
 def test_main_rejects_config_path_that_is_a_source(
-    synthetic_project: SyntheticProject, monkeypatch: pytest.MonkeyPatch
+    synthetic_project: SyntheticProject,
 ) -> None:
     """The CLI refuses to overwrite a packaged source with its config."""
     config_path = synthetic_project.root / "dist" / "toy.bash"
     config_path.parent.mkdir(exist_ok=True)
     config_path.write_text("source\n", encoding="utf-8")
-    monkeypatch.setenv("INPUT_ADDITIONAL_FILES", f"{config_path}|/usr/share/toy.bash")
+    spec = f"{config_path}|/usr/share/toy.bash"
 
     assert_packaging_error(
-        lambda: _run_main_with(synthetic_project, config_out=config_path),
+        lambda: _run_main_with(
+            synthetic_project, config_out=config_path, additional_files=[spec]
+        ),
         "configuration path",
     )
     assert config_path.read_text(encoding="utf-8") == "source\n", (
@@ -60,7 +65,7 @@ def test_main_rejects_config_path_that_is_a_source(
 
 
 def test_main_rejects_hard_linked_config_source(
-    synthetic_project: SyntheticProject, monkeypatch: pytest.MonkeyPatch
+    synthetic_project: SyntheticProject,
 ) -> None:
     """A config hard link to a source is rejected before writing."""
     source = synthetic_project.root / "dist" / "completion"
@@ -68,10 +73,12 @@ def test_main_rejects_hard_linked_config_source(
     source.write_text("source\n", encoding="utf-8")
     config_path = synthetic_project.root / "dist" / "nfpm.yaml"
     os.link(source, config_path)
-    monkeypatch.setenv("INPUT_ADDITIONAL_FILES", f"{source}|/usr/share/toy")
+    spec = f"{source}|/usr/share/toy"
 
     assert_packaging_error(
-        lambda: _run_main_with(synthetic_project, config_out=config_path),
+        lambda: _run_main_with(
+            synthetic_project, config_out=config_path, additional_files=[spec]
+        ),
         "configuration path",
     )
     assert source.read_text(encoding="utf-8") == "source\n", (
@@ -80,7 +87,7 @@ def test_main_rejects_hard_linked_config_source(
 
 
 def test_main_rejects_man_stage_output_as_source(
-    synthetic_project: SyntheticProject, monkeypatch: pytest.MonkeyPatch
+    synthetic_project: SyntheticProject,
 ) -> None:
     """Man-page staging must not overwrite an additional source."""
     man_page = synthetic_project.root / "docs" / "toy.1"
@@ -89,13 +96,14 @@ def test_main_rejects_man_stage_output_as_source(
     staged = synthetic_project.root / "dist" / ".man" / "toy.1.gz"
     staged.parent.mkdir(parents=True)
     staged.write_text("original\n", encoding="utf-8")
-    monkeypatch.setenv("INPUT_ADDITIONAL_FILES", f"{staged}|/usr/share/toy.gz")
+    spec = f"{staged}|/usr/share/toy.gz"
 
     assert_packaging_error(
         lambda: _run_main_with(
             synthetic_project,
             config_out=synthetic_project.root / "dist" / "nfpm.yaml",
             man_paths=[man_page],
+            additional_files=[spec],
         ),
         "man-page staging",
     )
@@ -105,7 +113,7 @@ def test_main_rejects_man_stage_output_as_source(
 
 
 def test_main_rejects_hard_linked_man_stage_source(
-    synthetic_project: SyntheticProject, monkeypatch: pytest.MonkeyPatch
+    synthetic_project: SyntheticProject,
 ) -> None:
     """A hard link to a man staging output is rejected before compression."""
     man_page = synthetic_project.root / "docs" / "toy.1"
@@ -116,13 +124,14 @@ def test_main_rejects_hard_linked_man_stage_source(
     staged.write_text("original\n", encoding="utf-8")
     alias = synthetic_project.root / "assets" / "completion-alias"
     os.link(staged, alias)
-    monkeypatch.setenv("INPUT_ADDITIONAL_FILES", f"{alias}|/usr/share/toy.gz")
+    spec = f"{alias}|/usr/share/toy.gz"
 
     assert_packaging_error(
         lambda: _run_main_with(
             synthetic_project,
             config_out=synthetic_project.root / "dist" / "nfpm.yaml",
             man_paths=[man_page],
+            additional_files=[spec],
         ),
         "man-page staging",
     )

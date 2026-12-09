@@ -39,8 +39,13 @@ from cyclopts import App, Parameter
 from plumbum.commands.processes import ProcessExecutionError
 
 if typ.TYPE_CHECKING:
-    from . import package_contents
+    from .additional_files import coerce_additional_files
     from .architectures import UnsupportedTargetError, nfpm_arch_for_target
+    from .package_contents import (
+        PackageContentsSpec,
+        plan_package_contents,
+        stage_package_contents,
+    )
     from .packaging_errors import PackagingError
     from .script_utils import (
         ensure_directory,
@@ -50,8 +55,13 @@ if typ.TYPE_CHECKING:
     )
 else:  # pragma: no cover - runtime fallback when executed as a script
     try:
-        from . import package_contents
+        from .additional_files import coerce_additional_files
         from .architectures import UnsupportedTargetError, nfpm_arch_for_target
+        from .package_contents import (
+            PackageContentsSpec,
+            plan_package_contents,
+            stage_package_contents,
+        )
         from .packaging_errors import PackagingError
         from .script_utils import (
             ensure_directory,
@@ -60,7 +70,12 @@ else:  # pragma: no cover - runtime fallback when executed as a script
             run_cmd,
         )
     except ImportError:  # pragma: no cover - fallback for direct execution
-        import package_contents
+        from additional_files import coerce_additional_files
+        from package_contents import (
+            PackageContentsSpec,
+            plan_package_contents,
+            stage_package_contents,
+        )
         from packaging_errors import PackagingError
         from script_utils import load_script_helpers
 
@@ -517,19 +532,21 @@ def main(
     ensure_directory(paths.config_out.parent)
 
     man_sources = _coerce_path_list(man_paths, "INPUT_MAN_PATHS")
-    contents = package_contents.build_package_contents(
-        package_contents.PackageContentsSpec(
+    licence_file = Path("LICENSE")
+    licence_path = licence_file if licence_file.exists() else None
+    plan = plan_package_contents(
+        PackageContentsSpec(
             bin_path=bin_path,
             bin_name=bin_value,
             package_name=package_value,
+            licence_path=licence_path,
             man_sources=man_sources,
             man_section=(man_section or "1").strip() or "1",
             man_stage=paths.man_stage,
-            additional_files=package_contents.coerce_additional_files(
-                "INPUT_ADDITIONAL_FILES", override=additional_files
-            ),
+            additional_files=coerce_additional_files(additional_files),
         )
     )
+    contents = stage_package_contents(plan)
     metadata = _PackageMetadata(
         section=_clean(section),
         maintainer=_clean(maintainer),

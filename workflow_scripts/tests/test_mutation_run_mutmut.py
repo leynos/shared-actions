@@ -41,6 +41,155 @@ warning: The config paths_to_mutate is deprecated.
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class InvalidMutmutScopeCase:
+    """Inputs and expected error for one invalid scope configuration."""
+
+    config_name: str | None
+    contents: str | None
+    expected_type: type[Exception]
+    expected_message: str
+
+
+INVALID_MUTMUT_SCOPE_CASES = [
+    pytest.param(
+        InvalidMutmutScopeCase(
+            None,
+            None,
+            ValueError,
+            "mutmut configuration must define source_paths",
+        ),
+        id="missing-configuration",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            "[tool.mutmut]\n",
+            ValueError,
+            "mutmut source_paths must contain at least one path",
+        ),
+        id="missing-source-paths",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            "[tool.mutmut]\nsource_paths = []\n",
+            ValueError,
+            "mutmut source_paths must contain at least one path",
+        ),
+        id="empty-source-paths",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            '[tool.mutmut\nsource_paths = ["src/"]\n',
+            tomllib.TOMLDecodeError,
+            "Expected ']'",
+        ),
+        id="malformed-pyproject-toml",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            "tool = 1\n",
+            TypeError,
+            "pyproject.toml [tool] must be a table",
+        ),
+        id="non-table-tool-setting",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            "[tool]\nmutmut = 1\n",
+            TypeError,
+            "pyproject.toml [tool.mutmut] must be a table",
+        ),
+        id="non-table-mutmut-setting",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            "[tool.mutmut]\nsource_paths = 1\n",
+            TypeError,
+            "mutmut source_paths must be a string or an array of strings",
+        ),
+        id="scalar-source-paths",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            '[tool.mutmut]\nsource_paths = ["src/", 1]\n',
+            TypeError,
+            "mutmut source_paths must contain only strings",
+        ),
+        id="non-string-source-path",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            '[tool.mutmut]\nsource_paths = ["src/"]\nonly_mutate = true\n',
+            TypeError,
+            "mutmut only_mutate must be a string or an array of strings",
+        ),
+        id="scalar-only-mutate",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            '[tool.mutmut]\nsource_paths = ["src/"]\nonly_mutate = ["src/api/*", 1]\n',
+            TypeError,
+            "mutmut only_mutate must contain only strings",
+        ),
+        id="non-string-only-mutate-entry",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            '[tool.mutmut]\nsource_paths = ["src/"]\ndo_not_mutate = false\n',
+            TypeError,
+            "mutmut do_not_mutate must be a string or an array of strings",
+        ),
+        id="scalar-do-not-mutate",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "pyproject.toml",
+            '[tool.mutmut]\nsource_paths = ["src/"]\ndo_not_mutate = ["src/tests/*", 1]\n',
+            TypeError,
+            "mutmut do_not_mutate must contain only strings",
+        ),
+        id="non-string-do-not-mutate-entry",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "setup.cfg",
+            "[mutmut]\n",
+            ValueError,
+            "mutmut source_paths must contain at least one path",
+        ),
+        id="setup-cfg-missing-source-paths",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "setup.cfg",
+            "[mutmut]\nsource_paths =\n",
+            ValueError,
+            "mutmut source_paths must contain at least one path",
+        ),
+        id="setup-cfg-empty-source-paths",
+    ),
+    pytest.param(
+        InvalidMutmutScopeCase(
+            "setup.cfg",
+            "[mutmut\nsource_paths = src/\n",
+            configparser.Error,
+            "setup.cfg",
+        ),
+        id="malformed-setup-cfg",
+    ),
+]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class InvalidScopeTestContext:
     """Fixtures needed by invalid mutmut scope configuration cases."""
 
@@ -72,6 +221,24 @@ class TestFilesToModuleGlobs:
         )
         assert globs == ["mypkg.*"], (
             "__init__.py should map to its package glob with duplicates collapsed"
+        )
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "src/pkg/conftest.py",
+            "src/pkg/test_calc.py",
+            "src/pkg/calc_test.py",
+            "src/pkg/tests/helper.py",
+            "src/pkg/test/helper.py",
+        ],
+    )
+    def test_conventional_test_files_are_not_mutable(self, path: str) -> None:
+        """Conventional test modules are excluded inside source paths."""
+        scope = run_mutmut.MutmutScope(source_paths=("src/",))
+
+        assert run_mutmut.files_to_module_globs(path, "src/", scope) == [], (
+            f"conventional test path {path} must not produce a mutant glob"
         )
 
     def test_non_python_and_bare_prefix_are_ignored(self) -> None:
@@ -137,14 +304,16 @@ class TestFilesToModuleGlobs:
         globs = run_mutmut.files_to_module_globs("src/pkg/calc.py", "src/", scope)
         assert globs == [], "only_mutate patterns must match the full relative path"
 
-    def test_configured_source_paths_preserve_test_like_module_names(self) -> None:
-        """Mutmut source configuration overrides filename and directory hints."""
+    def test_test_like_substrings_do_not_exclude_production_modules(self) -> None:
+        """Only conventional test names are excluded, not incidental substrings."""
         scope = run_mutmut.MutmutScope(source_paths=("src/",))
         globs = run_mutmut.files_to_module_globs(
-            "src/pkg/request_test.py src/pkg/tests/helpers.py", "src/", scope
+            "src/pkg/contest.py src/pkg/latest.py src/pkg/attestation.py",
+            "src/",
+            scope,
         )
-        assert globs == ["pkg.request_test.*", "pkg.tests.helpers.*"], (
-            "modules included by source_paths must remain mutable regardless of name"
+        assert globs == ["pkg.contest.*", "pkg.latest.*", "pkg.attestation.*"], (
+            "modules whose names merely contain 'test' must remain mutable"
         )
 
     def test_file_outside_prefix_keeps_full_module_path(self) -> None:
@@ -190,130 +359,22 @@ class TestMutmutScopeConfig:
             source_paths=("src/",), do_not_mutate=("src/tests/*",)
         )
 
-    @pytest.mark.parametrize(
-        ("contents", "expected_type", "expected_message"),
-        [
-            pytest.param(
-                None,
-                ValueError,
-                "mutmut configuration must define source_paths",
-                id="missing-configuration",
-            ),
-            pytest.param(
-                "[tool.mutmut]\n",
-                ValueError,
-                "mutmut source_paths must contain at least one path",
-                id="missing-source-paths",
-            ),
-            pytest.param(
-                "[tool.mutmut]\nsource_paths = []\n",
-                ValueError,
-                "mutmut source_paths must contain at least one path",
-                id="empty-source-paths",
-            ),
-            pytest.param(
-                "tool = 1\n",
-                TypeError,
-                "pyproject.toml [tool] must be a table",
-                id="non-table-tool-setting",
-            ),
-            pytest.param(
-                "[tool]\nmutmut = 1\n",
-                TypeError,
-                "pyproject.toml [tool.mutmut] must be a table",
-                id="non-table-mutmut-setting",
-            ),
-            pytest.param(
-                '[tool.mutmut]\nsource_paths = ["src/", 1]\n',
-                TypeError,
-                "mutmut source_paths must contain only strings",
-                id="non-string-source-path",
-            ),
-            pytest.param(
-                "[tool.mutmut]\nsource_paths = 1\n",
-                TypeError,
-                "mutmut source_paths must be a string or an array of strings",
-                id="scalar-source-paths",
-            ),
-            pytest.param(
-                '[tool.mutmut]\nsource_paths = ["src/"]\nonly_mutate = true\n',
-                TypeError,
-                "mutmut only_mutate must be a string or an array of strings",
-                id="scalar-only-mutate",
-            ),
-            pytest.param(
-                '[tool.mutmut]\nsource_paths = ["src/"]\n'
-                'only_mutate = ["src/api/*", 1]\n',
-                TypeError,
-                "mutmut only_mutate must contain only strings",
-                id="non-string-only-mutate-entry",
-            ),
-            pytest.param(
-                '[tool.mutmut]\nsource_paths = ["src/"]\ndo_not_mutate = false\n',
-                TypeError,
-                "mutmut do_not_mutate must be a string or an array of strings",
-                id="scalar-do-not-mutate",
-            ),
-            pytest.param(
-                '[tool.mutmut]\nsource_paths = ["src/"]\n'
-                'do_not_mutate = ["src/tests/*", 1]\n',
-                TypeError,
-                "mutmut do_not_mutate must contain only strings",
-                id="non-string-do-not-mutate-entry",
-            ),
-        ],
-    )
-    def test_rejects_invalid_pyproject_scope_configuration(
+    @pytest.mark.parametrize("case", INVALID_MUTMUT_SCOPE_CASES)
+    def test_rejects_invalid_scope_configuration(
         self,
         tmp_path: Path,
-        contents: str | None,
-        expected_type: type[Exception],
-        expected_message: str,
+        case: InvalidMutmutScopeCase,
     ) -> None:
-        """Invalid or missing pyproject scope settings fail with context."""
-        if contents is not None:
-            (tmp_path / "pyproject.toml").write_text(contents, encoding="utf-8")
+        """Invalid or missing mutmut scope settings fail with context."""
+        if case.config_name is not None and case.contents is not None:
+            (tmp_path / case.config_name).write_text(case.contents, encoding="utf-8")
 
-        with pytest.raises(expected_type) as excinfo:
+        with pytest.raises(case.expected_type) as excinfo:
             run_mutmut._load_mutmut_scope(tmp_path)
 
-        assert expected_message in str(excinfo.value), (
+        assert case.expected_message in str(excinfo.value), (
             "scope configuration errors should name the invalid setting"
         )
-
-    def test_rejects_malformed_pyproject_toml(self, tmp_path: Path) -> None:
-        """Malformed pyproject TOML fails instead of yielding an empty scope."""
-        (tmp_path / "pyproject.toml").write_text(
-            '[tool.mutmut\nsource_paths = ["src/"]\n', encoding="utf-8"
-        )
-
-        with pytest.raises(tomllib.TOMLDecodeError):
-            run_mutmut._load_mutmut_scope(tmp_path)
-
-    @pytest.mark.parametrize(
-        "contents",
-        [
-            pytest.param("[mutmut]\n", id="missing-source-paths"),
-            pytest.param("[mutmut]\nsource_paths =\n", id="empty-source-paths"),
-        ],
-    )
-    def test_rejects_missing_or_empty_setup_cfg_source_paths(
-        self, tmp_path: Path, contents: str
-    ) -> None:
-        """setup.cfg must also define at least one source path."""
-        (tmp_path / "setup.cfg").write_text(contents, encoding="utf-8")
-
-        with pytest.raises(ValueError, match="source_paths"):
-            run_mutmut._load_mutmut_scope(tmp_path)
-
-    def test_rejects_malformed_setup_cfg(self, tmp_path: Path) -> None:
-        """Malformed setup.cfg syntax fails instead of yielding an empty scope."""
-        (tmp_path / "setup.cfg").write_text(
-            "[mutmut\nsource_paths = src/\n", encoding="utf-8"
-        )
-
-        with pytest.raises(configparser.Error):
-            run_mutmut._load_mutmut_scope(tmp_path)
 
 
 class TestParseResults:
@@ -551,6 +612,31 @@ class TestMainEntry:
         )
 
     @POSIX_SHIMS_ONLY
+    def test_scoped_run_applies_configured_include_and_exclude_filters(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_uv: Path
+    ) -> None:
+        """The CLI passes only globs allowed by the caller's config."""
+        self._prepare(tmp_path, monkeypatch)
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.mutmut]\n"
+            'source_paths = ["src/"]\n'
+            'only_mutate = ["src/pkg/api/*"]\n'
+            'do_not_mutate = ["src/pkg/api/tests/*"]\n',
+            encoding="utf-8",
+        )
+        monkeypatch.setenv(
+            "INPUT_FILES",
+            "src/pkg/api/client.py src/pkg/api/tests/helper.py src/pkg/models/data.py",
+        )
+
+        run_mutmut.app([])
+
+        run_arguments = fake_uv.read_text(encoding="utf-8").splitlines()[0].split()
+        assert run_arguments[-2:] == ["run", "pkg.api.client.*"], (
+            "only the included and non-excluded source module should reach mutmut"
+        )
+
+    @POSIX_SHIMS_ONLY
     def test_full_run_does_not_load_changed_file_scope(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_uv: Path
     ) -> None:
@@ -602,7 +688,7 @@ class TestMainEntry:
         """Mutmut sees no workflow inputs and the caller environment is restored.
 
         Reproduces shared-actions#369: the caller sets
-        ``INPUT_MODULE_PREFIX_STRIP=""``; without sanitisation that value
+        ``INPUT_MODULE_PREFIX_STRIP=""``; without sanitization that value
         reaches mutmut's in-process pytest baseline and breaks tests that
         read the ambient environment. A separate sentinel proves unrelated
         variables remain available to the baseline.
@@ -646,146 +732,78 @@ class TestMainEntry:
                 f"{name} should be restored for later calls"
             )
 
-    @pytest.mark.parametrize(
-        "config_case",
-        [
-            pytest.param(
-                (None, None, "mutmut configuration must define source_paths"),
-                id="missing-configuration",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    "[tool.mutmut]\n",
-                    "mutmut source_paths must contain at least one path",
-                ),
-                id="missing-source-paths",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    "[tool.mutmut]\nsource_paths = []\n",
-                    "mutmut source_paths must contain at least one path",
-                ),
-                id="empty-source-paths",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    '[tool.mutmut\nsource_paths = ["src/"]\n',
-                    "Expected ']'",
-                ),
-                id="malformed-pyproject-toml",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    "tool = 1\n",
-                    "pyproject.toml [tool] must be a table",
-                ),
-                id="non-table-tool-setting",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    "[tool]\nmutmut = 1\n",
-                    "pyproject.toml [tool.mutmut] must be a table",
-                ),
-                id="non-table-mutmut-setting",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    "[tool.mutmut]\nsource_paths = 1\n",
-                    "mutmut source_paths must be a string or an array of strings",
-                ),
-                id="scalar-source-paths",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    '[tool.mutmut]\nsource_paths = ["src/", 1]\n',
-                    "mutmut source_paths must contain only strings",
-                ),
-                id="non-string-source-path",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    '[tool.mutmut]\nsource_paths = ["src/"]\nonly_mutate = true\n',
-                    "mutmut only_mutate must be a string or an array of strings",
-                ),
-                id="scalar-only-mutate",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    (
-                        '[tool.mutmut]\nsource_paths = ["src/"]\n'
-                        'only_mutate = ["src/api/*", 1]\n'
-                    ),
-                    "mutmut only_mutate must contain only strings",
-                ),
-                id="non-string-only-mutate-entry",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    '[tool.mutmut]\nsource_paths = ["src/"]\ndo_not_mutate = false\n',
-                    "mutmut do_not_mutate must be a string or an array of strings",
-                ),
-                id="scalar-do-not-mutate",
-            ),
-            pytest.param(
-                (
-                    "pyproject.toml",
-                    (
-                        '[tool.mutmut]\nsource_paths = ["src/"]\n'
-                        'do_not_mutate = ["src/tests/*", 1]\n'
-                    ),
-                    "mutmut do_not_mutate must contain only strings",
-                ),
-                id="non-string-do-not-mutate-entry",
-            ),
-            pytest.param(
-                (
-                    "setup.cfg",
-                    "[mutmut]\n",
-                    "mutmut source_paths must contain at least one path",
-                ),
-                id="setup-cfg-missing-source-paths",
-            ),
-            pytest.param(
-                (
-                    "setup.cfg",
-                    "[mutmut]\nsource_paths =\n",
-                    "mutmut source_paths must contain at least one path",
-                ),
-                id="setup-cfg-empty-source-paths",
-            ),
-            pytest.param(
-                (
-                    "setup.cfg",
-                    "[mutmut\nsource_paths = src/\n",
-                    "setup.cfg",
-                ),
-                id="malformed-setup-cfg",
-            ),
-        ],
-    )
+    @pytest.mark.parametrize("exit_code", [0, 7], ids=["success", "failure"])
+    def test_mutation_runner_receives_filtered_environment_copy(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        exit_code: int,
+    ) -> None:
+        """The injectable runner receives a filtered child-only environment."""
+        monkeypatch.setenv("INPUT_MODULE_PREFIX_STRIP", "")
+        monkeypatch.setenv("MUTMUT_TEST_SENTINEL", "keep-me")
+        received_command: list[str] | None = None
+        received_env: dict[str, str] | None = None
+
+        def runner(command: list[str], env: dict[str, str]) -> int:
+            """Capture the process inputs and return the chosen exit code."""
+            nonlocal received_command, received_env
+            received_command = command
+            received_env = env
+            return exit_code
+
+        if exit_code:
+            with pytest.raises(SystemExit) as excinfo:
+                run_mutmut._run_mutation_testing([], "3.6.0", "", runner=runner)
+            assert excinfo.value.code == exit_code, (
+                "the injected process runner's failure code should propagate"
+            )
+        else:
+            run_mutmut._run_mutation_testing([], "3.6.0", "", runner=runner)
+
+        assert received_command is not None, "the runner should receive a command"
+        assert received_env is not None, "the runner should receive an env mapping"
+        assert received_env is not os.environ, (
+            "the runner should receive a child-only environment copy"
+        )
+        assert "INPUT_MODULE_PREFIX_STRIP" not in received_env, (
+            "workflow input values must be removed from the child environment"
+        )
+        assert received_env.get("MUTMUT_TEST_SENTINEL") == "keep-me", (
+            "unrelated variables must remain available to the baseline"
+        )
+        assert os.environ["INPUT_MODULE_PREFIX_STRIP"] == "", (
+            "filtering the child environment must not alter the process environment"
+        )
+        assert received_command == [
+            "uv",
+            "run",
+            "--with",
+            "mutmut==3.6.0",
+            "mutmut",
+            "run",
+        ], "the injected runner should receive the complete mutmut run command"
+        expected_outcome = "failed" if exit_code else "completed"
+        captured = capsys.readouterr()
+        assert f"mutation_mutmut_outcome={expected_outcome}" in captured.out, (
+            "the run outcome should use a bounded status value"
+        )
+        assert "mutation_mutmut_run_duration_seconds=" in captured.out, (
+            "the process boundary should report its elapsed duration"
+        )
+
+    @pytest.mark.parametrize("case", INVALID_MUTMUT_SCOPE_CASES)
     def test_invalid_scope_fails_before_test_only_short_circuit(
         self,
         invalid_scope_context: InvalidScopeTestContext,
-        config_case: tuple[str | None, str | None, str],
+        case: InvalidMutmutScopeCase,
     ) -> None:
         """Invalid scope config fails clearly before a changed-file no-op."""
         project_dir = invalid_scope_context.project_dir
-        config_name, contents, expected_error = config_case
         (project_dir / "pyproject.toml").unlink(missing_ok=True)
         (project_dir / "setup.cfg").unlink(missing_ok=True)
-        if config_name is not None and contents is not None:
-            (project_dir / config_name).write_text(contents, encoding="utf-8")
-
+        if case.config_name is not None and case.contents is not None:
+            (project_dir / case.config_name).write_text(case.contents, encoding="utf-8")
         with pytest.raises(SystemExit) as excinfo:
             run_mutmut.app([])
 
@@ -796,15 +814,22 @@ class TestMainEntry:
         assert "Could not load mutmut source configuration" in captured.err, (
             "invalid scope configuration should produce a clear error"
         )
-        assert expected_error in captured.err, (
-            f"the error should identify the invalid configuration: {expected_error}"
+        assert case.expected_message in captured.err, (
+            f"the error should identify the invalid configuration: {case.expected_message}"
+        )
+        assert "mutation_mutmut_outcome=configuration_error" in captured.out, (
+            "invalid scope configuration should emit a bounded outcome"
         )
         assert not invalid_scope_context.fake_uv.exists(), (
             "invalid configuration must fail before invoking uv"
         )
 
     def test_test_only_scope_short_circuits_with_summary(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_uv: Path
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        fake_uv: Path,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """A test-only change window skips mutmut and notes the no-op.
 
@@ -825,6 +850,10 @@ class TestMainEntry:
         )
         assert "no mutable source" in summary_file.read_text(encoding="utf-8"), (
             "the job summary should record the graceful no-op"
+        )
+        captured = capsys.readouterr()
+        assert "mutation_mutmut_outcome=skipped_no_mutable_source" in captured.out, (
+            "a no-source run should emit a bounded skip outcome"
         )
 
     def test_scope_without_python_files_short_circuits(

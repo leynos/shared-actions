@@ -282,7 +282,7 @@ jobs:
 
       - name: Install mdtablefix
         if: ${{ inputs.install-mdtablefix == 'true' }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@cb78d02bdaf5dd3b71b746b29a6f78b07a79660b
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@861fc3083a5a29ead144b52f65a0955251794d5e
         with:
           version: ${{ inputs.mdtablefix-version }}
           sha256: ${{ inputs.mdtablefix-sha256 }}

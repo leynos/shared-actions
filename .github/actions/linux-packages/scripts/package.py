@@ -274,8 +274,9 @@ def _release(release: str | None) -> str:
 
 def _architecture(arch: str | None, target: str) -> str:
     """Return the nFPM architecture for *arch* or *target*."""
+    cleaned = _clean(arch)
     try:
-        return (arch or nfpm_arch_for_target(target)).strip()
+        return cleaned or nfpm_arch_for_target(target)
     except UnsupportedTargetError as exc:
         raise PackagingError.unsupported_target(target) from exc
 

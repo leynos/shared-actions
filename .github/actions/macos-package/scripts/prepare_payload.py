@@ -23,14 +23,12 @@ from _utils import (
     remove_file,
     run_app,
 )
-from _volume_semantics import (
-    VolumeSemantics,
-    comparison_path,
-    probe_volume_semantics_in_scratch,
-)
+from _volume_semantics import comparison_path, probe_volume_semantics_in_scratch
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+
+    from _volume_semantics import VolumeSemantics
 
 app = configure_app()
 

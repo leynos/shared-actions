@@ -1441,7 +1441,7 @@ Bash completion or `dist/completions/_mytool|share/zsh/site-functions/_mytool`
 for Zsh.
 
 A source with no destination, or an empty destination, is installed beneath the
-prefix under the filename you supplied. Destinations are relative to the
+prefix under the supplied filename. Destinations are relative to the
 prefix, must name a file rather than a directory, and must not collide with the
 binary, man page, licence, or another additional file. Collision checks follow
 the payload volume's filename rules: a case-only alias is rejected on a

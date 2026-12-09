@@ -1433,18 +1433,19 @@ The `macos-package` action builds a macOS installer package from a compiled
 binary and, optionally, a man page and licence. It must run on a macOS runner.
 
 The binary, man page, and licence keep their existing `binary`, `manpage`, and
-`license-file` inputs. Use `additional-files` to install anything else beneath
-`install-prefix`, such as generated shell completions. Supply one mapping per
-line in the form `source|relative/destination`, for example
+`license-file` inputs. Use `additional-files` to install further regular files
+beneath `install-prefix`, such as generated shell completions. Each source must
+be an existing regular file. Supply one mapping per line in the form
+`source|relative/destination`, for example
 `dist/completions/mytool.bash|share/bash-completion/completions/mytool` for a
 Bash completion or `dist/completions/_mytool|share/zsh/site-functions/_mytool`
 for Zsh.
 
 A source with no destination, or an empty destination, is installed beneath the
-prefix under the supplied filename. Destinations are relative to the
-prefix, must name a file rather than a directory, and must not collide with the
-binary, man page, licence, or another additional file. Collision checks follow
-the payload volume's filename rules: a case-only alias is rejected on a
+prefix under the supplied filename. Destinations are relative to the prefix,
+must name a file rather than a directory, and must not collide with the binary,
+man page, licence, or another additional file. Collision checks follow the
+payload volume's filename rules: a case-only alias is rejected on a
 case-insensitive volume, and a canonically equivalent Unicode name is rejected
 on a normalization-insensitive volume. Source permissions are preserved.
 

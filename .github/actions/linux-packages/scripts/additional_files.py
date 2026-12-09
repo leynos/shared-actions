@@ -16,6 +16,14 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 
+def _non_blank(values: cabc.Iterable[str] | None) -> cabc.Iterator[str]:
+    """Yield stripped mapping text, skipping blank lines."""
+    for raw in values or ():
+        spec = raw.strip()
+        if spec:
+            yield spec
+
+
 def coerce_additional_files(value: str | None) -> list[str] | None:
     """Split *value* into non-blank ``source|destination`` lines.
 
@@ -38,7 +46,7 @@ def coerce_additional_files(value: str | None) -> list[str] | None:
     """
     if value is None:
         return None
-    specs = [line.strip() for line in value.splitlines() if line.strip()]
+    specs = list(_non_blank(value.splitlines()))
     return specs or None
 
 
@@ -49,6 +57,13 @@ def _parse_additional_file(spec: str) -> tuple[Path, str]:
         raise PackagingError.invalid_additional_file(
             spec, "expected 'source|destination'"
         )
+    return _mapping_parts(spec, source_text, destination_text)
+
+
+def _mapping_parts(
+    spec: str, source_text: str, destination_text: str
+) -> tuple[Path, str]:
+    """Validate and trim the two parts of one mapping."""
     source_text = source_text.strip()
     destination_text = destination_text.strip()
     if not source_text or not destination_text:
@@ -90,29 +105,46 @@ def _validate_additional_destination(spec: str, destination: str) -> str:
     return normalized
 
 
+def _paths_are_related(path: PurePosixPath, other: PurePosixPath) -> bool:
+    """Return whether one path equals or contains the other."""
+    return path == other or path in other.parents or other in path.parents
+
+
 def _destination_conflicts(destination: str, used: cabc.Iterable[str]) -> bool:
     """Return whether *destination* duplicates or contains an assigned path."""
     path = PurePosixPath(destination)
-    for other in used:
-        other_path = PurePosixPath(other)
-        if path == other_path:
-            return True
-        if path in other_path.parents or other_path in path.parents:
-            return True
-    return False
+    return any(_paths_are_related(path, PurePosixPath(other)) for other in used)
 
 
 def additional_source_paths(values: list[str] | None) -> list[Path]:
     """Return resolved additional sources without building package entries."""
     sources: list[Path] = []
-    for raw in values or []:
-        spec = raw.strip()
-        if not spec:
-            continue
+    for spec in _non_blank(values):
         source, _ = _parse_additional_file(spec)
         resolved, _ = _resolve_additional_source(spec, source)
         sources.append(resolved)
     return sources
+
+
+def _file_mode(mode: int) -> str:
+    """Return *mode* as an nFPM octal string, preserving special bits."""
+    width = 5 if mode > 0o777 else 4
+    return format(mode, f"0{width}o")
+
+
+def _additional_entry(spec: str, used: set[str]) -> dict[str, typ.Any]:
+    """Return one nFPM entry for *spec*, recording its destination."""
+    source, destination = _parse_additional_file(spec)
+    resolved, mode = _resolve_additional_source(spec, source)
+    install_path = _validate_additional_destination(spec, destination)
+    if _destination_conflicts(install_path, used):
+        raise PackagingError.additional_destination_collision(spec, install_path)
+    used.add(install_path)
+    return {
+        "src": resolved.as_posix(),
+        "dst": install_path,
+        "file_info": {"mode": _file_mode(mode)},
+    }
 
 
 def build_additional_entries(
@@ -161,26 +193,7 @@ def build_additional_entries(
     '/usr/share/additional_files.py'
     """
     used = {posixpath.normpath(entry) for entry in reserved_destinations}
-    entries: list[dict[str, typ.Any]] = []
-    for raw in values or []:
-        spec = raw.strip()
-        if not spec:
-            continue
-        source, destination = _parse_additional_file(spec)
-        resolved, mode = _resolve_additional_source(spec, source)
-        install_path = _validate_additional_destination(spec, destination)
-        if _destination_conflicts(install_path, used):
-            raise PackagingError.additional_destination_collision(spec, install_path)
-        used.add(install_path)
-        width = 5 if mode > 0o777 else 4
-        entries.append(
-            {
-                "src": resolved.as_posix(),
-                "dst": install_path,
-                "file_info": {"mode": format(mode, f"0{width}o")},
-            }
-        )
-    return entries
+    return [_additional_entry(spec, used) for spec in _non_blank(values)]
 
 
 __all__ = [

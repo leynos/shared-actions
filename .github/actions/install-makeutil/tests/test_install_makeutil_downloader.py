@@ -38,10 +38,9 @@ class _StubHttpsHandler(urllib.request.BaseHandler):
         headers = email.message.Message()
         if location:
             headers["Location"] = location
-        response = urllib.response.addinfourl(
+        return urllib.response.addinfourl(
             io.BytesIO(body), headers, req.full_url, status
         )
-        return response
 
 
 class TestHttpsOnly:

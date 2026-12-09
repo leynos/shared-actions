@@ -135,7 +135,7 @@ class FeatureSelection:
     all_targets: bool
     doctests: bool
     allow_no_tests: bool
-    extra_cargo_args: tuple[str, ...]
+    extra_cargo_args: tuple[str, ...] = ()
     build_only: bool = False
 
 

@@ -41,7 +41,6 @@ class _StubHttpsHandler(urllib.request.BaseHandler):
         response = urllib.response.addinfourl(
             io.BytesIO(body), headers, req.full_url, status
         )
-        response.msg = "stub"  # ty: ignore[missing-attribute]
         return response
 
 
@@ -88,10 +87,13 @@ class TestHttpsOnlyRedirects:
     def test_the_opener_still_follows_redirects(self) -> None:
         """Redirects stay enabled, because release assets redirect to a CDN."""
         opener = makeutil_verify._https_only_opener()
+        # ``OpenerDirector`` keeps its handlers in ``__dict__``; typeshed does
+        # not declare the attribute, so read it where the object stores it.
+        handlers = vars(opener)["handlers"]
 
         assert any(
             isinstance(handler, urllib.request.HTTPRedirectHandler)
-            for handler in opener.handlers  # ty: ignore[missing-attribute]
+            for handler in handlers
         )
 
     def test_the_default_downloader_uses_the_validating_opener(

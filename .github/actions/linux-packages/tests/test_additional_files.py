@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 import _packaging_utils as pkg_utils
 import package_contents as contents_script
 import pytest
+import yaml
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from plumbum import local
@@ -576,13 +577,18 @@ def test_script_accepts_multiline_additional_files(
         ]
     )
     if source == "cli":
-        cli_args = ["--additional-files", mapping]
+        cli_args = ["--license", "MIT", "--additional-files", mapping]
         extra_env: dict[str, str] = {}
     else:
         cli_args = []
-        extra_env = {"INPUT_ADDITIONAL_FILES": mapping}
+        extra_env = {"INPUT_ADDITIONAL_FILES": mapping, "INPUT_LICENSE": "MIT"}
 
     _run_packaging_script(synthetic_project, cli_args=cli_args, extra_env=extra_env)
+
+    config = yaml.safe_load(
+        (synthetic_project.root / "dist" / "nfpm.yaml").read_text(encoding="utf-8")
+    )
+    assert config["license"] == "MIT", "licence input should reach the manifest"
 
     debs = list((synthetic_project.root / "dist").glob("*.deb"))
     assert len(debs) == 1, f"expected one deb, found {debs}"

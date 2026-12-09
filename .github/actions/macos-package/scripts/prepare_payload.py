@@ -171,7 +171,7 @@ class _VolumeSemantics:
     normalize_unicode: bool
 
 
-def probe_volume_semantics(directory: Path) -> _VolumeSemantics:
+def probe_volume_semantics_in_scratch(directory: Path) -> _VolumeSemantics:
     """Return the filename comparison rules of ``directory``'s filesystem."""
     with tempfile.TemporaryDirectory(
         dir=directory, prefix="MacosPackageProbe"
@@ -393,7 +393,7 @@ def main(
     specs = _split_additional_specs(additional_files)
     extras: list[_AdditionalFile] = []
     if specs:
-        semantics = probe_volume_semantics(work_dir)
+        semantics = probe_volume_semantics_in_scratch(work_dir)
         extras = _prepare_additional_files(
             specs, destination_prefix, reserved, semantics=semantics
         )

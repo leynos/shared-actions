@@ -289,10 +289,10 @@ per line.
 5. Copy each file with `shutil.copy2`, preserving its mode.
 
 Collision comparisons use the payload filesystem's semantics.
-`probe_volume_semantics()` creates temporary entries in an isolated temporary
-directory on the same volume, runs only when `additional-files` is non-empty,
-and reports whether the filesystem compares names case-insensitively and
-whether it treats canonically equivalent Unicode names as the same file.
+`probe_volume_semantics_in_scratch()` creates temporary entries in an isolated
+temporary directory on the same volume, runs only when `additional-files` is
+non-empty, and reports whether the filesystem compares names case-insensitively
+and whether it treats canonically equivalent Unicode names as the same file.
 Comparison keys apply NFC normalization and case folding when the probe reports
 those rules, so a case-only or composed/decomposed alias cannot overwrite a
 staged file on APFS. The macOS `rust-toy-app` lane expands the built product

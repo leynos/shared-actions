@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from test_support.cyclopts_app_support import _invoke_cyclopts_successfully
 from workflow_scripts import mutation_run_mutmut as run_mutmut
 
 if sys.platform == "win32":
@@ -64,7 +65,7 @@ def test_real_mutmut_scopes_source_and_skips_excluded_only_changes(
     repository = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix=".mutmut-e2e-", dir=repository) as work:
         monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(Path(work) / ".venv"))
-        run_mutmut.app([])
+        _invoke_cyclopts_successfully(run_mutmut.app, [])
 
         mutant_names = [
             line.split(":", maxsplit=1)[0].strip()
@@ -77,7 +78,7 @@ def test_real_mutmut_scopes_source_and_skips_excluded_only_changes(
         )
 
         monkeypatch.setenv("INPUT_FILES", "src/pkg/tests/test_helper.py")
-        run_mutmut.app([])
+        _invoke_cyclopts_successfully(run_mutmut.app, [])
 
     assert results_path.read_text(encoding="utf-8") == "", (
         "an excluded-only change should replace results with an empty file"

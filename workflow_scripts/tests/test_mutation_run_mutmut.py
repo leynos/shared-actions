@@ -318,15 +318,23 @@ class TestFilesToModuleGlobs:
 
     def test_file_outside_prefix_keeps_full_module_path(self) -> None:
         """A file outside the strip prefix is translated without stripping."""
-        assert run_mutmut.files_to_module_globs("other/mod.py", "src/") == [
-            "other.mod.*"
-        ], "files outside the prefix should keep their full module path"
+        assert run_mutmut.files_to_module_globs(
+            "other/mod.py",
+            "src/",
+            run_mutmut.MutmutScope(source_paths=(".",)),
+        ) == ["other.mod.*"], (
+            "files outside the prefix should keep their full module path"
+        )
 
     def test_prefix_strip_removes_only_trailing_separator(self) -> None:
         """Only the trailing separator is stripped; leading ones are kept."""
-        assert run_mutmut.files_to_module_globs("src/mod.py", "/src/") == [
-            "src.mod.*"
-        ], "a leading slash in the prefix must not strip the file's own prefix"
+        assert run_mutmut.files_to_module_globs(
+            "src/mod.py",
+            "/src/",
+            run_mutmut.MutmutScope(source_paths=("src/",)),
+        ) == ["src.mod.*"], (
+            "a leading slash in the prefix must not strip the file's own prefix"
+        )
 
 
 class TestMutmutScopeConfig:
@@ -629,7 +637,7 @@ class TestMainEntry:
             "src/pkg/api/client.py src/pkg/api/tests/helper.py src/pkg/models/data.py",
         )
 
-        run_mutmut.app([])
+        _invoke_cyclopts_successfully(run_mutmut.app, [])
 
         run_arguments = fake_uv.read_text(encoding="utf-8").splitlines()[0].split()
         assert run_arguments[-2:] == ["run", "pkg.api.client.*"], (
@@ -644,7 +652,7 @@ class TestMainEntry:
         self._prepare(tmp_path, monkeypatch)
         (tmp_path / "pyproject.toml").unlink()
 
-        run_mutmut.app([])
+        _invoke_cyclopts_successfully(run_mutmut.app, [])
 
         run_lines = fake_uv.read_text(encoding="utf-8").splitlines()
         assert run_lines[0].split()[-2:] == ["mutmut", "run"], (
@@ -714,7 +722,7 @@ class TestMainEntry:
                 "mutmut's failure code should still propagate"
             )
         else:
-            run_mutmut.app([])
+            _invoke_cyclopts_successfully(run_mutmut.app, [])
 
         env_dump = (tmp_path / "uv-env.txt").read_text(encoding="utf-8")
         leaked = [line for line in env_dump.splitlines() if line.startswith("INPUT_")]
@@ -841,7 +849,7 @@ class TestMainEntry:
         monkeypatch.setenv(
             "INPUT_FILES", "src/mypkg/tests/test_post_turn_quality_stop_hook.py"
         )
-        run_mutmut.app([])
+        _invoke_cyclopts_successfully(run_mutmut.app, [])
         assert not fake_uv.exists(), (
             "uv should never be invoked when the scope has no mutable source"
         )

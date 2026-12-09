@@ -456,7 +456,6 @@ def main(
     arch: str | None = None,
     maintainer: str | None = None,
     homepage: str | None = None,
-    license_: typ.Annotated[str | None, Parameter(env_var="INPUT_LICENSE")] = None,
     section: str | None = None,
     description: str | None = None,
     man_paths: typ.Annotated[
@@ -464,6 +463,9 @@ def main(
     ] = None,
     man_section: str | None = None,
     man_stage: Path | None = None,
+    additional_files: typ.Annotated[
+        str | None, Parameter(env_var="INPUT_ADDITIONAL_FILES")
+    ] = None,
     outdir: Path | None = None,
     binary_dir: Path | None = None,
     config_out: typ.Annotated[
@@ -501,7 +503,7 @@ def main(
             man_section=(man_section or "1").strip() or "1",
             man_stage=paths.man_stage,
             additional_files=package_contents.coerce_additional_files(
-                "INPUT_ADDITIONAL_FILES"
+                "INPUT_ADDITIONAL_FILES", override=additional_files
             ),
         )
     )
@@ -509,7 +511,7 @@ def main(
         section=_clean(section),
         maintainer=_clean(maintainer),
         homepage=_clean(homepage),
-        license=_clean(license_),
+        license=_clean(os.environ.get("INPUT_LICENSE")),
         description=_clean(description),
     )
     config = _build_config(

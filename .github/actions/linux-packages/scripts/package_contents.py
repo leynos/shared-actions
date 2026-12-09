@@ -226,28 +226,33 @@ def _destination_conflicts(destination: str, used: typ.Iterable[str]) -> bool:
     return False
 
 
-def coerce_additional_files(env_var: str) -> list[str] | None:
-    """Return non-blank ``source|destination`` lines from *env_var*.
+def coerce_additional_files(
+    env_var: str, *, override: str | None = None
+) -> list[str] | None:
+    """Return non-blank ``source|destination`` lines from *env_var* or *override*.
 
     Parameters
     ----------
     env_var : str
         Environment variable holding one mapping per line.
+    override : str | None, optional
+        Scalar command-line value that takes precedence over the environment.
 
     Returns
     -------
     list[str] | None
-        Stripped non-blank lines, or ``None`` when the variable is unset or
-        holds no mappings.
+        Stripped non-blank lines, or ``None`` when neither source has content.
 
     Examples
     --------
     >>> os.environ["TOY_FILES"] = "dist/toy.bash|/usr/share/toy.bash"
     >>> coerce_additional_files("TOY_FILES")
     ['dist/toy.bash|/usr/share/toy.bash']
+    >>> coerce_additional_files("TOY_FILES", override="other|/usr/share/other")
+    ['other|/usr/share/other']
     >>> del os.environ["TOY_FILES"]
     """
-    raw = os.environ.get(env_var)
+    raw = override if override is not None else os.environ.get(env_var)
     if raw is None:
         return None
     specs = [line.strip() for line in raw.splitlines() if line.strip()]

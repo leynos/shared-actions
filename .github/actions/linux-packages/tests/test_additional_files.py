@@ -27,6 +27,7 @@ packaging_script = pkg_utils.packaging_script
 
 TARGET = "x86_64-unknown-linux-gnu"
 COMPLETION_DESTINATION = "/usr/share/bash-completion/completions/toy"
+PACKAGE_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "package.py"
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
@@ -319,6 +320,11 @@ def test_build_additional_entries_rejects_malformed_spec(
             "must not start with '//'",
             ("/usr/bin/toy",),
         ),
+        (
+            lambda project: f"{project.completion}|/usr/bin/./toy",
+            "collides",
+            ("/usr/bin/toy",),
+        ),
     ],
 )
 def test_build_additional_entries_rejects_invalid_mappings(
@@ -431,15 +437,22 @@ def test_additional_file_installs_in_deb_and_rpm(
     glob_source.write_text("# glob-named completion\n", encoding="utf-8")
     glob_source.chmod(0o640)
     glob_destination = "/usr/share/bash-completion/completions/toy-glob"
+    executable = synthetic_project.root / "assets" / "toy-helper"
+    executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    executable.chmod(0o755)
+    executable_destination = "/usr/libexec/toy-helper"
     specs = [
         f"{synthetic_project.completion}|{COMPLETION_DESTINATION}",
         f"{glob_source}|{glob_destination}",
+        f"{executable}|{executable_destination}",
     ]
     expected = {
-        COMPLETION_DESTINATION: synthetic_project.completion.read_text(
-            encoding="utf-8"
+        COMPLETION_DESTINATION: (
+            synthetic_project.completion.read_text(encoding="utf-8"),
+            0o640,
         ),
-        glob_destination: glob_source.read_text(encoding="utf-8"),
+        glob_destination: (glob_source.read_text(encoding="utf-8"), 0o640),
+        executable_destination: (executable.read_text(encoding="utf-8"), 0o755),
     }
 
     _run_main(synthetic_project, specs, formats=["deb", "rpm"])
@@ -452,14 +465,69 @@ def test_additional_file_installs_in_deb_and_rpm(
 
     deb_entries = _deb_entries(debs[0])
     rpm_entries = _rpm_entries(rpms[0])
-    for destination, text in expected.items():
+    for destination, (text, mode) in expected.items():
         deb_bytes, deb_mode = deb_entries[destination]
         assert deb_bytes.decode("utf-8") == text
-        assert deb_mode == 0o640
+        assert deb_mode == mode
 
         rpm_bytes, rpm_mode = rpm_entries[destination]
         assert rpm_bytes.decode("utf-8") == text
-        assert rpm_mode == 0o640
+        assert rpm_mode == mode
+
+
+def _run_packaging_script(
+    project: SyntheticProject,
+    *,
+    cli_args: list[str],
+    extra_env: dict[str, str],
+) -> None:
+    """Run package.py as a subprocess with *cli_args* and *extra_env*."""
+    env = {
+        "INPUT_BIN_NAME": "toy",
+        "INPUT_VERSION": "0.1.0",
+        "INPUT_TARGET": TARGET,
+        "INPUT_FORMATS": "deb",
+        "INPUT_BINARY_DIR": "target",
+        "INPUT_OUTDIR": "dist",
+        "INPUT_CONFIG_PATH": "dist/nfpm.yaml",
+        **extra_env,
+    }
+    with local.cwd(project.root), local.env(**env):
+        run_cmd(local[sys.executable][str(PACKAGE_SCRIPT), *cli_args])
+
+
+@pytest.mark.skipif(shutil.which("nfpm") is None, reason="nfpm is not installed")
+@pytest.mark.parametrize("source", ["cli", "env"])
+def test_script_accepts_multiline_additional_files(
+    synthetic_project: SyntheticProject, source: str
+) -> None:
+    """The script CLI and action environment accept multiline mappings."""
+    first = synthetic_project.root / "assets" / "toy one.bash"
+    second = synthetic_project.root / "assets" / "toy two.bash"
+    first.write_text("first\n", encoding="utf-8")
+    second.write_text("second\n", encoding="utf-8")
+    first.chmod(0o640)
+    second.chmod(0o640)
+    mapping = "\n".join(
+        [
+            "assets/toy one.bash|/usr/share/bash-completion/completions/toy-one",
+            "assets/toy two.bash|/usr/share/bash-completion/completions/toy-two",
+        ]
+    )
+    if source == "cli":
+        cli_args = ["--additional-files", mapping]
+        extra_env: dict[str, str] = {}
+    else:
+        cli_args = []
+        extra_env = {"INPUT_ADDITIONAL_FILES": mapping}
+
+    _run_packaging_script(synthetic_project, cli_args=cli_args, extra_env=extra_env)
+
+    debs = list((synthetic_project.root / "dist").glob("*.deb"))
+    assert len(debs) == 1, f"expected one deb, found {debs}"
+    entries = _deb_entries(debs[0])
+    assert entries["/usr/share/bash-completion/completions/toy-one"][0] == b"first\n"
+    assert entries["/usr/share/bash-completion/completions/toy-two"][0] == b"second\n"
 
 
 _COMPONENTS = st.sampled_from(["bin", "share", "toy", "doc", "man", "extra"])

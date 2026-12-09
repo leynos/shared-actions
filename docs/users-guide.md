@@ -37,6 +37,8 @@ documents how to use the `install-nixie` action.
 - [Migrating to `install-clang-lld`](./migrating-to-setup-rust-clang-lld.md)
   – replacing a handwritten `apt-get install clang lld` step with
   `setup-rust`'s input.
+- [`linux-packages` README](../.github/actions/linux-packages/README.md)
+  – package inputs and the `additional-files` mapping format.
 - [`validate-linux-packages` README](../.github/actions/validate-linux-packages/README.md)
   – the full input table and sandbox store guidance.
 - [Migrating to registry image refresh in `validate-linux-packages`](./migrating-to-validate-linux-packages-image-refresh.md)
@@ -1295,6 +1297,33 @@ coverage process, keeping the inherited `PATH` after it. An executable that a
 test creates and then runs therefore resolves against the coverage environment
 and can import the project development dependencies that `uv sync` installed
 there.
+
+## `linux-packages` action
+
+`linux-packages` builds `.deb`, `.rpm` and other formats with nFPM. See the
+[action README](../.github/actions/linux-packages/README.md) for the full input
+table.
+
+### Installing additional files
+
+`additional-files` adds files such as generated shell completions to every
+package. Supply one `source|destination` mapping per line. Sources may be
+relative to `project-dir` or absolute; a symlink to a regular file is followed
+and outside sources are allowed. Destinations must be absolute and must not
+collide with, contain, or be contained by another packaged path. Each file
+keeps its source permission bits, and nFPM globbing is disabled so paths are
+treated literally.
+
+```yaml
+- uses: leynos/shared-actions/.github/actions/linux-packages@<sha>
+  with:
+    bin-name: rust-toy-app
+    version: 1.2.3
+    formats: deb,rpm
+    additional-files: |
+      dist/rust-toy-app.bash|/usr/share/bash-completion/completions/rust-toy-app
+      dist/_rust-toy-app|/usr/share/zsh/site-functions/_rust-toy-app
+```
 
 ## `validate-linux-packages` action
 

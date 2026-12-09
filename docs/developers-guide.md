@@ -213,6 +213,27 @@ input is separate from the Linux package test helper's `refresh_registry_image`
 option, which defaults to `false`; the Debian and RPM registry-image tests opt
 in, while the helper's default path does not pre-pull.
 
+### `linux-packages` content composition
+
+The Linux package helper is split across three modules:
+
+- `scripts/package.py` is the Cyclopts CLI and nFPM runner.
+- `scripts/package_contents.py` resolves the binary, licence, man pages and
+  caller-supplied `additional-files`, and builds the nFPM `contents` entries.
+- `scripts/packaging_errors.py` defines `PackagingError`.
+
+Additional sources are resolved strictly, their permission bits become the
+manifest mode, and destinations are rejected when they duplicate, contain, or
+are contained by an existing packaged path. The manifest sets
+`disable_globbing: true`, so validated source names with glob characters are
+literal.
+
+`tests/test_additional_files.py` builds packages from a synthetic project and
+inspects real `.deb` and `.rpm` payloads. The payload checks require `dpkg-deb`,
+`rpm2cpio` and `cpio`; the Linux coverage lane installs them. Subprocess tests
+run the script through `uv run`, exercising the same PEP 723 environment as the
+action.
+
 [`cmd_utils.py`](../cmd_utils.py) converts Plumbum process errors to
 `RunResult`; `_normalize_exit_code()` maps `None` or a value whose integer
 conversion raises `ValueError` to exit code `1`. `_run_handler()` converts a

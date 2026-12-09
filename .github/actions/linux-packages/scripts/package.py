@@ -444,6 +444,10 @@ def _write_config(config: dict[str, typ.Any], config_out: Path) -> None:
     print(f"Wrote {config_out}")
 
 
+# @codescene(disable:"Excess Number of Function Arguments")
+# main's keyword arguments are the stable CLI and environment contract for this
+# entry point. The issue adds one required input to a long-standing parameter
+# list that already exceeded the advisory threshold.
 @app.default
 def main(
     *,
@@ -456,6 +460,7 @@ def main(
     arch: str | None = None,
     maintainer: str | None = None,
     homepage: str | None = None,
+    license_: typ.Annotated[str | None, Parameter(env_var="INPUT_LICENSE")] = None,
     section: str | None = None,
     description: str | None = None,
     man_paths: typ.Annotated[
@@ -511,7 +516,7 @@ def main(
         section=_clean(section),
         maintainer=_clean(maintainer),
         homepage=_clean(homepage),
-        license=_clean(os.environ.get("INPUT_LICENSE")),
+        license=_clean(license_),
         description=_clean(description),
     )
     config = _build_config(

@@ -126,3 +126,19 @@ def test_action_install_step_resolves_from_external_checkout(tmp_path: Path) -> 
     assert install_path.is_dir(), (
         "Install nfpm action should exist under _self checkout"
     )
+
+
+def test_action_maps_additional_files_input() -> None:
+    """Ensure the additional-files input reaches the packaging environment."""
+    data = _load_action()
+    inputs = data["inputs"]
+    assert inputs["additional-files"]["default"] == ""
+
+    steps = data["runs"]["steps"]
+    package_step = next(
+        (step for step in steps if "package.py" in step.get("run", "")),
+        None,
+    )
+    assert package_step is not None, "Packaging step not found"
+    env = package_step["env"]
+    assert env["INPUT_ADDITIONAL_FILES"] == "${{ inputs.additional-files }}"

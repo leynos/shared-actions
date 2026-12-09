@@ -325,6 +325,16 @@ def test_build_additional_entries_rejects_malformed_spec(
             "collides",
             ("/usr/bin/toy",),
         ),
+        (
+            lambda project: f"{project.completion}|/usr/share/doc/toy/./copyright",
+            "collides",
+            ("/usr/share/doc/toy/copyright",),
+        ),
+        (
+            lambda project: f"{project.completion}|/usr/share/man/man1/./toy.1.gz",
+            "collides",
+            ("/usr/share/man/man1/toy.1.gz",),
+        ),
     ],
 )
 def test_build_additional_entries_rejects_invalid_mappings(
@@ -493,10 +503,13 @@ def _run_packaging_script(
         **extra_env,
     }
     with local.cwd(project.root), local.env(**env):
-        run_cmd(local[sys.executable][str(PACKAGE_SCRIPT), *cli_args])
+        run_cmd(local["uv"]["run", str(PACKAGE_SCRIPT), *cli_args])
 
 
-@pytest.mark.skipif(shutil.which("nfpm") is None, reason="nfpm is not installed")
+@pytest.mark.skipif(
+    shutil.which("nfpm") is None or shutil.which("uv") is None,
+    reason="nfpm or uv is not installed",
+)
 @pytest.mark.parametrize("source", ["cli", "env"])
 def test_script_accepts_multiline_additional_files(
     synthetic_project: SyntheticProject, source: str

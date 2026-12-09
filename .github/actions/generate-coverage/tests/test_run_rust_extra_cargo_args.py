@@ -131,6 +131,75 @@ def test_get_cargo_coverage_cmd_keeps_workspace_for_exclusions(
     assert args[3:6] == ["--workspace", "--exclude", "rustc-proxy"]
 
 
+def test_package_selection_args_forwards_only_selection_tokens(
+    run_rust_module: ModuleType,
+) -> None:
+    """The build-only warm-up receives Cargo selection, not report options."""
+    extra = (
+        "--config=profile.ci.inherits=dev",
+        "--exclude",
+        "fixture",
+        "--lcov",
+        "--package=coverage-helper",
+        "-p",
+        "other-crate",
+    )
+
+    selected = run_rust_module.package_selection_args(extra)
+
+    assert selected == [
+        "--exclude",
+        "fixture",
+        "--package=coverage-helper",
+        "-p",
+        "other-crate",
+    ]
+
+
+@pytest.mark.parametrize("use_nextest", [True, False], ids=["nextest", "cargo-test"])
+def test_build_only_keeps_workspace_for_exclusions(
+    run_rust_module: ModuleType,
+    *,
+    use_nextest: bool,
+) -> None:
+    """A warm-up exclusion refines the workspace selection it is given."""
+    args = run_rust_module.get_build_only_cmd(
+        "",
+        manifest_path=Path("Cargo.toml"),
+        target_dir=Path("target/llvm-cov-target"),
+        selection=_selection(
+            run_rust_module,
+            use_nextest=use_nextest,
+            extra_cargo_args=("--exclude", "rustc-proxy"),
+        ),
+    )
+
+    assert "--workspace" in args
+    assert args[-2:] == ["--exclude", "rustc-proxy"]
+
+
+@pytest.mark.parametrize("use_nextest", [True, False], ids=["nextest", "cargo-test"])
+def test_build_only_drops_workspace_for_package_selection(
+    run_rust_module: ModuleType,
+    *,
+    use_nextest: bool,
+) -> None:
+    """A warm-up package selector replaces the default workspace selection."""
+    args = run_rust_module.get_build_only_cmd(
+        "",
+        manifest_path=Path("Cargo.toml"),
+        target_dir=Path("target/llvm-cov-target"),
+        selection=_selection(
+            run_rust_module,
+            use_nextest=use_nextest,
+            extra_cargo_args=("--package", "coverage-helper"),
+        ),
+    )
+
+    assert "--workspace" not in args
+    assert args[-2:] == ["--package", "coverage-helper"]
+
+
 @_EXTRA_CARGO_ARGS_SETTINGS
 @given(tokens=st.lists(_CARGO_ARG_TOKEN, max_size=8))
 def test_parse_extra_cargo_args_round_trips_shell_quoted_tokens(

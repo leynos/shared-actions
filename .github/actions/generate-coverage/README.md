@@ -366,8 +366,11 @@ drop in coverage would silently lower the baseline. Three jobs avoid that:
 `cargo test --no-run` without nextest) under the environment
 `cargo llvm-cov show-env` prints and in the target directory `cargo llvm-cov`
 builds in. It does not use `cargo llvm-cov --no-run`, which means "report
-without running". The Baseline job and the warm-up cover Linux only: the cache
-key names `runner.os`.
+without running". Package-selection tokens from `extra-cargo-args` (`-p`,
+`--package`, `--exclude`) are forwarded to that build, and a package selector
+replaces its default `--workspace`, so the warm-up compiles the same packages
+as the later coverage run; report-only options stay with `cargo llvm-cov`. The
+Baseline job and the warm-up cover Linux only: the cache key names `runner.os`.
 
 `build-only` refuses `CARGO_LLVM_COV_TARGET_DIR`, `CARGO_LLVM_COV_BUILD_DIR` and
 `CARGO_BUILD_BUILD_DIR` in the environment, and a build directory that
@@ -652,10 +655,10 @@ leave a non-empty report of that format (`lcov` or `cobertura`) there.
 `cargo-wait-timeout` bounds it. The percentage, the ratchet (`with-ratchet`,
 `ratchet-floor`), the baseline, the artefact and the baseline hand-over all
 behave as for the built-in run. `features`, `all-features`, `all-targets`,
-`doctests`, `with-cucumber-rs` and `build-only` are refused with the command,
-because it would ignore them; `format` other than `lcov` or `cobertura` is
-refused, because the action reads the percentage from the report. The Python
-half of a mixed project is not affected.
+`doctests`, `extra-cargo-args`, `with-cucumber-rs` and `build-only` are refused
+with the command, because it would ignore them; `format` other than `lcov` or
+`cobertura` is refused, because the action reads the percentage from the
+report. The Python half of a mixed project is not affected.
 
 The `ratchet-floor` input (a number from 0 to 100 with at most two decimal
 places, default `85`) relaxes this for a baseline above the floor. There the

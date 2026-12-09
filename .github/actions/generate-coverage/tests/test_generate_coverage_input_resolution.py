@@ -158,3 +158,32 @@ def test_explicit_inputs_win_over_the_mapping(run_rust: ModuleType) -> None:
     assert selection.features == "from-cli"
     assert selection.all_targets is False
     assert selection.extra_cargo_args == ("--package", "cli-crate")
+
+
+def test_an_explicitly_empty_cli_string_overrides_the_environment(
+    run_rust: ModuleType,
+) -> None:
+    """An empty CLI value selects nothing, matching ``extra-cargo-args``.
+
+    Direct CLI callers can now tell ``None`` (no option) from ``""`` (an
+    explicit empty value); the composite action passes these inputs through
+    the environment and so keeps the historical fallback.
+    """
+    env = {
+        "INPUT_FEATURES": "ambient",
+        "INPUT_CUCUMBER_RS_FEATURES": "ambient/features",
+        "INPUT_CUCUMBER_RS_ARGS": "--tag ambient",
+    }
+    raw = _raw_inputs(
+        run_rust,
+        features="",
+        cucumber_rs_features="",
+        cucumber_rs_args="",
+    )
+
+    selection = run_rust._resolve_features(raw, env)
+    cucumber = run_rust._resolve_cucumber(raw, env)
+
+    assert selection.features == ""
+    assert cucumber.features == ""
+    assert cucumber.args == ""

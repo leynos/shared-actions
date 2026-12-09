@@ -186,7 +186,7 @@ inputs:
     description: Extra arguments for cucumber
     required: false
   extra-cargo-args:
-    description: Extra arguments appended to cargo llvm-cov, e.g. --exclude <crate>
+    description: Extra arguments appended to cargo llvm-cov, e.g. --exclude <crate>; package selectors also scope build-only
     required: false
   pytest-workers:
     description: |

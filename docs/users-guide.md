@@ -1182,6 +1182,12 @@ primary and cucumber-rs coverage commands. Use `cucumber-rs-args` for arguments
 to the cucumber test command itself; those are parsed separately after Cargo's
 `--` boundary.
 
+With `build-only: true`, the package-selection tokens (`-p`, `--package`, or
+`--package=<crate>`, plus `--exclude <crate>`) are forwarded to the
+instrumented build, and a package selector replaces its default `--workspace`.
+The cache warm-up therefore compiles the same packages as the later coverage
+run; report-only options are not forwarded.
+
 Doc tests run separately as `cargo test --doc --workspace` with the selected
 features and do not receive `extra-cargo-args`, so package selectors and
 exclusions do not narrow doc-test coverage.

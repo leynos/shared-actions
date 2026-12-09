@@ -138,3 +138,30 @@ def _selects_packages(args: cabc.Sequence[str]) -> bool:
         arg.startswith("-p") or arg == "--package" or arg.startswith("--package=")
         for arg in args
     )
+
+
+#: Cargo package-selection flags that take their value as the next token.
+_PACKAGE_SELECTION_FLAGS = frozenset({"-p", "--package", "--exclude"})
+
+
+def package_selection_args(args: cabc.Sequence[str]) -> list[str]:
+    """Return the Cargo package-selection tokens from *args*.
+
+    The build-only warm-up runs plain ``cargo`` rather than ``cargo llvm-cov``,
+    so it cannot accept report-only options. Forwarding just the package
+    selection keeps the warm-up compiling the same packages as the coverage
+    run without passing an option the underlying runner would reject.
+    """
+    selected: list[str] = []
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg in _PACKAGE_SELECTION_FLAGS:
+            selected.append(arg)
+            if index + 1 < len(args):
+                index += 1
+                selected.append(args[index])
+        elif arg.startswith(("-p", "--package=", "--exclude=")):
+            selected.append(arg)
+        index += 1
+    return selected

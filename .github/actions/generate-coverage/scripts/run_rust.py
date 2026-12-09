@@ -33,10 +33,12 @@ from _build_only import (
 from _cargo_runner import _run_cargo
 from _cranelift import _CARGO_COVERAGE_ENV_UNSETS, get_cargo_coverage_env
 from _rust_commands import (  # noqa: F401 - re-exported for callers and tests
+    _selects_packages,
     check_feature_selection,
     feature_selection_args,
     feature_selection_diagnostics,
     get_cargo_coverage_cmd,
+    package_selection_args,
 )
 from _rust_selection import (  # noqa: F401 - re-exported for callers and tests
     CoverageTargets,
@@ -372,9 +374,13 @@ def get_build_only_cmd(
     """Return the cargo arguments that compile the test binaries and stop.
 
     ``cargo llvm-cov``'s own ``--no-run`` means "report without running", so
-    this uses the underlying runner's flag, over the same workspace, target
-    and feature selection as ``get_cargo_coverage_cmd``.
+    this uses the underlying runner's flag, over the same target and feature
+    selection as ``get_cargo_coverage_cmd``. Package-selection tokens from
+    ``extra_cargo_args`` are forwarded so the warm-up compiles the same
+    packages as the coverage run; report-only options stay with
+    ``cargo llvm-cov``.
     """
+    package_args = tuple(package_selection_args(selection.extra_cargo_args))
     return build_command(
         manifest_path,
         target_dir,
@@ -388,6 +394,8 @@ def get_build_only_cmd(
                     all_features=selection.all_features,
                 )
             ),
+            package_args=package_args,
+            workspace=not _selects_packages(selection.extra_cargo_args),
         ),
     )
 

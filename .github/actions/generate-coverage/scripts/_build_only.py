@@ -98,11 +98,13 @@ def build_environment(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class BuildSelection:
-    """What a build-only run compiles: its runner, targets and feature flags."""
+    """What a build-only run compiles: its runner, targets and selection."""
 
     use_nextest: bool
     all_targets: bool
     feature_args: tuple[str, ...]
+    package_args: tuple[str, ...] = ()
+    workspace: bool = True
 
 
 def build_command(
@@ -116,8 +118,9 @@ def build_command(
         str(manifest_path),
         "--target-dir",
         str(target_dir),
-        "--workspace",
     ]
+    if selection.workspace:
+        args.append("--workspace")
     if selection.all_targets:
         args.append("--all-targets")
     elif not selection.use_nextest:
@@ -126,4 +129,4 @@ def build_command(
         # `cargo test --no-run` would compile them and could fail where the
         # coverage run succeeds. Nextest builds its own selection already.
         args.append("--tests")
-    return [*args, *selection.feature_args]
+    return [*args, *selection.feature_args, *selection.package_args]

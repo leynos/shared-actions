@@ -2230,6 +2230,14 @@ package selector (`-p`, `-p<crate>`, `--package`, or `--package=<crate>`),
 allowing explicit package selection to replace the default. `--exclude <crate>`
 retains `--workspace` because the exclusion refines that selection.
 
+`build-only` compiles through the underlying runner rather than
+`cargo llvm-cov`, which cannot accept report-only options.
+`package_selection_args` therefore extracts just the Cargo selection tokens
+(`-p`, `--package`, `--exclude` and their values) for `get_build_only_cmd`;
+`_selects_packages` decides whether that warm-up keeps its default
+`--workspace`. The warm-up then compiles the same package set as the coverage
+run, and an excluded or unbuildable crate cannot fail only the warm-up path.
+
 When cucumber.rs coverage is requested with `with-cucumber-rs` and a
 `cucumber-rs-features` path, `_run_primary_coverage` calls
 `_run_optional_cucumber_coverage`, which passes the same parsed sequence to

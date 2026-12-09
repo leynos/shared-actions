@@ -64,8 +64,9 @@
   appended to every `cargo llvm-cov` invocation, including the optional
   cucumber-rs run. `--workspace` remains the default; package selectors (`-p`,
   `--package`, or `--package=<crate>`) suppress it to narrow coverage, while
-  `--exclude <crate>` retains it to refine the workspace selection. Leaving the
-  input empty preserves the existing command.
+  `--exclude <crate>` retains it to refine the workspace selection. The same
+  package selection is forwarded to the `build-only` warm-up, so it compiles
+  the scoped set. Leaving the input empty preserves the existing command.
 
 - Never archive or reuse an interpreter-bound uv script environment. `uv run`
   builds each PEP 723 script environment under `environments-v2`, bound to the

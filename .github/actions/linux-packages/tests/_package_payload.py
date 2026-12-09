@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 from plumbum import local
+from plumbum.commands.processes import ProcessExecutionError
 
 from cmd_utils_importer import import_cmd_utils
 
@@ -44,7 +45,7 @@ def _extracted_entries(root: Path) -> dict[str, tuple[bytes, int]]:
         if not path.is_file():
             continue
         relative = path.relative_to(root).as_posix()
-        entries["/" + relative] = (path.read_bytes(), path.stat().st_mode & 0o777)
+        entries["/" + relative] = (path.read_bytes(), path.stat().st_mode & 0o7777)
     return entries
 
 
@@ -71,9 +72,33 @@ def deb_entries(deb_path: Path) -> dict[str, tuple[bytes, int]]:
             parts = PurePosixPath(member.name).parts
             entries["/" + "/".join(parts)] = (
                 handle.read(),
-                member.mode & 0o777,
+                member.mode & 0o7777,
             )
         return entries
+
+
+def _rpm_modes(rpm_path: Path) -> dict[str, int]:
+    """Return RPM header file modes keyed by installed path."""
+    rpm = shutil.which("rpm")
+    if rpm is None:
+        return {}
+    try:
+        output = run_cmd(
+            local[rpm][
+                "-qp",
+                "--qf",
+                "[%{FILEMODES:octal} %{FILENAMES}\n]",
+                str(rpm_path),
+            ]
+        )
+    except ProcessExecutionError:
+        return {}
+    modes: dict[str, int] = {}
+    for line in str(output).splitlines():
+        mode_text, _, name = line.partition(" ")
+        if name:
+            modes[name] = int(mode_text, 8) & 0o7777
+    return modes
 
 
 def rpm_entries(rpm_path: Path) -> dict[str, tuple[bytes, int]]:
@@ -88,7 +113,11 @@ def rpm_entries(rpm_path: Path) -> dict[str, tuple[bytes, int]]:
                 local[rpm2cpio][str(rpm_path)]
                 | local[cpio]["-idm", "--quiet", "--no-absolute-filenames"]
             ).run(retcode=(0, 1))
-        return _extracted_entries(Path(td))
+        entries = _extracted_entries(Path(td))
+    for name, mode in _rpm_modes(rpm_path).items():
+        if name in entries:
+            entries[name] = (entries[name][0], mode)
+    return entries
 
 
 __all__ = ["deb_entries", "rpm_entries"]

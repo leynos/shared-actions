@@ -362,11 +362,12 @@ def build_additional_entries(
         if _destination_conflicts(install_path, used):
             raise PackagingError.additional_destination_collision(spec, install_path)
         used.add(install_path)
+        width = 5 if mode > 0o777 else 4
         entries.append(
             {
                 "src": resolved.as_posix(),
                 "dst": install_path,
-                "file_info": {"mode": format(mode, "04o")},
+                "file_info": {"mode": format(mode, f"0{width}o")},
             }
         )
     return entries

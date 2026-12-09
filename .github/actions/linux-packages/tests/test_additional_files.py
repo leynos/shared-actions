@@ -127,6 +127,23 @@ def test_build_additional_entries_normalizes_modes(
     assert int(mode) == 0o640, f"expected 0o640 mode, found {oct(int(mode))}"
 
 
+def test_build_additional_entries_preserves_special_mode_bits(
+    synthetic_project: SyntheticProject,
+) -> None:
+    """Special permission bits keep a leading zero in the octal mode string."""
+    source = synthetic_project.root / "assets" / "setgid"
+    source.write_text("setgid\n", encoding="utf-8")
+    source.chmod(0o2755)
+
+    entries = contents_script.build_additional_entries(
+        [f"{source}|/usr/libexec/toy-setgid"]
+    )
+
+    assert entries[0]["file_info"]["mode"] == "02755", (
+        "special-bit modes need an octal prefix"
+    )
+
+
 def test_build_additional_entries_ignores_blank_entries(
     synthetic_project: SyntheticProject,
 ) -> None:
@@ -387,6 +404,17 @@ def test_additional_file_installs_in_deb_and_rpm(
         glob_destination: (glob_source.read_text(encoding="utf-8"), 0o640),
         executable_destination: (executable.read_text(encoding="utf-8"), 0o755),
     }
+    for name, mode in (
+        ("setuid", 0o4755),
+        ("setgid", 0o2755),
+        ("sticky", 0o1755),
+    ):
+        special = synthetic_project.root / "assets" / name
+        special.write_text(f"{name}\n", encoding="utf-8")
+        special.chmod(mode)
+        destination = f"/usr/libexec/toy-{name}"
+        specs.append(f"{special}|{destination}")
+        expected[destination] = (special.read_text(encoding="utf-8"), mode)
 
     _run_main(synthetic_project, specs, formats=["deb", "rpm"])
 

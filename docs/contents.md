@@ -42,6 +42,8 @@
   decline the job-wide sccache wrapper where a step requires another scope.
 - [Linux validation image refresh](migrating-to-validate-linux-packages-image-refresh.md):
   adopt registry refreshes for package-validation images.
+- [Linux package additional files](migrating-to-linux-packages-additional-files.md):
+  install shell completions and other payload with `linux-packages`.
 - [Verified prebuilt tools](migrating-to-verified-prebuilt-tools.md): migrate
   tool installers to releases with pinned digests.
 - [Coverage upload scope](migrating-cv005-contracts-lane-upload-scope.md): adopt

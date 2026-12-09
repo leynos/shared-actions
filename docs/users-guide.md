@@ -39,6 +39,8 @@ documents how to use the `install-nixie` action.
   `setup-rust`'s input.
 - [`linux-packages` README](../.github/actions/linux-packages/README.md)
   – package inputs and the `additional-files` mapping format.
+- [Migrating to `additional-files` in `linux-packages`](./migrating-to-linux-packages-additional-files.md)
+  – add extra package payload such as shell completions.
 - [`validate-linux-packages` README](../.github/actions/validate-linux-packages/README.md)
   – the full input table and sandbox store guidance.
 - [Migrating to registry image refresh in `validate-linux-packages`](./migrating-to-validate-linux-packages-image-refresh.md)

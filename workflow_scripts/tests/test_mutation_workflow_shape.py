@@ -19,6 +19,8 @@ through the moved ``./workflow-src/`` path.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 import typing as typ
 from pathlib import Path
 
@@ -37,8 +39,36 @@ CHECKOUT_PATH = "./workflow-src"
 RELOCATED_DIR_EXPR = "${{ steps.relocate-workflow-source.outputs.workflow_dir }}"
 LOCAL_WORKFLOW_SRC_PREFIX = "./workflow-src/"
 REMOTE_SETUP_RUST_PREFIX = "leynos/shared-actions/.github/actions/setup-rust@"
-SETUP_RUST_ACTION = (
-    Path(__file__).resolve().parents[2] / ".github" / "actions" / "setup-rust"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SETUP_RUST_MANIFEST = ".github/actions/setup-rust/action.yml"
+
+#: Revision of this repository that Setup Rust must reference. Keep it in sync
+#: with the ``uses`` value in both mutation workflows; all three change
+#: together. It is the last commit on the default branch that changed the
+#: action, so its ``action.yml`` is the input contract the workflows must meet.
+EXPECTED_SETUP_RUST_SHA = "0724d40faefa28df83bb1228408b744d910ffe0a"
+
+#: Inputs the 2026-07-05 revision declared. That revision was previously reused
+#: from ``resolve-workflow-source``; squash merges keep it off the default
+#: branch, so the set was read from the revision through the GitHub API. It
+#: predates the linker and cache inputs the workflows forward.
+PREVIOUS_SETUP_RUST_INPUTS = frozenset(
+    {
+        "toolchain",
+        "install-postgres-deps",
+        "install-sqlite-deps",
+        "use-sccache",
+        "install-binstall",
+        "with-darwin",
+        "darwin-sdk-version",
+        "with-openbsd",
+        "openbsd-nightly",
+    }
+)
+
+#: Inputs the workflows forward that the previous revision did not declare.
+PREVIOUS_PIN_MISSING_INPUTS = frozenset(
+    {"install-mold", "install-clang-lld", "cache-provider", "save-cache"}
 )
 
 pytestmark = pytest.mark.skipif(
@@ -173,37 +203,107 @@ def test_hosted_post_hook_smoke_enables_cache_save_post_steps() -> None:
     assert inputs.get("save-cache") == "true"
 
 
-def test_setup_rust_steps_forward_only_declared_inputs() -> None:
-    """Every input forwarded to Setup Rust is declared by the action.
-
-    The steps reference a remote revision pinned by SHA, so the action
-    metadata shipped in this checkout is the input contract the workflow must
-    match. Forwarding an input the action does not declare is ignored at
-    runtime: a caller asking for that input would silently get nothing. The
-    pinned revision must therefore be at least as new as the action metadata
-    here; the pin is advanced when this step starts using a newer input.
-    """
-    document = yaml.safe_load(
-        (SETUP_RUST_ACTION / "action.yml").read_text(encoding="utf-8")
-    )
-    inputs = document.get("inputs")
-    assert isinstance(inputs, dict), "setup-rust action must declare inputs"
-    declared = set(inputs)
-
+def _setup_rust_steps() -> list[dict[str, object]]:
+    """Return every Setup Rust step in the mutation and smoke workflows."""
     steps = [
         *_steps(_jobs("mutation-cargo.yml")["mutants"]),
         *_steps(_jobs(POST_HOOK_SMOKE_WORKFLOW)["post-hook"]),
     ]
     setup_rust_steps = [step for step in steps if step.get("name") == "Setup Rust"]
-    assert setup_rust_steps, "both workflows must run Setup Rust"
-    for step in setup_rust_steps:
-        forwarded = typ.cast("dict[str, object]", step.get("with") or {})
-        undeclared = set(forwarded) - declared
-        assert not undeclared, (
-            f"Setup Rust forwards undeclared input(s) {sorted(undeclared)}; "
-            f"the action ignores them at runtime, so the caller's request "
-            f"would silently do nothing"
+    assert len(setup_rust_steps) == 2, "both workflows must run Setup Rust"
+    return setup_rust_steps
+
+
+def _forwarded_setup_rust_inputs() -> set[str]:
+    """Return every input name the Setup Rust steps forward."""
+    forwarded: set[str] = set()
+    for step in _setup_rust_steps():
+        forwarded.update(typ.cast("dict[str, object]", step.get("with") or {}))
+    return forwarded
+
+
+def _git_show(path: str, revision: str) -> str:
+    """Return the blob at ``revision:path``.
+
+    A shallow checkout genuinely cannot resolve an arbitrary revision, so that
+    case skips. Every other failure fails: a typo in the expected SHA, or a
+    revision that no longer exists, must not quietly disable the contract.
+    """
+    git = shutil.which("git")
+    if git is None:  # pragma: no cover - environment guard
+        pytest.skip("git not found on PATH")
+    completed = subprocess.run(  # noqa: S603,TID251 - read a pinned blob.
+        [git, "show", f"{revision}:{path}"],
+        capture_output=True,
+        check=False,
+        cwd=REPO_ROOT,
+        text=True,
+    )
+    if completed.returncode != 0:
+        shallow = subprocess.run(  # noqa: S603,TID251 - repository metadata.
+            [git, "rev-parse", "--is-shallow-repository"],
+            capture_output=True,
+            check=False,
+            cwd=REPO_ROOT,
+            text=True,
         )
+        if shallow.returncode == 0 and shallow.stdout.strip() == "true":
+            pytest.skip(f"revision {revision} is unavailable in a shallow checkout")
+        raise AssertionError(
+            f"revision {revision} could not be read: {completed.stderr.strip()}"
+        )
+    return completed.stdout
+
+
+def test_setup_rust_pins_match_expected_revision() -> None:
+    """Both workflows pin the revision these contracts were written against."""
+    pins = set()
+    for step in _setup_rust_steps():
+        uses = step.get("uses")
+        assert isinstance(uses, str)
+        match = re.fullmatch(
+            rf"{re.escape(REMOTE_SETUP_RUST_PREFIX)}([0-9a-f]{{40}})", uses
+        )
+        assert match is not None, f"Setup Rust must pin by SHA, got {uses!r}"
+        pins.add(match.group(1))
+    assert pins == {EXPECTED_SETUP_RUST_SHA}, (
+        "both workflows must pin the expected setup-rust revision; a pin that "
+        f"drifts from {EXPECTED_SETUP_RUST_SHA} needs this contract updated "
+        f"too, got {sorted(pins)}"
+    )
+
+
+def test_pinned_revision_declares_every_forwarded_input() -> None:
+    """The action at the exact pinned SHA declares every forwarded input.
+
+    Inspecting the current checkout is not enough: a workflow can keep a stale
+    pin that predates an input the step forwards. GitHub ignores an undeclared
+    input at runtime, so a caller asking for it would silently get nothing.
+    """
+    document = yaml.safe_load(_git_show(SETUP_RUST_MANIFEST, EXPECTED_SETUP_RUST_SHA))
+    inputs = document.get("inputs")
+    assert isinstance(inputs, dict), "setup-rust action must declare inputs"
+    missing = sorted(_forwarded_setup_rust_inputs() - set(inputs))
+    assert not missing, (
+        f"setup-rust at {EXPECTED_SETUP_RUST_SHA} does not declare {missing}; "
+        f"the action ignores those inputs at runtime, so advance the pin to a "
+        f"revision that declares them"
+    )
+
+
+def test_the_previous_pin_lacks_the_forwarded_inputs() -> None:
+    """The 2026-07-05 pin fails the contract, recording why it was advanced.
+
+    That revision is not an ancestor of the default branch (pull requests are
+    squash-merged), so its input set is recorded rather than read from git.
+    This is the negative case for the contract above: it must reject the
+    previous pin for exactly the inputs the workflows forward.
+    """
+    missing = _forwarded_setup_rust_inputs() - PREVIOUS_SETUP_RUST_INPUTS
+    assert missing == PREVIOUS_PIN_MISSING_INPUTS, (
+        "the previous pin's missing inputs changed; re-derive both constants "
+        f"from the workflows and that revision, got {sorted(missing)}"
+    )
 
 
 @pytest.mark.parametrize("workflow_name", WORKFLOW_NAMES)

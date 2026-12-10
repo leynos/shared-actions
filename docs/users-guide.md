@@ -1889,7 +1889,7 @@ To use the published action:
 
 ```yaml
 - name: Install Nixie
-  uses: leynos/shared-actions/.github/actions/install-nixie@a197301888920eb21fbbc7e7bb6cb0c6f3d81584
+  uses: leynos/shared-actions/.github/actions/install-nixie@f6d2b0791f42678d5e7d0061e110dc1320f67566
 ```
 
 The action accepts three optional version inputs:
@@ -1910,7 +1910,7 @@ combination:
 
 ```yaml
 - name: Install Nixie
-  uses: leynos/shared-actions/.github/actions/install-nixie@a197301888920eb21fbbc7e7bb6cb0c6f3d81584
+  uses: leynos/shared-actions/.github/actions/install-nixie@f6d2b0791f42678d5e7d0061e110dc1320f67566
   with:
     nixie-version: "1.2.0"
     python-version: "3.13"

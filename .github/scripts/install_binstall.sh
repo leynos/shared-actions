@@ -77,7 +77,19 @@ if [ "$ACTUAL_SHA256" != "$BINSTALL_SHA256" ]; then
   echo "cargo-binstall install script checksum mismatch: $ACTUAL_SHA256" >&2
   exit 1
 fi
-bash "$INSTALLER_PATH"
+# The upstream installer unpacks its Windows archive with a bare `unzip`, which
+# the hosted Windows image's Git Bash lacks, and the checksum above pins that
+# script, so it cannot be edited. Where the host has no `unzip`, give the
+# installer one for this call only.
+if command -v unzip >/dev/null 2>&1; then
+  bash "$INSTALLER_PATH"
+else
+  UNZIP_SHIM_DIR="$(mktemp -d)"
+  trap 'rm -f "$INSTALLER_PATH"; rm -rf "$UNZIP_SHIM_DIR"' EXIT
+  cp "$(dirname "${BASH_SOURCE[0]}")/unzip_shim.sh" "$UNZIP_SHIM_DIR/unzip"
+  chmod +x "$UNZIP_SHIM_DIR/unzip"
+  PATH="$UNZIP_SHIM_DIR:$PATH" bash "$INSTALLER_PATH"
+fi
 # The cargo-binstall installer respects CARGO_HOME and writes cargo-binstall
 # into ${CARGO_HOME:-$HOME/.cargo}/bin, so the same resolution gives us the
 # absolute path to the freshly installed binary.

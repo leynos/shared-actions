@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import typing as typ
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ import yaml
 
 ACTION_PATH = Path(__file__).resolve().parents[1] / "action.yml"
 SCRIPT_PATH = Path(__file__).resolve().parents[3] / "scripts" / "install_binstall.sh"
+SHIM_PATH = SCRIPT_PATH.with_name("unzip_shim.sh")
 PINNED_VERSION = "1.24.0"
 PINNED_SHA256 = "d3a93702160e0ec03e2a4e996855db1f01adee801fb84a43add24e0877ef8eae"
 
@@ -41,6 +43,7 @@ cat > "$out" <<'INSTALLER'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'installer\\n' >> "$CALLS"
+if [ -n "${{ZIP_TO_EXTRACT:-}}" ]; then unzip "$ZIP_TO_EXTRACT"; fi
 mkdir -p "$FAKE_BIN_DIR"
 printf '#!/usr/bin/env bash\\necho {reported_version}\\n' \\
   > "$FAKE_BIN_DIR/cargo-binstall"
@@ -92,12 +95,45 @@ class _Opts:
     path_entry_suffix: str = ""
     path_entry_doubled: bool = False
     cargo_home_suffix: str = ""
+    zip_to_extract: str | None = None
+    without_unzip: bool = False
 
 
 def _path_entry(cargo_home: Path, opts: _Opts) -> str:
     """Spell `CARGO_HOME/bin` as a PATH entry, with the slash variants asked for."""
     entry = (cargo_home / "bin").as_posix() + opts.path_entry_suffix
     return entry.replace("/", "//") if opts.path_entry_doubled else entry
+
+
+#: What the script needs from the host, so a PATH without `unzip` still runs it.
+_TOOLS = (
+    "bash",
+    "env",
+    "mktemp",
+    "mkdir",
+    "rm",
+    "cp",
+    "chmod",
+    "dirname",
+    "tr",
+    "awk",
+    "cat",
+    "grep",
+)
+
+
+def _toolbox(tmp_path: Path) -> Path:
+    """Link the tools the script needs, and nothing else, into one directory."""
+    toolbox = tmp_path / "toolbox"
+    toolbox.mkdir(exist_ok=True)
+    for name in (*_TOOLS, "python3"):
+        found = shutil.which(name)
+        if found is None:
+            pytest.skip(f"{name} not found on PATH")
+        link = toolbox / name
+        if not link.exists():
+            link.symlink_to(found)
+    return toolbox
 
 
 def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
@@ -119,8 +155,8 @@ def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
             [
                 stubs.as_posix(),
                 *([_path_entry(cargo_home, opts)] if opts.cargo_home_on_path else []),
-                "/usr/bin",
-                "/bin",
+                *([] if opts.without_unzip else ["/usr/bin", "/bin"]),
+                *([_toolbox(tmp_path).as_posix()] if opts.without_unzip else []),
             ]
         ),
         "HOME": tmp_path.as_posix(),
@@ -132,6 +168,8 @@ def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
     }
     if opts.probe is not None:
         env["BINSTALL_PROBE"] = opts.probe
+    if opts.zip_to_extract is not None:
+        env["ZIP_TO_EXTRACT"] = opts.zip_to_extract
     return subprocess.run(  # noqa: S603,TID251 - exercise the shared script.
         [bash, SCRIPT_PATH.as_posix()],
         cwd=tmp_path,
@@ -296,3 +334,72 @@ def test_cargo_home_on_path_in_any_slash_spelling_follows_path_order(
     outputs = _outputs(tmp_path)
     assert outputs["path"].endswith("/stubs/cargo-binstall")
     assert outputs["version"] == "1.2.3"
+
+
+_ARCHIVE = "cargo-binstall-fake.zip"
+
+
+def _write_archive(directory: Path) -> None:
+    """Create a real zip holding one member the installer expects to unpack."""
+    with zipfile.ZipFile(directory / _ARCHIVE, "w") as archive:
+        archive.writestr("cargo-binstall.exe", "payload")
+
+
+def test_a_host_without_unzip_gets_the_shim_for_the_installer(tmp_path: Path) -> None:
+    """The installer's bare `unzip` unpacks the archive on a host with none."""
+    _write_archive(tmp_path)
+    result = _run(
+        tmp_path,
+        _Opts(probe="false", zip_to_extract=_ARCHIVE, without_unzip=True),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "cargo-binstall.exe").read_text(encoding="utf-8") == "payload"
+
+
+def test_a_host_with_unzip_keeps_it(tmp_path: Path) -> None:
+    """No shim is put on PATH when the host's own `unzip` is present."""
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    _write(stubs / "unzip", 'printf \'unzip %s\\n\' "$*" >> "$CALLS"\n')
+    result = _run(tmp_path, _Opts(probe="false", zip_to_extract=_ARCHIVE))
+
+    assert result.returncode == 0, result.stderr
+    assert f"unzip {_ARCHIVE}" in _calls(tmp_path)
+
+
+def test_the_shim_unpacks_into_the_current_directory(tmp_path: Path) -> None:
+    """Driven directly, the shim unpacks one archive where it is run."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash not found on PATH")
+    _write_archive(tmp_path)
+    result = subprocess.run(  # noqa: S603,TID251 - exercise the shim script.
+        [bash, SHIM_PATH.as_posix(), _ARCHIVE],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "cargo-binstall.exe").read_text(encoding="utf-8") == "payload"
+
+
+def test_the_shim_refuses_a_call_with_no_archive(tmp_path: Path) -> None:
+    """Without an archive the shim fails rather than unpacking nothing."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash not found on PATH")
+    result = subprocess.run(  # noqa: S603,TID251 - exercise the shim script.
+        [bash, SHIM_PATH.as_posix()],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "no archive named" in result.stderr

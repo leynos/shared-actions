@@ -98,7 +98,10 @@ is rejected), and must not collide with, contain, or be contained by another
 packaged path. Destinations are lexically normalized before collision checks,
 so internal `..` segments are folded. Additional files keep the source file's
 permission bits. The generated manifest disables nFPM globbing, so every source
-path is treated literally.
+path is treated literally. A source that is itself a package output under
+`outdir` is rejected before nFPM runs, so packaging cannot truncate or delete
+the caller's file. The config path and man-page staging outputs are likewise
+refused when they alias a packaged source.
 
 ## Release History
 

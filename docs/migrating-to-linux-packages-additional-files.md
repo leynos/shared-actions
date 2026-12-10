@@ -57,6 +57,11 @@ man page would be gzipped to the same path as an additional source, the run
 fails before nFPM is invoked rather than overwriting the source. That guard
 applies only when both features are in use.
 
+An additional source that is itself a package output under `outdir` (a direct
+child with the extension of a requested format) is rejected before nFPM runs,
+so packaging cannot truncate or delete the caller's file. The config path is
+refused when it aliases a packaged source.
+
 ## Migration checklist
 
 - [ ] Identify files that a release job currently adds outside
@@ -98,6 +103,9 @@ applies only when both features are in use.
 - **Error:** `man-page staging output is also an additional source: <path>`
   - **Fix:** Move the additional source out of the man staging directory, or
     rename it so it does not match a man page's staged `.gz` path.
+- **Error:** `package output collides with a packaged source: <path>`
+  - **Fix:** Move the source out of `outdir`, or rename it so it does not use
+    a requested package format's extension.
 
 ## Release scope
 

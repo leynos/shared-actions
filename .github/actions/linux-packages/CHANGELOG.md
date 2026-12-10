@@ -7,7 +7,8 @@
   line. Sources are validated and resolved before packaging; destinations must
   be absolute and must not collide with, contain, or be contained by another
   packaged path. Destinations are lexically normalized before collision checks,
-  and permission bits are preserved from the source.
+  and permission bits are preserved from the source. A source that is itself a
+  package output under `outdir` is rejected before nFPM runs.
 - Never archive or reuse an interpreter-bound uv script environment. `uv run`
   builds each PEP 723 script environment under `environments-v2`, bound to the
   interpreter that built it. A cache restored on a runner whose Python patch

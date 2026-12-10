@@ -1437,7 +1437,8 @@ binary and, optionally, a man page and licence. It must run on a macOS runner.
 The binary, man page, and licence keep their existing `binary`, `manpage`, and
 `license-file` inputs. Use `additional-files` to install further regular files
 beneath `install-prefix`, such as generated shell completions. Each source must
-be an existing regular file. Supply one mapping per line in the form
+be an existing regular file outside the action's `.macos-package` staging
+directories. Supply one mapping per line in the form
 `source|relative/destination`, for example
 `dist/completions/mytool.bash|share/bash-completion/completions/mytool` for a
 Bash completion or `dist/completions/_mytool|share/zsh/site-functions/_mytool`

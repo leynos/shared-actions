@@ -280,7 +280,8 @@ per line.
 
 1. Split non-blank lines at the first `|`. An absent or empty destination falls
    back to the supplied source basename, taken before symlink resolution.
-2. Require each source to be an existing regular file.
+2. Require each source to be an existing regular file outside the action
+   staging directories.
 3. Resolve each destination beneath the normalized prefix, rejecting absolute
    paths, paths that escape the prefix, and destinations that end in a
    directory separator, `.` or `..`.
@@ -294,10 +295,11 @@ temporary entries in an isolated temporary directory on the same volume, runs
 only when `additional-files` is non-empty, converts probe `OSError`s into
 `ActionError`, and reports whether the filesystem compares names
 case-insensitively and whether it treats canonically equivalent Unicode names
-as the same file. Its `comparison_path()` applies NFD, case folding and NFC
-when the probe reports those rules, so a case-only or composed/decomposed alias
-cannot overwrite a staged file on APFS. The macOS `rust-toy-app` lane expands
-the built product package with `pkgutil --expand-full` and compares an added
+as the same file. Its `comparison_path()` applies Normalization Form D (NFD)
+before case folding and Normalization Form C (NFC) afterwards when the probe
+reports those rules, so a case-only or composed/decomposed alias cannot
+overwrite a staged file on APFS. The macOS `rust-toy-app` lane expands the
+built product package with `pkgutil --expand-full` and compares an added
 completion fixture with its source.
 
 ## Makefile Tool Resolution

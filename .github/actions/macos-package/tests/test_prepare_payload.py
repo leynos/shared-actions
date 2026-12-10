@@ -402,6 +402,29 @@ def test_probe_volume_semantics_matches_filesystem_capabilities(
     assert semantics.normalize_unicode is expected_normalization
 
 
+def test_prepare_payload_rejects_source_inside_staging_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Reject an additional source the staging reset would delete."""
+    module = load_module("prepare_payload")
+    monkeypatch.chdir(tmp_path)
+
+    binary = _write_file(tmp_path / "dist" / "mytool", "binary")
+    source = _write_file(
+        tmp_path / ".macos-package" / "build" / "completion.bash", "completion"
+    )
+
+    with pytest.raises(module.ActionError, match="outside the action staging"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=str(source),
+        )
+
+
 def test_prepare_payload_skips_volume_probe_without_additional_files(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

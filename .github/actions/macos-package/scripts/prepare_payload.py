@@ -343,6 +343,27 @@ def _reserved_destinations(
     return reserved
 
 
+_STAGING_DIR_NAMES = ("pkgroot", "build", "Resources")
+
+
+def _reject_staging_sources(
+    specs: cabc.Sequence[tuple[str, str]], work_dir: Path
+) -> None:
+    """Reject additional sources that the staging reset would delete."""
+    staging_dirs = [(work_dir / name).resolve() for name in _STAGING_DIR_NAMES]
+    for source_text, _ in specs:
+        source = Path(source_text).expanduser().resolve()
+        if any(
+            source == directory or directory in source.parents
+            for directory in staging_dirs
+        ):
+            msg = (
+                "Additional file source must be outside the action staging "
+                f"directories: {source}"
+            )
+            raise ActionError(msg)
+
+
 @app.default
 def main(
     *,
@@ -353,13 +374,42 @@ def main(
     license_file: typ.Annotated[str | None, Parameter()] = None,
     additional_files: typ.Annotated[str | None, Parameter()] = None,
 ) -> None:
-    """Create the directory layout expected by `pkgbuild`."""
+    """Create the directory layout expected by ``pkgbuild``.
+
+    Parameters
+    ----------
+    name : str
+        Display name used for the binary, man page and licence destinations.
+    install_prefix : str
+        Prefix beneath the package root that receives the payload.
+    binary : str
+        Path to the compiled executable.
+    manpage : str | None
+        Optional path to a man page, gzip-compressed when staged.
+    license_file : str | None
+        Optional path to the licence text.
+    additional_files : str | None
+        Newline-separated ``source|relative/destination`` mappings. A mapping
+        without a destination installs the supplied filename at the prefix
+        root. Sources must be existing regular files outside the action
+        staging directories; destinations must stay beneath the prefix and
+        avoid the built-in payload paths and other extras.
+
+    Raises
+    ------
+    ActionError
+        When an input is missing, a destination is invalid, or payload entries
+        collide.
+    """
     binary_path = ensure_regular_file(Path(binary), "Binary")
 
     work_dir = action_work_dir()
     root = work_dir / "pkgroot"
     build_dir = work_dir / "build"
     resources_dir = work_dir / "Resources"
+
+    specs = _split_additional_specs(additional_files)
+    _reject_staging_sources(specs, work_dir)
 
     _reset_staging_dirs(root, build_dir, resources_dir)
     dist_xml = work_dir / "dist.xml"
@@ -369,7 +419,6 @@ def main(
     optional = _resolve_optional_files(manpage, license_file)
     reserved = _reserved_destinations(destination_prefix, name, optional)
 
-    specs = _split_additional_specs(additional_files)
     extras: list[_AdditionalFile] = []
     if specs:
         semantics = probe_volume_semantics_in_scratch(work_dir)

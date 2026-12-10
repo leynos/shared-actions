@@ -8,8 +8,9 @@ paths into comparison keys that reflect what the volume treats as the same
 file.
 
 ``prepare_payload`` calls :func:`probe_volume_semantics_in_scratch` once per run
-and passes the result to :func:`comparison_path` while validating built-in and
-additional payload destinations.
+when additional files are requested, and passes the result to
+:func:`comparison_path` while validating built-in and additional payload
+destinations.
 """
 
 from __future__ import annotations

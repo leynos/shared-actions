@@ -3947,16 +3947,18 @@ their guards together.
 
 The nested pin is a `main` revision rather than the `setup-rust-v1` tag,
 because that tag predates the cache inputs. When bumping it, confirm the target
-revision still declares `cache-provider`, `use-sccache` and `install-binstall`,
-update `EXPECTED_SETUP_RUST_SHA` in
+revision still declares `cache-provider` and `use-sccache`, update
+`EXPECTED_SETUP_RUST_SHA` in
 [`test_setup_rust_reference.py`](../.github/actions/rust-build-release/tests/test_setup_rust_reference.py)
 in the same change, and prefer the tagged commit once `setup-rust-v1` moves
 past the current pin.
 
-The step forwards `install-binstall: ${{ runner.os != 'Windows' }}`.
-`rust-build-release` does not invoke cargo-binstall, and the pinned installer
-needs `unzip`, which current hosted Windows images no longer ship, so the step
-skips the install on Windows rather than depending on the image's tool set.
+A "Provide unzip on Windows images without it" step runs before the nested
+setup-rust step on Windows. The pinned setup-rust installer extracts the
+cargo-binstall release with `unzip`, which current hosted Windows images no
+longer ship; the step writes a PowerShell-backed `unzip` shim to `$RUNNER_TEMP`
+and appends it to `GITHUB_PATH` only when the command is absent. The shared
+installer has the same fallback for callers that pin a newer revision.
 
 The current `rust-build-release` pin also carries two uv-cache prune controls:
 its `setup-uv` step sets `prune-cache: true`, and it runs restore-time

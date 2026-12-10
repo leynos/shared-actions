@@ -8,10 +8,9 @@ so a parsing change lands in one place.
 
 from __future__ import annotations
 
+import importlib.util
 import typing as typ
 from pathlib import Path
-
-from tests.workflows.workflow_yaml import load_workflow
 
 WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 WORKFLOW_NAMES = ("mutation-cargo.yml", "mutation-mutmut.yml")
@@ -23,6 +22,26 @@ RELOCATE_STEP = "Relocate workflow source"
 CHECKOUT_PATH = "./workflow-src"
 RELOCATED_DIR_EXPR = "${{ steps.relocate-workflow-source.outputs.workflow_dir }}"
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_shared_loader() -> typ.Callable[[Path], object]:
+    """Load the duplicate-key workflow parser by path.
+
+    Importing ``tests.workflows`` by package name depends on how pytest has
+    arranged ``sys.path`` and on no other ``tests`` package shadowing it. A
+    path load keeps the contract identical on every runner.
+    """
+    path = REPO_ROOT / "tests" / "workflows" / "workflow_yaml.py"
+    spec = importlib.util.spec_from_file_location("_shared_workflow_yaml", path)
+    if spec is None or spec.loader is None:  # pragma: no cover - path is fixed
+        message = f"cannot load the shared workflow parser from {path}"
+        raise RuntimeError(message)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return typ.cast("typ.Callable[[Path], object]", module.load_workflow)
+
+
+load_workflow = _load_shared_loader()
 
 
 def _load(workflow_name: str) -> dict[str, object]:

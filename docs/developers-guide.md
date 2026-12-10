@@ -3472,6 +3472,16 @@ Nixie reconciliation, Nixie installer failure, the missing-prerequisite
 boundary, the token reaching only `cargo binstall`, and the no-PATH-export
 failure boundary.
 
+`.github/workflows/test-install-nixie.yml` is the runner-backed boundary. It
+runs the action on `ubuntu-24.04-arm`, `ubuntu-24.04` and `macos-15`, reads the
+default `merman-version` from `action.yml`, asserts that `merman-cli --version`
+reports it and that `nixie` runs, then installs again and asserts that the
+cached `merman-cli` file was not replaced. A separate `ubuntu-22.04` job
+asserts that the default install fails, that the runner's glibc is below the
+2.38 floor the diagnostic cites, and that the cached binary cannot start. The
+lane runs only when the action, the two scripts it calls or the workflow
+change, and it is not a required check.
+
 ## `install-yaml-lint` Action Maintenance
 
 The composite action boundary is

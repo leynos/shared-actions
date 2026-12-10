@@ -1,0 +1,137 @@
+name: Test install-nixie
+
+on:
+  pull_request:
+    # Only what the action runs can change its behaviour on a runner.
+    paths:
+      - '.github/actions/install-nixie/**'
+      - '.github/scripts/install_binstall.sh'
+      - '.github/scripts/prune_uv_cache.sh'
+      - '.github/workflows/test-install-nixie.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A push to a pull request supersedes the run already in flight, and there is
+# nothing left to learn from the superseded one. Cancellation is conditioned
+# on the event so a push to `main`, a schedule, or a dispatch, none of which
+# has a successor waiting, always runs to completion.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  install-nixie:
+    # A runner is the only place the real Merman archive for each target, the
+    # glibc it links against, the release API's rate limits and the cache
+    # restore are exercised together. The pytest suite drives the same
+    # fragments against a stubbed cargo and cannot see any of those. All legs
+    # are GitHub-hosted: the Arm and macOS targets have no Ubicloud shape here,
+    # and the lane is not a required check.
+    name: Install and reuse nixie (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-aarch64
+            runner: ubuntu-24.04-arm
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+          - platform: macos
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          # The action prunes before it saves; this keeps setup-uv from saving
+          # an interpreter-bound entry the lane never reuses.
+          prune-cache: true
+
+      - name: Install nixie and merman-cli
+        uses: ./.github/actions/install-nixie
+
+      - name: Verify the installed versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The expectation is read from the action rather than restated, so a
+          # new default is exercised without editing this lane.
+          expected="$(awk '/^  merman-version:/{f=1} f&&/default:/{gsub(/"/,"",$2); print $2; exit}' \
+            .github/actions/install-nixie/action.yml)"
+          test -n "${expected}"
+          reported="$(merman-cli --version)"
+          echo "merman_reported=${reported}"
+          test "${reported##* }" = "${expected}"
+          nixie --help >/dev/null
+          merman_path="$(command -v merman-cli)"
+          python3 -c 'import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)' \
+            "${merman_path}" > "${RUNNER_TEMP}/merman-mtime"
+
+      - name: Install nixie and merman-cli again
+        uses: ./.github/actions/install-nixie
+
+      - name: Verify the second install reused the cached binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A reinstall replaces the file, which moves its modification time.
+          merman_path="$(command -v merman-cli)"
+          now="$(python3 -c 'import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)' \
+            "${merman_path}")"
+          test "${now}" = "$(cat "${RUNNER_TEMP}/merman-mtime")"
+          merman-cli --version >/dev/null
+          nixie --help >/dev/null
+          echo "nixie_test_cached=true"
+
+  install-nixie-old-glibc:
+    # Ubuntu 22.04 has glibc 2.35, below the 2.38 the default Merman release
+    # needs. The action must refuse rather than leave a binary that cannot
+    # run, and the runner must really be below the floor the advice cites.
+    name: Fail closed below the default glibc floor
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          # The action prunes before it saves; this keeps setup-uv from saving
+          # an interpreter-bound entry the lane never reuses.
+          prune-cache: true
+
+      - name: Install nixie and merman-cli
+        id: install
+        continue-on-error: true
+        uses: ./.github/actions/install-nixie
+
+      - name: Verify the glibc failure
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ steps.install.outcome }}" = failure
+          glibc="$(getconf GNU_LIBC_VERSION | awk '{print $2}')"
+          echo "runner_glibc=${glibc}"
+          # The action reports this runner's glibc, and advises Ubuntu 24.04,
+          # only when it is below 2.38; the runner must be in that range.
+          test "$(printf '%s\n' 2.38 "${glibc}" | sort -V | head -n1)" != 2.38
+          # The version probe failed because the binary cannot start here, not
+          # because it is absent.
+          expected="$(awk '/^  merman-version:/{f=1} f&&/default:/{gsub(/"/,"",$2); print $2; exit}' \
+            .github/actions/install-nixie/action.yml)"
+          test -n "${expected}"
+          merman_path="${XDG_CACHE_HOME:-${HOME}/.cache}/merman/${expected}/bin/merman-cli"
+          test -x "${merman_path}"
+          if "${merman_path}" --version >/dev/null 2>&1; then
+            echo "the default merman-cli must not start on glibc ${glibc}" >&2
+            exit 1
+          fi

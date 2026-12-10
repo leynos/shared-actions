@@ -137,10 +137,17 @@ do_not_mutate = ["workflow_scripts/tests/*"]
 # configuration identical inside mutants/. The docs and workflow trees are
 # copied because the tested-example contract tests load the shipped
 # document and the workflow its opt-in example names, and neither tree is
-# otherwise in mutmut's sandbox. mutmut copies a nested also_copy entry
-# only when its directory exists, so the directories are named rather than
-# the two files inside them.
-also_copy = ["conftest.py", "pytest.ini", "docs/", ".github/workflows/"]
+# otherwise in mutmut's sandbox. The install-nixie action is copied because the
+# migration guide's pin example is tested against its `action.yml`. mutmut
+# copies a nested also_copy entry only when its directory exists, so the
+# directories are named rather than the two files inside them.
+also_copy = [
+    "conftest.py",
+    "pytest.ini",
+    "docs/",
+    ".github/workflows/",
+    ".github/actions/install-nixie/",
+]
 
 [tool.pytest.ini_options]
 # Ensure asyncio fixtures create a new event loop for each test

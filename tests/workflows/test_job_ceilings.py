@@ -84,6 +84,8 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-cv005-contracts.yml", "library"): "suite",
     ("test-generate-coverage.yml", "test-generate-coverage-out-no-suffix"): "coverage",
     ("test-install-mdtablefix.yml", "install-mdtablefix"): "install",
+    ("test-install-nixie.yml", "install-nixie"): "install",
+    ("test-install-nixie.yml", "install-nixie-old-glibc"): "install",
     ("test-install-mdtablefix.yml", "install-mdtablefix-no-prebuilt"): "install",
     ("test-df12-lint-actions.yml", "df12-lint-actions"): "install",
     ("test-install-yaml-lint.yml", "install-yaml-lint"): "install",

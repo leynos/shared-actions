@@ -18,6 +18,7 @@ through the moved ``./workflow-src/`` path.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -48,22 +49,12 @@ SETUP_RUST_MANIFEST = ".github/actions/setup-rust/action.yml"
 #: action, so its ``action.yml`` is the input contract the workflows must meet.
 EXPECTED_SETUP_RUST_SHA = "0724d40faefa28df83bb1228408b744d910ffe0a"
 
-#: Inputs the 2026-07-05 revision declared. That revision was previously reused
-#: from ``resolve-workflow-source``; squash merges keep it off the default
-#: branch, so the set was read from the revision through the GitHub API. It
-#: predates the linker and cache inputs the workflows forward.
-PREVIOUS_SETUP_RUST_INPUTS = frozenset(
-    {
-        "toolchain",
-        "install-postgres-deps",
-        "install-sqlite-deps",
-        "use-sccache",
-        "install-binstall",
-        "with-darwin",
-        "darwin-sdk-version",
-        "with-openbsd",
-        "openbsd-nightly",
-    }
+#: Input surface of the 2026-07-05 revision the workflows previously reused
+#: from ``resolve-workflow-source``. Squash merges keep that revision off the
+#: default branch, so its metadata is checked in and read without history or
+#: network access.
+PREVIOUS_SETUP_RUST_ACTION = (
+    Path(__file__).resolve().parent / "fixtures" / "setup-rust-action-62733fd.yml"
 )
 
 #: Inputs the workflows forward that the previous revision did not declare.
@@ -222,36 +213,62 @@ def _forwarded_setup_rust_inputs() -> set[str]:
     return forwarded
 
 
-def _git_show(path: str, revision: str) -> str:
-    """Return the blob at ``revision:path``.
-
-    A shallow checkout genuinely cannot resolve an arbitrary revision, so that
-    case skips. Every other failure fails: a typo in the expected SHA, or a
-    revision that no longer exists, must not quietly disable the contract.
-    """
+def _git(*args: str) -> subprocess.CompletedProcess[str]:
+    """Run git in the repository root and return the completed process."""
     git = shutil.which("git")
     if git is None:  # pragma: no cover - environment guard
         pytest.skip("git not found on PATH")
-    completed = subprocess.run(  # noqa: S603,TID251 - read a pinned blob.
-        [git, "show", f"{revision}:{path}"],
+    return subprocess.run(  # noqa: S603,TID251 - read a pinned blob.
+        [git, *args],
         capture_output=True,
         check=False,
         cwd=REPO_ROOT,
         text=True,
     )
+
+
+def _is_shallow_checkout() -> bool:
+    """Return whether the working checkout lacks full history."""
+    completed = _git("rev-parse", "--is-shallow-repository")
+    return completed.returncode == 0 and completed.stdout.strip() == "true"
+
+
+def _git_show(path: str, revision: str) -> str:
+    """Return the blob at ``revision:path``.
+
+    The pin contract is enforced in CI. A shallow checkout cannot resolve an
+    arbitrary revision, so fetch that revision explicitly and retry. If it is
+    still unavailable, a CI run fails; only a local run skips, because a
+    developer may legitimately be offline.
+    """
+    completed = _git("show", f"{revision}:{path}")
     if completed.returncode != 0:
-        shallow = subprocess.run(  # noqa: S603,TID251 - repository metadata.
-            [git, "rev-parse", "--is-shallow-repository"],
-            capture_output=True,
-            check=False,
-            cwd=REPO_ROOT,
-            text=True,
-        )
-        if shallow.returncode == 0 and shallow.stdout.strip() == "true":
+        _git("fetch", "--no-tags", "--depth=1", "origin", revision)
+        completed = _git("show", f"{revision}:{path}")
+    if completed.returncode != 0:
+        if os.environ.get("CI"):
+            msg = (
+                f"revision {revision} could not be read in CI: "
+                f"{completed.stderr.strip()}"
+            )
+            raise AssertionError(msg)
+        if _is_shallow_checkout():
             pytest.skip(f"revision {revision} is unavailable in a shallow checkout")
         msg = f"revision {revision} could not be read: {completed.stderr.strip()}"
         raise AssertionError(msg)
     return completed.stdout
+
+
+def _declared_inputs(document: dict[str, object]) -> set[str]:
+    """Return the input names an action manifest declares."""
+    inputs = document.get("inputs")
+    assert isinstance(inputs, dict), "setup-rust action must declare inputs"
+    return set(inputs)
+
+
+def _missing_forwarded_inputs(declared: set[str]) -> set[str]:
+    """Return the forwarded inputs the declared action inputs lack."""
+    return _forwarded_setup_rust_inputs() - declared
 
 
 def test_setup_rust_pins_match_expected_revision() -> None:
@@ -278,11 +295,14 @@ def test_pinned_revision_declares_every_forwarded_input() -> None:
     Inspecting the current checkout is not enough: a workflow can keep a stale
     pin that predates an input the step forwards. GitHub ignores an undeclared
     input at runtime, so a caller asking for it would silently get nothing.
+    CI fetches the pinned revision when the checkout lacks it, so this contract
+    runs there rather than skipping.
     """
-    document = yaml.safe_load(_git_show(SETUP_RUST_MANIFEST, EXPECTED_SETUP_RUST_SHA))
-    inputs = document.get("inputs")
-    assert isinstance(inputs, dict), "setup-rust action must declare inputs"
-    missing = sorted(_forwarded_setup_rust_inputs() - set(inputs))
+    document = typ.cast(
+        "dict[str, object]",
+        yaml.safe_load(_git_show(SETUP_RUST_MANIFEST, EXPECTED_SETUP_RUST_SHA)),
+    )
+    missing = sorted(_missing_forwarded_inputs(_declared_inputs(document)))
     assert not missing, (
         f"setup-rust at {EXPECTED_SETUP_RUST_SHA} does not declare {missing}; "
         f"the action ignores those inputs at runtime, so advance the pin to a "
@@ -291,17 +311,21 @@ def test_pinned_revision_declares_every_forwarded_input() -> None:
 
 
 def test_the_previous_pin_lacks_the_forwarded_inputs() -> None:
-    """The 2026-07-05 pin fails the contract, recording why it was advanced.
+    """The 2026-07-05 pin fails the same contract, recording why it advanced.
 
-    That revision is not an ancestor of the default branch (pull requests are
-    squash-merged), so its input set is recorded rather than read from git.
-    This is the negative case for the contract above: it must reject the
-    previous pin for exactly the inputs the workflows forward.
+    Squash merges keep that revision off the default branch, so its input
+    surface is checked in as a fixture. The same ``_missing_forwarded_inputs``
+    check the current pin uses runs here, so removing or inverting the contract
+    fails both tests.
     """
-    missing = _forwarded_setup_rust_inputs() - PREVIOUS_SETUP_RUST_INPUTS
+    document = typ.cast(
+        "dict[str, object]",
+        yaml.safe_load(PREVIOUS_SETUP_RUST_ACTION.read_text(encoding="utf-8")),
+    )
+    missing = _missing_forwarded_inputs(_declared_inputs(document))
     assert missing == PREVIOUS_PIN_MISSING_INPUTS, (
-        "the previous pin's missing inputs changed; re-derive both constants "
-        f"from the workflows and that revision, got {sorted(missing)}"
+        "the previous pin's missing inputs changed; re-derive the fixture and "
+        f"both workflow inputs, got {sorted(missing)}"
     )
 
 

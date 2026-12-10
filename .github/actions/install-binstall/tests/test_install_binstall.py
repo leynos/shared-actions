@@ -413,3 +413,104 @@ def test_the_shim_refuses_a_call_with_no_archive(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert "no archive named" in result.stderr
+
+
+_POSIX_ONLY = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the stubs are POSIX shell scripts; the routes do not depend on the OS",
+)
+
+
+def _route_environment(
+    tmp_path: Path, *, with_bsdtar: bool, with_python: bool
+) -> dict[str, str]:
+    """Build an environment that offers the shim only the routes asked for.
+
+    `SYSTEMROOT` names a temporary root, and a stub `cygpath` maps it to
+    itself, so the shim's Windows lookup runs on any host. `PATH` holds the stub
+    directory and, only when asked, a directory with just `python3`.
+    """
+    system_root = tmp_path / "windows"
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    (system_root / "System32").mkdir(parents=True)
+    cygpath = stubs / "cygpath"
+    cygpath.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n', encoding="utf-8")
+    cygpath.chmod(0o755)
+    if with_bsdtar:
+        bsdtar = system_root / "System32" / "tar.exe"
+        bsdtar.write_text(
+            '#!/bin/sh\nprintf "bsdtar %s\\n" "$*" >> "$CALLS"\n', encoding="utf-8"
+        )
+        bsdtar.chmod(0o755)
+    path = [stubs.as_posix()]
+    if with_python:
+        python = shutil.which("python3")
+        if python is None:
+            pytest.skip("python3 not found on PATH")
+        toolbox = tmp_path / "python-only"
+        toolbox.mkdir()
+        (toolbox / "python3").symlink_to(python)
+        path.append(toolbox.as_posix())
+    return {
+        "PATH": os.pathsep.join(path),
+        "SYSTEMROOT": system_root.as_posix(),
+        "CALLS": (tmp_path / "calls").as_posix(),
+    }
+
+
+def _run_shim(
+    tmp_path: Path, environment: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run the shim on the fixture archive in `tmp_path` and return the result."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash not found on PATH")
+    return subprocess.run(  # noqa: S603,TID251 - exercise the shim script.
+        [bash, SHIM_PATH.as_posix(), _ARCHIVE],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+@_POSIX_ONLY
+def test_the_shim_takes_the_bsdtar_route_when_system32_has_tar(tmp_path: Path) -> None:
+    """With `System32/tar.exe` present, bsdtar unpacks and Python is never reached."""
+    _write_archive(tmp_path)
+    environment = _route_environment(tmp_path, with_bsdtar=True, with_python=False)
+    result = _run_shim(tmp_path, environment)
+
+    assert result.returncode == 0, result.stderr
+    assert _calls(tmp_path) == [f"bsdtar -xf {_ARCHIVE}"]
+
+
+@_POSIX_ONLY
+def test_the_shim_falls_back_to_python_when_system32_has_no_tar(
+    tmp_path: Path,
+) -> None:
+    """Without bsdtar the Python route unpacks the archive and marks it executable."""
+    _write_archive(tmp_path)
+    environment = _route_environment(tmp_path, with_bsdtar=False, with_python=True)
+    result = _run_shim(tmp_path, environment)
+
+    assert result.returncode == 0, result.stderr
+    unpacked = tmp_path / "cargo-binstall.exe"
+    assert unpacked.read_text(encoding="utf-8") == "payload"
+    assert os.access(unpacked, os.X_OK)
+    assert _calls(tmp_path) == []
+
+
+@_POSIX_ONLY
+def test_the_shim_refuses_when_neither_route_exists(tmp_path: Path) -> None:
+    """With no bsdtar and no Python the shim fails and says why."""
+    _write_archive(tmp_path)
+    environment = _route_environment(tmp_path, with_bsdtar=False, with_python=False)
+    result = _run_shim(tmp_path, environment)
+
+    assert result.returncode != 0
+    assert "neither Windows bsdtar nor Python is available" in result.stderr
+    assert not (tmp_path / "cargo-binstall.exe").exists()

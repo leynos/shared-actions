@@ -2203,11 +2203,16 @@ so `.github/scripts/install_binstall.sh` supplies the command instead:
 - A host with none of `unzip`, bsdtar or Python fails the installer step with a
   message naming the archive.
 
-The tests in `.github/actions/install-binstall/tests/test_install_binstall.py`
+The tests in
+[test_install_binstall.py](../.github/actions/install-binstall/tests/test_install_binstall.py)
 cover the shim on a `PATH` without `unzip`, a host that keeps its own `unzip`,
-and the shim driven directly. The Windows legs of the runner-backed lanes
-exercise the bsdtar route. Keep this wording consistent with the `unzip` note
-for `install-whitaker`, which avoids the command altogether.
+and the shim driven directly. Route selection is tested with stubs that do not
+depend on the host: a temporary `SYSTEMROOT` with a stub `System32/tar.exe`
+selects bsdtar, a `SYSTEMROOT` without it falls back to Python, and neither
+fails with a message. No lane yet proves that a real Windows runner selects
+`System32\tar.exe`, because the hosted image may already have `unzip`. Keep
+this wording consistent with the `unzip` note for `install-whitaker`, which
+avoids the command altogether.
 
 ## `generate-coverage` whole-workspace test selection
 

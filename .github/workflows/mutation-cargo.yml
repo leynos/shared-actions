@@ -312,7 +312,8 @@ jobs:
           # cargo-platform 0.3.3 requiring rustc 1.91) and fail the install.
           # Building against the crate's committed Cargo.lock keeps the
           # install reproducible against the pinned toolchain (issue #364).
-          # Mirrors the cargo-nextest install in the generate-coverage action.
+          # cargo-binstall documents --locked as passed through to every
+          # cargo install invocation it runs.
           if [[ -n "${CARGO_MUTANTS_VERSION}" ]]; then
             cargo binstall --no-confirm --locked "cargo-mutants@${CARGO_MUTANTS_VERSION}"
           else

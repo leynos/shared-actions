@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import typing as typ
 from pathlib import Path
 
@@ -214,9 +215,16 @@ def _forwarded_setup_rust_inputs() -> set[str]:
 
 
 def _git(*args: str) -> subprocess.CompletedProcess[str]:
-    """Run git in the repository root and return the completed process."""
+    """Run git in the repository root and return the completed process.
+
+    CI must not skip the pin contract, so a missing git fails there. A local
+    developer without git may skip.
+    """
     git = shutil.which("git")
-    if git is None:  # pragma: no cover - environment guard
+    if git is None:
+        if os.environ.get("CI"):
+            msg = "git is required to verify the setup-rust pin contract in CI"
+            raise AssertionError(msg)
         pytest.skip("git not found on PATH")
     return subprocess.run(  # noqa: S603,TID251 - read a pinned blob.
         [git, *args],
@@ -327,6 +335,54 @@ def test_the_previous_pin_lacks_the_forwarded_inputs() -> None:
         "the previous pin's missing inputs changed; re-derive the fixture and "
         f"both workflow inputs, got {sorted(missing)}"
     )
+
+
+def test_a_missing_git_fails_the_contract_in_ci(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CI may not skip the pin contract when git is unavailable."""
+    monkeypatch.setenv("CI", "1")
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    with pytest.raises(AssertionError, match="git is required"):
+        _git("rev-parse", "HEAD")
+
+
+def test_a_missing_git_skips_the_contract_locally(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A local developer without git records a skip, not a failure."""
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    with pytest.raises(pytest.skip.Exception):
+        _git("rev-parse", "HEAD")
+
+
+def _failed_git(*args: str) -> subprocess.CompletedProcess[str]:
+    """Return a failed git result for the pinned-revision read."""
+    return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="boom")
+
+
+def test_an_unreadable_pin_fails_the_contract_in_ci(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A CI run fails when the pin cannot be fetched or read."""
+    monkeypatch.setenv("CI", "1")
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "_git", _failed_git)
+    with pytest.raises(AssertionError, match="could not be read in CI"):
+        _git_show(SETUP_RUST_MANIFEST, EXPECTED_SETUP_RUST_SHA)
+
+
+def test_an_unreadable_pin_skips_locally_in_a_shallow_checkout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A local shallow clone without network access records a skip."""
+    monkeypatch.delenv("CI", raising=False)
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "_git", _failed_git)
+    monkeypatch.setattr(module, "_is_shallow_checkout", lambda: True)
+    with pytest.raises(pytest.skip.Exception):
+        _git_show(SETUP_RUST_MANIFEST, EXPECTED_SETUP_RUST_SHA)
 
 
 @pytest.mark.parametrize("workflow_name", WORKFLOW_NAMES)

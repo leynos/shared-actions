@@ -107,6 +107,43 @@ CALLER_CHECKOUT_STEP = "Checkout caller repository"
 SUBMODULES_EXPR = "${{ inputs.submodules }}"
 
 
+def _workflow_call_inputs(workflow_name: str) -> dict[str, dict[str, object]]:
+    """Return a workflow's ``workflow_call`` inputs mapping."""
+    workflow = yaml.safe_load(
+        (WORKFLOWS_DIR / workflow_name).read_text(encoding="utf-8")
+    )
+    # PyYAML applies YAML 1.1, where an unquoted `on:` key parses as True.
+    triggers = workflow.get("on", workflow.get(True))
+    assert isinstance(triggers, dict), f"{workflow_name} must declare triggers"
+    call = triggers.get("workflow_call")
+    assert isinstance(call, dict), (
+        f"{workflow_name} must declare a workflow_call trigger"
+    )
+    inputs = call.get("inputs")
+    assert isinstance(inputs, dict), f"{workflow_name} must declare inputs"
+    return typ.cast("dict[str, dict[str, object]]", inputs)
+
+
+def test_mutation_cargo_declares_submodules_input() -> None:
+    """The submodules input is an opt-in string defaulting to ``"false"``.
+
+    ``recursive`` has to remain expressible, so the input is a string rather
+    than a boolean. The default must stay the string ``"false"``: a ``true``
+    default would start checking out submodules for every existing caller.
+    """
+    inputs = _workflow_call_inputs("mutation-cargo.yml")
+    declaration = inputs.get("submodules")
+    assert isinstance(declaration, dict), (
+        "mutation-cargo.yml must declare a submodules input"
+    )
+    assert declaration.get("type") == "string", (
+        "submodules must be a string so 'recursive' is accepted"
+    )
+    assert declaration.get("default") == "false", (
+        "submodules default must stay the string 'false' so the input is opt-in"
+    )
+
+
 def test_caller_checkout_forwards_submodules_input() -> None:
     """Every caller checkout in mutation-cargo forwards the submodules input.
 

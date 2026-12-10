@@ -32,11 +32,21 @@ def artefact_dir(tmp_path: Path) -> Path:
     return tmp_path / "act-artefacts"
 
 
-def _workflow_dispatch_event(tmp_path: Path, mode: str) -> Path:
-    """Write a workflow-dispatch event selecting one installer test mode."""
-    event_path = tmp_path / f"{mode}.event.json"
+def _workflow_dispatch_event(
+    tmp_path: Path, mode: str, *, submodules: str = "false"
+) -> Path:
+    """Write a workflow-dispatch event selecting the installer and checkout modes."""
+    event_path = tmp_path / f"{mode}-{submodules}.event.json"
     event_path.write_text(
-        json.dumps({"inputs": {"act-mdtablefix-mode": mode}}), encoding="utf-8"
+        json.dumps(
+            {
+                "inputs": {
+                    "act-mdtablefix-mode": mode,
+                    "act-submodules-mode": submodules,
+                }
+            }
+        ),
+        encoding="utf-8",
     )
     return event_path
 
@@ -127,3 +137,24 @@ def test_mutation_cargo_propagates_mdtablefix_validation_failure(
     assert "act-test-setup-ran-after-installer-failure" not in logs, (
         f"caller setup ran after installer failure:\n{logs}"
     )
+
+
+@skip_unless_act
+@skip_unless_workflow_tests
+def test_mutation_cargo_accepts_submodules_input(
+    artefact_dir: Path, tmp_path: Path
+) -> None:
+    """A recursive submodules request reaches the mutants job's setup.
+
+    Act bind-mounts this checkout, so ``actions/checkout`` cannot clone a real
+    submodule here. This case exercises the workflow-call boundary: the input
+    is accepted and both caller checkouts proceed. The populated submodule and
+    the baseline build remain a caller-canary check.
+    """
+    event_path = _workflow_dispatch_event(tmp_path, "skip", submodules="recursive")
+    code, logs = _run_mutation_workflow(
+        artefact_dir, "test-mutation-cargo.yml", "workflow_dispatch", event_path
+    )
+    assert code != 0, f"the setup sentinel should stop act before mutation:\n{logs}"
+    assert "act-test-mdtablefix-absent" in logs, f"setup did not run:\n{logs}"
+    _assert_mutation_did_not_start(logs)

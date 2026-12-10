@@ -1646,6 +1646,16 @@ prebuilt binary before `setup-commands`; its `mdtablefix-version` defaults to
 checksum. The input defaults to off. See the
 [mutation workflow guide](mutation-cargo-workflow.md#installing-mdtablefix).
 
+A caller that vendors a build-graph dependency as a git submodule, such as a
+Cargo path dependency under `third_party/`, passes `submodules: recursive` (or
+`'true'`) to `mutation-cargo.yml`. The default `'false'` keeps the current
+checkout, and the input is a no-op for a repository without a `.gitmodules`.
+Submodules must be public or accessible with the caller's `github.token`; a
+private secondary repository needs its own checkout and least-privilege
+credentials. See the
+[mutation workflow guide](mutation-cargo-workflow.md#inputs) and the
+[v1.3.0 migration guide](v1-3-0-migration-guide.md#9-check-out-build-graph-submodules).
+
 ### Python mutation testing with mutmut
 
 For the reusable Python workflow, mutmut's `source_paths`, `only_mutate`, and

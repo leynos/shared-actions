@@ -3042,7 +3042,11 @@ Internals for maintainers:
   builds. Submodules remain bound to the caller's `github.token`; a private
   secondary repository needs its own checkout and credentials.
   `workflow_scripts/tests/test_mutation_workflow_shape.py` pins both jobs, the
-  `actions/checkout` identity, and the forwarded expression.
+  `actions/checkout` identity, the input declaration, and the forwarded
+  expression, while `tests/workflows/test_mutation_workflows.py` exercises the
+  input boundary under `act`. Act bind-mounts the checkout, so it cannot clone
+  a real submodule; the populated submodule and the baseline build remain a
+  caller-canary check.
 - All non-trivial logic lives in `workflow_scripts/` helper scripts
   (Cyclopts, `INPUT_*` environment configuration, plumbum):
   `mutation_detect_changes.py` (change-detection guard and shard-matrix

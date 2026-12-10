@@ -24,6 +24,7 @@ action the caller composes itself.
 | Priority           | Area                  | What to do                                                                                                |
 | ------------------ | --------------------- | --------------------------------------------------------------------------------------------------------- |
 | Optional           | Preflight input       | Set `preflight: true` in a mutation caller that should check its declared requirements                    |
+| Optional           | Submodules            | Set `submodules: recursive` in a mutation caller that vendors a build-graph dependency as a git submodule |
 | Required if called | Declaration           | Write the requirements in exactly one of `[tool.mutation-preflight]` or `.github/mutation-preflight.toml` |
 | Required if called | Cargo interpreter     | Supply `project-python` when a mutated crate has Python bindings and the declaration names a native range |
 | Review if enabled  | Sandbox paths         | Add an `also_copy` entry for every declared path mutmut does not copy by default                          |
@@ -226,6 +227,15 @@ glibc 2.35.
 `0.7.0` to avoid the glibc floor would fail to find a binary, and the action
 never compiles from source. Use an Ubuntu 24.04 ARM64 runner with the default.
 
+## 9. Check out build-graph submodules
+
+A caller whose build graph includes a git submodule, such as a Cargo path
+dependency under `third_party/`, passes `submodules: recursive` (or `'true'`)
+to `mutation-cargo.yml`. The default `'false'` keeps the current checkout, and
+the input is a no-op for a repository without a `.gitmodules`. The submodule
+must be public or accessible with the caller's `github.token`; a private
+secondary repository needs its own checkout and least-privilege credentials.
+
 ## What does not need to change
 
 A caller that leaves `preflight` at its default keeps the same job. The
@@ -254,6 +264,8 @@ runner temporary directory is written.
       `unknown`.
 - [ ] Set `preflight: true` and confirm the diagnostics artefact is uploaded.
 - [ ] Leave the input enabled on the default branch so a regression blocks.
+- [ ] If the build graph includes a git submodule, set
+      `submodules: recursive` on the mutation caller.
 
 - [ ] List the workflows that call `install-nixie` without `merman-version`, and
       confirm each runs on Ubuntu 24.04 or pin a glibc 2.35 release.

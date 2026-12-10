@@ -287,20 +287,8 @@ def _matches_mutmut_pattern(path: PurePosixPath, pattern: str) -> bool:
     return False
 
 
-def _is_test_file(path: PurePosixPath) -> bool:
-    """Return whether a Python path uses a conventional test-file name."""
-    return (
-        path.name == "conftest.py"
-        or path.stem.startswith("test_")
-        or path.stem.endswith("_test")
-        or any(part in {"test", "tests"} for part in path.parts[:-1])
-    )
-
-
 def _is_mutable_source_file(path: PurePosixPath, scope: MutmutScope) -> bool:
     """Return whether mutmut's configured path filters include ``path``."""
-    if _is_test_file(path):
-        return False
     in_source_paths = any(
         _matches_mutmut_pattern(path, pattern) for pattern in scope.source_paths
     )

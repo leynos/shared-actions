@@ -36,13 +36,12 @@ follow the [migration guide](migrating-to-mutmut-scope-validation.md).
   (mutmut 3.x rejects file paths as run arguments): with the default
   `module-prefix-strip` of `src/`, `src/pkg/mod.py` scopes the run to
   `pkg.mod.*`. The caller's mutmut `source_paths`, `only_mutate`, and
-  `do_not_mutate` settings define which changed files can produce globs. Scoped
-  runs exclude `conftest.py`, `test_*.py`, `*_test.py`, and files under `test/`
-  or `tests/` directories, even when those paths match the configured source
-  scope. A change window containing only paths outside that scope or
-  conventional test paths short-circuits as a no-op with a "no mutable source"
-  summary note. When nothing relevant changed, the run writes a skip message
-  and finishes in seconds.
+  `do_not_mutate` settings alone define which changed files can produce globs;
+  test-like names and directories are not special-cased, so a module remains
+  eligible when the configured scope includes it. A change window containing
+  only paths outside that configured scope short-circuits as a no-op with a "no
+  mutable source" summary note. When nothing relevant changed, the run writes a
+  skip message and finishes in seconds.
 - **`workflow_dispatch` runs** bypass the guard and mutate everything
   in `source_paths`. There is no shard fan-out — mutmut has no shard equivalent
   — so size `timeout-minutes` to the suite.

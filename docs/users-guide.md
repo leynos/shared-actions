@@ -1571,19 +1571,18 @@ checksum. The input defaults to off. See the
 
 For the reusable Python workflow, mutmut's `source_paths`, `only_mutate`, and
 `do_not_mutate` settings in `pyproject.toml` or `setup.cfg` decide which
-changed source files are mutable. Scoped runs also exclude `conftest.py`,
-`test_*.py`, `*_test.py`, and files under `test/` or `tests/` directories; use
-`do_not_mutate` for project-specific exclusions. Scoped runs require a non-empty
-`source_paths` setting and fail when the scope configuration is missing or
-invalid; full `workflow_dispatch` runs do not load changed-file scope. A
-changed-file window with no configured mutable source skips `mutmut run` and
-adds a summary note “Skipped: changed files contain no mutable source.” The
-workflow also removes its `INPUT_*` variables before mutmut runs the caller's
-tests in-process for the baseline, so workflow inputs cannot change the test
-environment. See the [mutmut workflow guide](mutation-mutmut-workflow.md) for
-setup and inputs, and the
-[migration guide](migrating-to-mutmut-scope-validation.md) when upgrading an
-existing caller.
+changed source files are mutable; test-like names and directories alone do not
+exclude a file, so use `do_not_mutate` for explicit exclusions. Scoped runs
+require a non-empty `source_paths` setting and fail when the scope
+configuration is missing or invalid; full `workflow_dispatch` runs do not load
+changed-file scope. A changed-file window with no configured mutable source
+skips `mutmut run` and adds a summary note “Skipped: changed files contain no
+mutable source.” The workflow also removes its `INPUT_*` variables before
+mutmut runs the caller's tests in-process for the baseline, so workflow inputs
+cannot change the test environment. See the
+[mutmut workflow guide](mutation-mutmut-workflow.md) for setup and inputs, and
+the [migration guide](migrating-to-mutmut-scope-validation.md) when upgrading
+an existing caller.
 
 A caller whose `mutmut run` fails also receives a
 `mutation-failure-diagnostics-mutmut` artefact holding `stdout.log`,

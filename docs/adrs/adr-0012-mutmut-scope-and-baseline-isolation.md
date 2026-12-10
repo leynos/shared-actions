@@ -25,11 +25,12 @@ failing every scheduled run from 2026-07-10.
   and translate only changed files that those filters mark as mutable.
   `source_paths` must contain at least one non-empty path; a missing,
   malformed, or wrongly typed setting fails the step before `uv` runs.
-- Scoped runs exclude `conftest.py`, `test_*.py`, `*_test.py`, and files under
-  a `test/` or `tests/` directory even when `source_paths` includes them. A
-  change window with no remaining mutable source writes an empty results
-  artefact and a "changed files contain no mutable source" summary note instead
-  of invoking mutmut with an empty filter.
+- Scoped runs treat the configured filters as authoritative: test-like names
+  and directories are not special-cased, so a module that `source_paths`
+  includes and `do_not_mutate` does not exclude remains eligible. A change
+  window with no mutable source writes an empty results artefact and a "changed
+  files contain no mutable source" summary note instead of invoking mutmut with
+  an empty filter.
 - `mutmut run` receives a copied child environment with every `INPUT_*`
   variable removed. The parent environment is unchanged, so the later
   `mutmut results` call keeps its inputs. The process boundary is injectable
@@ -43,10 +44,10 @@ failing every scheduled run from 2026-07-10.
 - Callers of scoped runs must declare a valid, non-empty `source_paths`.
   Callers that relied on mutmut's implicit source discovery get a failing
   scheduled run until they add the setting.
-- A production module that lives under `test/` or `tests/`, or whose name
-  starts with `test_` or ends with `_test`, is not mutated by scoped runs. Such
-  a module must be renamed or moved outside conventional test paths to be
-  scoped, or mutated through a `workflow_dispatch` run.
+- Test modules remain eligible when the caller's `source_paths` includes
+  them. A caller that does not want test code mutated must list it in
+  `do_not_mutate`; the runner no longer excludes test-like names or directories
+  on its own.
 - Workflow inputs can configure the script without becoming visible to the
   mutated project's tests, which keeps the baseline environment consistent with
   a local `mutmut run`.

@@ -2891,13 +2891,14 @@ Internals for maintainers:
   of strings. Require non-empty `source_paths`; let `only_mutate` narrow that
   scope and `do_not_mutate` exclude paths. Patterns match normalized paths,
   with plain directory patterns including descendants; matching a basename
-  alone is insufficient. Scoped runs also exclude `conftest.py`, `test_*.py`,
-  `*_test.py`, and files under `test/` or `tests/` directories. They validate
-  the filters before the no-source short-circuit; full runs bypass this helper
-  filtering. A changed-file run with no mutable source writes an empty results
-  artefact and the `changed files contain no mutable source` note to the job
-  summary. See the [mutmut workflow guide](mutation-mutmut-workflow.md) for the
-  caller-facing configuration and behaviour.
+  alone is insufficient. Test-like names and directories under configured
+  source paths remain mutable unless `do_not_mutate` excludes them. They
+  validate the filters before the no-source short-circuit; full runs bypass
+  this helper filtering. A changed-file run with no mutable source writes an
+  empty results artefact and the `changed files contain no mutable source` note
+  to the job summary. See the
+  [mutmut workflow guide](mutation-mutmut-workflow.md) for the caller-facing
+  configuration and behaviour.
 - The mutmut workflow runs its outer command through
   `mutation_capture.py`, so failures during `uv` startup or the original-source
   baseline leave bounded stdout/stderr evidence even when mutmut never writes

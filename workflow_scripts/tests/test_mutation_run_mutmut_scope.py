@@ -41,23 +41,21 @@ class TestFilesToModuleGlobs:
             "__init__.py should map to its package glob with duplicates collapsed"
         )
 
-    @pytest.mark.parametrize(
-        "path",
-        [
-            "src/pkg/conftest.py",
-            "src/pkg/test_calc.py",
-            "src/pkg/calc_test.py",
-            "src/pkg/tests/helper.py",
-            "src/pkg/test/helper.py",
-        ],
-    )
-    def test_conventional_test_files_are_not_mutable(self, path: str) -> None:
-        """Conventional test modules are excluded inside source paths."""
+    def test_configured_source_paths_preserve_test_like_modules(self) -> None:
+        """Configured scope alone decides mutability, including test-like names."""
         scope = run_mutmut.MutmutScope(source_paths=("src/",))
-
-        assert run_mutmut.files_to_module_globs(path, "src/", scope) == [], (
-            f"conventional test path {path} must not produce a mutant glob"
+        globs = run_mutmut.files_to_module_globs(
+            "src/pkg/conftest.py src/pkg/test_calc.py src/pkg/calc_test.py "
+            "src/pkg/tests/helper.py",
+            "src/",
+            scope,
         )
+        assert globs == [
+            "pkg.conftest.*",
+            "pkg.test_calc.*",
+            "pkg.calc_test.*",
+            "pkg.tests.helper.*",
+        ], "configured source paths must retain test-like modules"
 
     def test_non_python_and_bare_prefix_are_ignored(self) -> None:
         """Non-Python paths and empty translations produce nothing."""
@@ -121,18 +119,6 @@ class TestFilesToModuleGlobs:
         scope = run_mutmut.MutmutScope(source_paths=("src/",), only_mutate=("calc.py",))
         globs = run_mutmut.files_to_module_globs("src/pkg/calc.py", "src/", scope)
         assert globs == [], "only_mutate patterns must match the full relative path"
-
-    def test_test_like_substrings_do_not_exclude_production_modules(self) -> None:
-        """Only conventional test names are excluded, not incidental substrings."""
-        scope = run_mutmut.MutmutScope(source_paths=("src/",))
-        globs = run_mutmut.files_to_module_globs(
-            "src/pkg/contest.py src/pkg/latest.py src/pkg/attestation.py",
-            "src/",
-            scope,
-        )
-        assert globs == ["pkg.contest.*", "pkg.latest.*", "pkg.attestation.*"], (
-            "modules whose names merely contain 'test' must remain mutable"
-        )
 
     def test_file_outside_prefix_keeps_full_module_path(self) -> None:
         """A file outside the strip prefix is translated without stripping."""

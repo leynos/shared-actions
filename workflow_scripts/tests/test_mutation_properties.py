@@ -147,13 +147,19 @@ def test_module_globs_are_deduplicated_module_patterns(paths: list[str]) -> None
 
 
 @given(paths=st.lists(TEST_LIKE_FILE, max_size=8))
-def test_configured_source_scope_excludes_conventional_test_files(
-    paths: list[str],
-) -> None:
-    """Conventional test paths stay excluded inside configured source paths."""
+def test_configured_source_scope_keeps_test_like_modules(paths: list[str]) -> None:
+    """Caller source paths, not test-like names, decide mutability."""
     scope = run_mutmut.MutmutScope(source_paths=("src/",))
     globs = run_mutmut.files_to_module_globs(" ".join(paths), "src/", scope)
-    assert globs == [], f"conventional test paths must not reach mutmut: {paths}"
+    expected = list(
+        dict.fromkeys(
+            path.removeprefix("src/").removesuffix(".py").replace("/", ".") + ".*"
+            for path in paths
+        )
+    )
+    assert globs == expected, (
+        f"configured source paths must retain test-like modules: {paths}"
+    )
 
 
 @given(paths=st.lists(TEST_ONLY_FILE, min_size=1, max_size=8))

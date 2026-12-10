@@ -224,6 +224,22 @@ class TestScopeEntry:
             "the results file should stay empty on the short-circuit path"
         )
 
+    @POSIX_SHIMS_ONLY
+    def test_scoped_run_keeps_configured_test_like_module(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_uv: Path
+    ) -> None:
+        """A test-like module inside the configured scope reaches mutmut."""
+        prepare_project(tmp_path, monkeypatch)
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.mutmut]\nsource_paths = ["src/"]\n', encoding="utf-8"
+        )
+        monkeypatch.setenv("INPUT_FILES", "src/pkg/tests/helper.py")
+        _invoke_cyclopts_successfully(run_mutmut.app, [])
+        run_arguments = fake_uv.read_text(encoding="utf-8").splitlines()[0].split()
+        assert run_arguments[-2:] == ["run", "pkg.tests.helper.*"], (
+            "the configured scope should retain a test-like module"
+        )
+
 
 @pytest.fixture
 def invalid_scope_context(

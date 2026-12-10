@@ -2,9 +2,10 @@
 
 These complement the example-based unit tests with range invariants over
 CSV splitting, file bucketing, module-glob translation, mutmut results
-parsing, and outcome counting. Filesystem-bound behaviour (git scans,
-artefact merging) stays example-based because Hypothesis does not mix
-with function-scoped fixtures such as ``tmp_path``.
+scope and workflow-input filtering, results parsing, and outcome counting.
+Filesystem-bound behaviour (git scans, artefact merging) stays example-based
+because Hypothesis does not mix with function-scoped fixtures such as
+``tmp_path``.
 """
 
 from __future__ import annotations
@@ -23,6 +24,25 @@ from workflow_scripts import mutation_summarize_cargo as summarize
 SEGMENT = st.from_regex(r"[a-z][a-z0-9_]{0,7}", fullmatch=True)
 STATUS = st.sampled_from(["killed", "survived", "no tests", "timeout", "suspicious"])
 COUNTED = st.sampled_from(["CaughtMutant", "MissedMutant", "Timeout", "Unviable"])
+TEST_LIKE_FILE = st.one_of(
+    st.tuples(SEGMENT, SEGMENT).map(lambda parts: f"src/{parts[0]}/test_{parts[1]}.py"),
+    st.tuples(SEGMENT, SEGMENT).map(lambda parts: f"src/{parts[0]}/{parts[1]}_test.py"),
+    st.tuples(SEGMENT, SEGMENT).map(
+        lambda parts: f"src/{parts[0]}/tests/{parts[1]}.py"
+    ),
+    st.tuples(SEGMENT, SEGMENT).map(lambda parts: f"src/{parts[0]}/test/{parts[1]}.py"),
+)
+TEST_ONLY_FILE = st.one_of(
+    st.just("conftest.py"),
+    SEGMENT.map(lambda name: f"test_{name}.py"),
+    SEGMENT.map(lambda name: f"{name}_test.py"),
+    SEGMENT.map(lambda name: f"tests/{name}.py"),
+    SEGMENT.map(lambda name: f"test/{name}.py"),
+)
+INPUT_SUFFIX = st.from_regex(r"[A-Z][A-Z0-9_]{0,15}", fullmatch=True)
+OTHER_ENV_NAME = st.tuples(
+    st.sampled_from(["GH", "OTHER", "PATH", "INPUTS", "input"]), SEGMENT
+).map(lambda parts: f"{parts[0]}_{parts[1]}")
 
 
 @given(
@@ -104,7 +124,8 @@ def test_bucket_files_partitions_without_loss_or_overlap(
 )
 def test_module_globs_are_deduplicated_module_patterns(paths: list[str]) -> None:
     """Globs are unique module patterns with no path or suffix residue."""
-    globs = run_mutmut.files_to_module_globs(" ".join(paths), "src/")
+    scope = run_mutmut.MutmutScope(source_paths=("src/",))
+    globs = run_mutmut.files_to_module_globs(" ".join(paths), "src/", scope)
     # Compare against the expected module path rather than asserting that
     # ".py" is absent: a directory segment may itself be named "py", so
     # "src/a/py.py" correctly yields "a.py.*".
@@ -123,6 +144,174 @@ def test_module_globs_are_deduplicated_module_patterns(paths: list[str]) -> None
         assert glob.endswith(".*")
         assert "/" not in glob
     assert len(globs) <= len(paths)
+
+
+@given(paths=st.lists(TEST_LIKE_FILE, max_size=8))
+def test_configured_source_scope_keeps_test_like_modules(paths: list[str]) -> None:
+    """Caller source paths, not test-like names, decide mutability."""
+    scope = run_mutmut.MutmutScope(source_paths=("src/",))
+    globs = run_mutmut.files_to_module_globs(" ".join(paths), "src/", scope)
+    expected = list(
+        dict.fromkeys(
+            path.removeprefix("src/").removesuffix(".py").replace("/", ".") + ".*"
+            for path in paths
+        )
+    )
+    assert globs == expected, (
+        f"configured source paths must retain test-like modules: {paths}"
+    )
+
+
+@given(paths=st.lists(TEST_ONLY_FILE, min_size=1, max_size=8))
+def test_test_only_paths_outside_source_scope_produce_no_globs(
+    paths: list[str],
+) -> None:
+    """Conventional test files outside mutmut's source root are not mutated."""
+    scope = run_mutmut.MutmutScope(source_paths=("src/",))
+    assert run_mutmut.files_to_module_globs(" ".join(paths), "src/", scope) == [], (
+        f"test-only paths outside source_paths must produce no globs: {paths}"
+    )
+
+
+_NON_TEST_SEGMENT = SEGMENT.filter(lambda value: value not in {"test", "tests"})
+_MUTABLE_MODULE_NAME = SEGMENT.filter(
+    lambda value: (
+        value != "conftest"
+        and not value.startswith("test_")
+        and not value.endswith("_test")
+    )
+)
+
+
+def _scope_paths(package: str, sibling: str, child: str, module: str) -> list[str]:
+    """Build changed paths that share generated directory prefixes."""
+    return [
+        f"src/{package}/{child}/{module}.py",
+        f"src/{sibling}/{module}.py",
+        f"vendor/{module}.py",
+    ]
+
+
+def _draw_scope_filters(
+    draw: st.DrawFn,
+    package: str,
+    sibling: str,
+    child: str,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Draw overlapping source, inclusion, and exclusion filters."""
+    source_paths = draw(
+        st.sampled_from(
+            [
+                ("src/", f"src/{package}/"),
+                ("src/", f"src/{sibling}/"),
+                ("src/", "vendor/"),
+            ]
+        )
+    )
+    only_mutate = draw(
+        st.sampled_from(
+            [
+                ("src/", f"src/{package}/"),
+                (f"src/{sibling}/",),
+                ("src/", f"src/{sibling}/"),
+                ("vendor/",),
+            ]
+        )
+    )
+    exclusions = draw(
+        st.lists(
+            st.sampled_from(
+                [
+                    f"src/{package}/",
+                    f"src/{package}/{child}/",
+                    f"src/{sibling}/",
+                    "vendor/",
+                ]
+            ),
+            max_size=4,
+            unique=True,
+        )
+    )
+    return source_paths, only_mutate, tuple(exclusions)
+
+
+def _matches_scope_oracle(path: str, scope: run_mutmut.MutmutScope) -> bool:
+    """Return whether the oracle considers ``path`` a mutable source."""
+    if not any(_matches_prefix_oracle(path, p) for p in scope.source_paths):
+        return False
+    if not any(_matches_prefix_oracle(path, p) for p in scope.only_mutate):
+        return False
+    return not any(_matches_prefix_oracle(path, p) for p in scope.do_not_mutate)
+
+
+def _expected_scope_globs(paths: list[str], scope: run_mutmut.MutmutScope) -> list[str]:
+    """Compute the module globs an independent prefix oracle expects."""
+    return [
+        path.removeprefix("src/").removesuffix(".py").replace("/", ".") + ".*"
+        for path in paths
+        if _matches_scope_oracle(path, scope)
+    ]
+
+
+@st.composite
+def _scope_filter_cases(
+    draw: st.DrawFn,
+) -> tuple[list[str], run_mutmut.MutmutScope, list[str]]:
+    """Generate changed paths and overlapping mutmut scope prefixes."""
+    package = draw(_NON_TEST_SEGMENT)
+    sibling = draw(_NON_TEST_SEGMENT.filter(lambda value: value != package))
+    child = draw(_NON_TEST_SEGMENT)
+    module = draw(_MUTABLE_MODULE_NAME)
+    paths = _scope_paths(package, sibling, child, module)
+    source_paths, only_mutate, exclusions = _draw_scope_filters(
+        draw, package, sibling, child
+    )
+    scope = run_mutmut.MutmutScope(
+        source_paths=source_paths,
+        only_mutate=only_mutate,
+        do_not_mutate=exclusions,
+    )
+    return paths, scope, _expected_scope_globs(paths, scope)
+
+
+def _matches_prefix_oracle(path: str, pattern: str) -> bool:
+    """Match paths against literal directory-prefix patterns for the oracle."""
+    directory = pattern.rstrip("/")
+    return path == directory or path.startswith(f"{directory}/")
+
+
+@given(case=_scope_filter_cases())
+def test_scope_filters_match_independent_prefix_oracle(
+    case: tuple[list[str], run_mutmut.MutmutScope, list[str]],
+) -> None:
+    """Overlapping source, inclusion and exclusion prefixes filter paths."""
+    paths, scope, expected = case
+    actual = run_mutmut.files_to_module_globs(" ".join(paths), "src/", scope)
+    assert actual == expected, (
+        f"configured overlapping prefixes should produce {expected} for {paths}; "
+        f"got {actual} using {scope}"
+    )
+
+
+@given(
+    suffixes=st.lists(INPUT_SUFFIX, max_size=8),
+    other_names=st.lists(OTHER_ENV_NAME, max_size=8),
+)
+def test_mutation_child_environment_removes_only_input_variables(
+    suffixes: list[str], other_names: list[str]
+) -> None:
+    """The child copy drops workflow inputs and preserves other variables."""
+    input_names = [f"INPUT_{suffix}" for suffix in suffixes]
+    environ = dict.fromkeys([*input_names, *other_names], "value")
+
+    child_env = run_mutmut._mutation_child_environment(environ)
+
+    assert set(child_env) == set(other_names), (
+        "the child environment must preserve every non-INPUT_ variable"
+    )
+    assert environ.keys() == set(input_names) | set(other_names), (
+        "filtering the child environment must not mutate the caller's mapping"
+    )
 
 
 @given(

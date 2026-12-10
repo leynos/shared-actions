@@ -353,6 +353,18 @@ proceeds.
   remaining one-line public docstrings to NumPy style, and gave every assert in
   the mutmut and cargo-summary test modules a descriptive failure message.
 
+- 2026-11-08 (mutmut baseline and scope follow-up): scoped runs require a
+  valid, non-empty caller `source_paths` setting; `only_mutate` narrows that
+  source set and `do_not_mutate` excludes paths. Full workflow-dispatch runs
+  bypass changed-file filtering. A scoped window that yields no mutable module
+  records a no-source skip rather than invoking mutmut with an empty filter.
+  `mutmut run` receives a copied child environment with all `INPUT_*` values
+  removed because it executes the caller's baseline tests in-process. The
+  command runner is injectable for boundary tests, and the parent process
+  environment remains unchanged. The runner emits bounded outcome values and
+  elapsed seconds; a distributed tracing span was not added because the script
+  has no tracing backend.
+
 ## Outcomes & Retrospective
 
 Stages A–F implemented 2026-07-04 in five commits (plan hardening plus one

@@ -37,6 +37,7 @@ repository-specific entries to the overlay instead.
 - [ADR 0009: Do not reuse interpreter-bound uv script environments](adrs/adr-0009-prune-uv-script-environments.md)
 - [ADR 0010: Install Merman from upstream prebuilt binaries](adrs/adr-0010-merman-binary-installation-trust.md)
 - [ADR 0011: One shared mutation environment preflight](adrs/adr-0011-shared-mutation-preflight.md)
+- [ADR 0012: Scoped mutmut runs use the caller's configured source scope](adrs/adr-0012-mutmut-scope-and-baseline-isolation.md)
 
 ## Python Coverage Venv Architecture
 
@@ -305,6 +306,12 @@ ceiling, not by Clippy's `cognitive_complexity`, which scores after macro
 expansion and so counts branching a macro generated. `rust-toy-app/dylint.toml`
 opts in with `[whitaker] experimental = ["macro_aware_cognitive_complexity"]`.
 Fix a finding by extracting named helpers, never by raising the threshold.
+
+The Whitaker tier selects the aggregate `whitaker_suite` library
+(`--lib whitaker_suite`). The rolling installer can expose a lint both as a
+standalone library and through the suite, so `--all` registers the same lint
+twice and fails the run. Selecting the suite keeps each lint registered once
+without dropping coverage.
 
 `make lint` first runs `make interrogate`, which needs `uv` and fails on any
 Python definition without a docstring (and on any `MISSED` row, since the
@@ -3008,6 +3015,23 @@ Internals for maintainers:
   `mutation_summarize_cargo.py` (merges shard `outcomes.json` artefacts and
   renders the job summary), and `mutation_run_mutmut.py` (module-glob scoping,
   results parsing, and summary in one pass — mutmut has no shard support).
+- Mutmut change-file scoping uses `MutmutScope` and
+  `files_to_module_globs(files, prefix_strip, scope)` to turn eligible changed
+  Python paths into de-duplicated module globs. Read filters from
+  `[tool.mutmut]` in `pyproject.toml`, falling back to `[mutmut]` in
+  `setup.cfg` only when the TOML table is absent. The TOML tables must have
+  their expected table shape, and each path filter must be a string or an array
+  of strings. Require non-empty `source_paths`; let `only_mutate` narrow that
+  scope and `do_not_mutate` exclude paths. Patterns match normalized paths,
+  with plain directory patterns including descendants; matching a basename
+  alone is insufficient. Test-like names and directories under configured
+  source paths remain mutable unless `do_not_mutate` excludes them. They
+  validate the filters before the no-source short-circuit; full runs bypass
+  this helper filtering. A changed-file run with no mutable source writes an
+  empty results artefact and the `changed files contain no mutable source` note
+  to the job summary. See the
+  [mutmut workflow guide](mutation-mutmut-workflow.md) for the caller-facing
+  configuration and behaviour.
 - The mutmut workflow runs its outer command through
   `mutation_capture.py`, so failures during `uv` startup or the original-source
   baseline leave bounded stdout/stderr evidence even when mutmut never writes
@@ -3016,6 +3040,15 @@ Internals for maintainers:
   from the optional result files, while a verification step makes missing or
   incomplete evidence an explicit failure. A hard job cancellation can still
   prevent verification and upload from running; no upload is guaranteed then.
+- The mutmut runner builds an explicit child environment without inherited
+  `INPUT_*` values only for `mutmut run`, because mutmut executes the caller's
+  pytest baseline in-process. The parent environment remains unchanged for
+  later result collection. It emits bounded outcome labels and the run's
+  elapsed seconds without recording environment values or file paths.
+  Changed-file runs validate `source_paths` before the no-mutable-source
+  short-circuit, while a full run bypasses helper-side scope filtering. Its
+  tests cover these environment, configuration-error and test-only-scope
+  boundaries.
 - Tool version pins default in the workflows because both report
   formats are unstable; a version bump must be paired with a parser check
   (`outcomes.json` fields for cargo-mutants; the `mutmut results --all true`

@@ -402,19 +402,37 @@ def test_probe_volume_semantics_matches_filesystem_capabilities(
     assert semantics.normalize_unicode is expected_normalization
 
 
-def test_prepare_payload_rejects_source_inside_staging_dir(
+@pytest.mark.parametrize(
+    "kind",
+    ["staging-directory", "dist-xml", "staging-symlink"],
+)
+def test_prepare_payload_rejects_reset_sources(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     load_module: cabc.Callable[[str], object],
+    kind: str,
 ) -> None:
-    """Reject an additional source the staging reset would delete."""
+    """Reject sources the staging reset would delete before it runs."""
+    if kind == "staging-symlink" and sys.platform == "win32":
+        pytest.skip("symlinks need extra privileges")
     module = load_module("prepare_payload")
     monkeypatch.chdir(tmp_path)
 
     binary = _write_file(tmp_path / "dist" / "mytool", "binary")
-    source = _write_file(
-        tmp_path / ".macos-package" / "build" / "completion.bash", "completion"
-    )
+    if kind == "staging-directory":
+        source = _write_file(
+            tmp_path / ".macos-package" / "build" / "completion.bash", "completion"
+        )
+        expected = "completion"
+    elif kind == "dist-xml":
+        source = _write_file(tmp_path / ".macos-package" / "dist.xml", "distribution")
+        expected = "distribution"
+    else:
+        target = _write_file(tmp_path / "completions" / "mytool.bash", "completion")
+        source = tmp_path / ".macos-package" / "build" / "mytool.bash"
+        source.parent.mkdir(parents=True)
+        source.symlink_to(target)
+        expected = "completion"
 
     with pytest.raises(module.ActionError, match="outside the action staging"):
         module.main(
@@ -423,6 +441,10 @@ def test_prepare_payload_rejects_source_inside_staging_dir(
             binary=str(binary),
             additional_files=str(source),
         )
+
+    if kind == "staging-symlink":
+        assert source.is_symlink()
+    assert source.read_text(encoding="utf-8") == expected
 
 
 def test_prepare_payload_skips_volume_probe_without_additional_files(

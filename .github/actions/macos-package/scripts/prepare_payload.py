@@ -343,23 +343,37 @@ def _reserved_destinations(
     return reserved
 
 
-_STAGING_DIR_NAMES = ("pkgroot", "build", "Resources")
+_RESET_DIRECTORY_NAMES = ("pkgroot", "build", "Resources")
+
+
+def _is_reset_path(
+    candidate: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
+) -> bool:
+    """Return whether the staging reset removes ``candidate``."""
+    if candidate == dist_xml:
+        return True
+    return any(
+        candidate == directory or directory in candidate.parents
+        for directory in reset_dirs
+    )
 
 
 def _reject_staging_sources(
     specs: cabc.Sequence[tuple[str, str]], work_dir: Path
 ) -> None:
     """Reject additional sources that the staging reset would delete."""
-    staging_dirs = [(work_dir / name).resolve() for name in _STAGING_DIR_NAMES]
+    reset_dirs = [(work_dir / name).resolve() for name in _RESET_DIRECTORY_NAMES]
+    dist_xml = (work_dir / "dist.xml").resolve()
     for source_text, _ in specs:
-        source = Path(source_text).expanduser().resolve()
+        supplied = Path(source_text).expanduser().absolute()
+        resolved = Path(source_text).expanduser().resolve()
         if any(
-            source == directory or directory in source.parents
-            for directory in staging_dirs
+            _is_reset_path(candidate, reset_dirs, dist_xml)
+            for candidate in (supplied, resolved)
         ):
             msg = (
                 "Additional file source must be outside the action staging "
-                f"directories: {source}"
+                f"paths: {source_text}"
             )
             raise ActionError(msg)
 
@@ -392,8 +406,9 @@ def main(
         Newline-separated ``source|relative/destination`` mappings. A mapping
         without a destination installs the supplied filename at the prefix
         root. Sources must be existing regular files outside the action
-        staging directories; destinations must stay beneath the prefix and
-        avoid the built-in payload paths and other extras.
+        staging paths (``pkgroot``, ``build``, ``Resources``, and
+        ``dist.xml``); destinations must stay beneath the prefix and avoid the
+        built-in payload paths and other extras.
 
     Raises
     ------

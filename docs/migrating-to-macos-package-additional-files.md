@@ -15,11 +15,11 @@ itself, from a single mapping list.
 
 ## Impact at a glance
 
-| Priority           | Area          | What to do                                                                                               |
-| ------------------ | ------------- | -------------------------------------------------------------------------------------------------------- |
-| Optional           | Extra payload | Add one `source\|relative/destination` line per file to `additional-files`.                              |
-| Required if called | Sources       | Build each source before the step and keep it outside the `.macos-package` staging directories.          |
-| Required if called | Destinations  | Use a relative destination that names a file, stays beneath the prefix, and avoids the built-in payload. |
+| Priority           | Area          | What to do                                                                                                                              |
+| ------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Optional           | Extra payload | Add one `source\|relative/destination` line per file to `additional-files`.                                                             |
+| Required if called | Sources       | Build each source before the step and keep it outside the `.macos-package` staging paths (`pkgroot`, `build`, `Resources`, `dist.xml`). |
+| Required if called | Destinations  | Use a relative destination that names a file, stays beneath the prefix, and avoids the built-in payload.                                |
 
 _Table 1: Obligations when adopting `additional-files` in `macos-package`._
 
@@ -31,12 +31,13 @@ source with no destination, or an empty destination, installs beneath the
 prefix under the supplied filename.
 
 Every source must be an existing regular file outside the action's
-`.macos-package` staging directories. Every destination must be relative, name
-a file rather than a directory, stay beneath the prefix, and avoid the binary,
-manual page, licence, and other additional files. Collision checks follow the
-payload volume's filename rules, so a case-only alias is rejected on a
-case-insensitive volume and a canonically equivalent Unicode name is rejected
-on a normalization-insensitive volume. Source permissions are preserved.
+`.macos-package` staging paths (`pkgroot`, `build`, `Resources`, and
+`dist.xml`). Every destination must be relative, name a file rather than a
+directory, stay beneath the prefix, and avoid the binary, manual page, licence,
+and other additional files. Collision checks follow the payload volume's
+filename rules, so a case-only alias is rejected on a case-insensitive volume
+and a canonically equivalent Unicode name is rejected on a
+normalization-insensitive volume. Source permissions are preserved.
 
 Before, the packaging step carries only the built-in payload:
 
@@ -100,9 +101,10 @@ change.
   - **Fix:** Point the mapping at a regular file. Directories are not packaged
     recursively; list each file separately.
 - **Error:** `Additional file source must be outside the action staging
-  directories: <path>`
+  paths: <path>`
   - **Fix:** Move the source out of `.macos-package`, whose `pkgroot`,
-    `build` and `Resources` directories are cleared before staging.
+    `build` and `Resources` directories and `dist.xml` file are cleared
+    before staging.
 - **Error:** `Additional file destination must be relative to the install
   prefix: '<destination>'`
   - **Fix:** Drop the leading slash. Destinations are relative to

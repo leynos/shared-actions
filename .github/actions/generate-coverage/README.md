@@ -113,7 +113,7 @@ still enough:
 ```
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@v1
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: coverage.xml
     format: cobertura
@@ -139,7 +139,7 @@ Known limitations:
 | with-default-features  | Enable default Cargo features (Rust)                                                                                                                                                                                                                                   | no       | `true`                      |
 | all-features           | Pass `--all-features`. Supersedes `with-default-features`; rejected alongside a non-empty `features` list.                                                                                                                                                             | no       | `false`                     |
 | all-targets            | Pass `--all-targets` so benches, examples, and every test target run under coverage.                                                                                                                                                                                   | no       | `false`                     |
-| doctests               | Run `cargo test --doc --workspace` after the instrumented run, uninstrumented.                                                                                                                                                                                         | no       | `false`                     |
+| doctests               | Run `cargo test --doc` after the instrumented run, uninstrumented; the package selection applies too.                                                                                                                                                                  | no       | `false`                     |
 | language               | Coverage language scope: `auto`, `rust`, `python`, or `mixed`. `auto` keeps manifest-based detection; explicit values force the scope and fail fast when its prerequisites are missing. See below.                                                                     | no       | `auto`                      |
 | cargo-manifest         | Optional path to Cargo.toml if root Cargo.toml is missing                                                                                                                                                                                                              | no       |                             |
 | coverage-command       | A shell command that writes the Rust report to `$GC_COVERAGE_OUTPUT` (format in `$GC_COVERAGE_FORMAT`, `lcov` or `cobertura`) in place of `cargo llvm-cov`; the ratchet, baseline and artefacts still apply. See below                                                 | no       | ''                          |
@@ -161,6 +161,7 @@ Known limitations:
 | with-cucumber-rs       | Run cucumber-rs scenarios under coverage                                                                                                                                                                                                                               | no       | `false`                     |
 | cucumber-rs-features   | Path to cucumber feature files                                                                                                                                                                                                                                         | no       |                             |
 | cucumber-rs-args       | Extra arguments for cucumber                                                                                                                                                                                                                                           | no       |                             |
+| extra-cargo-args       | Shell-parsed arguments passed to `cargo llvm-cov`; package selectors suppress the default `--workspace`.                                                                                                                                                               | no       |                             |
 | pytest-workers         | Value passed to pytest-xdist's `-n` flag. Accepts a positive integer, `auto`, `logical`, or `""` (empty) to disable parallelism.                                                                                                                                       | no       | `auto`                      |
 | python-source          | Optional comma-separated Python source scope passed unchanged to Slipcover as one `--source` argument.                                                                                                                                                                 | no       |                             |
 | python-version         | Interpreter for the Python coverage venv. Empty uses `UV_PYTHON`, then `.python-version`, then the `python3` on `PATH`. Its major.minor keys the Python ratchet baseline.                                                                                              | no       |                             |
@@ -201,10 +202,13 @@ name, and accepting both would misreport a narrower set as measured when a
 wider one ran.
 
 `all-targets` does not cover doc tests, which are a separate Cargo target kind.
-`doctests` runs them afterwards through `cargo test --doc --workspace` with the
-same feature selection. That run is uninstrumented and contributes no coverage,
-because `cargo llvm-cov`'s nextest path cannot execute doc tests; it is there
-to make the doc tests fail the job when they break.
+`doctests` runs them afterwards through `cargo test --doc` with the same
+feature selection, package selection and forwarded feature flags as the
+coverage command: `--workspace` stays for an exclusion, while a package
+selector replaces it, and `--exclude-from-test` becomes `--exclude`. That run
+is uninstrumented and contributes no coverage, because `cargo llvm-cov`'s
+nextest path cannot execute doc tests; it is there to make the doc tests fail
+the job when they break.
 
 Those are two `cargo` invocations, and this action arms the watchdog separately
 for each, so a step with `doctests: 'true'` has two watchdog windows rather
@@ -329,7 +333,7 @@ Use `language: rust` for a Rust repository that keeps a tooling-only
 `lcov`):
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@v1
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     language: rust
     output-path: lcov.info
@@ -365,8 +369,13 @@ drop in coverage would silently lower the baseline. Three jobs avoid that:
 `cargo test --no-run` without nextest) under the environment
 `cargo llvm-cov show-env` prints and in the target directory `cargo llvm-cov`
 builds in. It does not use `cargo llvm-cov --no-run`, which means "report
-without running". The Baseline job and the warm-up cover Linux only: the cache
-key names `runner.os`.
+without running". Package selection and feature flags from `extra-cargo-args`
+(`-p`, `--package`, `--exclude`, `--features`, `-F`, `--all-features`,
+`--no-default-features`) are forwarded to that build, `--exclude-from-test` is
+mapped to `--exclude`, and a package selector replaces its default
+`--workspace`, so the warm-up compiles the same selection as the later coverage
+run; other options, including report-only ones, stay with `cargo llvm-cov`. The
+Baseline job and the warm-up cover Linux only: the cache key names `runner.os`.
 
 `build-only` refuses `CARGO_LLVM_COV_TARGET_DIR`, `CARGO_LLVM_COV_BUILD_DIR` and
 `CARGO_BUILD_BUILD_DIR` in the environment, and a build directory that
@@ -576,6 +585,9 @@ cargo is spawned, naming the source that supplied it.
 ## Example
 
 ```yaml
+- name: Check out the repository
+  uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
 - uses: ./.github/actions/generate-coverage
   with:
     output-path: coverage.xml
@@ -583,7 +595,7 @@ cargo is spawned, naming the source that supplied it.
 ```
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@v1
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: coverage.xml
     format: cobertura
@@ -648,10 +660,10 @@ leave a non-empty report of that format (`lcov` or `cobertura`) there.
 `cargo-wait-timeout` bounds it. The percentage, the ratchet (`with-ratchet`,
 `ratchet-floor`), the baseline, the artefact and the baseline hand-over all
 behave as for the built-in run. `features`, `all-features`, `all-targets`,
-`doctests`, `with-cucumber-rs` and `build-only` are refused with the command,
-because it would ignore them; `format` other than `lcov` or `cobertura` is
-refused, because the action reads the percentage from the report. The Python
-half of a mixed project is not affected.
+`doctests`, `extra-cargo-args`, `with-cucumber-rs` and `build-only` are refused
+with the command, because it would ignore them; `format` other than `lcov` or
+`cobertura` is refused, because the action reads the percentage from the
+report. The Python half of a mixed project is not affected.
 
 The `ratchet-floor` input (a number from 0 to 100 with at most two decimal
 places, default `85`) relaxes this for a baseline above the floor. There the
@@ -686,6 +698,48 @@ Disable cargo-nextest:
     output-path: coverage.xml
     use-cargo-nextest: false
 ```
+
+Exclude crates from Rust workspace coverage:
+
+```yaml
+- name: Check out the repository
+  uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+- uses: ./.github/actions/generate-coverage
+  with:
+    output-path: coverage.xml
+    extra-cargo-args: >-
+      --exclude rustc-proxy
+      --exclude dylint-ui-fixture
+```
+
+```yaml
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
+  with:
+    output-path: coverage.xml
+    extra-cargo-args: >-
+      --exclude rustc-proxy
+      --exclude dylint-ui-fixture
+```
+
+Measure a single crate instead of the whole workspace:
+
+```yaml
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
+  with:
+    output-path: coverage.xml
+    extra-cargo-args: --package coverage-helper
+```
+
+The action passes `--workspace` by default so that `--exclude` has a package
+set to refine. When `extra-cargo-args` contains a package selector (`-p`,
+`-p<crate>`, `--package`, or `--package=<crate>`), the default `--workspace` is
+omitted so the selection narrows the run. Without that suppression, Cargo would
+build and report the whole workspace regardless of `--package`.
+
+Do not include a bare `--` in `extra-cargo-args`; the action owns that argument
+boundary and its report flags. Use `cucumber-rs-args` for cucumber test-runner
+options.
 
 Run pytest serially (disable pytest-xdist):
 

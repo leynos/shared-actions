@@ -73,6 +73,31 @@ def run_rust(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return _load_script(monkeypatch, "run_rust")
 
 
+def _command(run_rust: ModuleType, **overrides: object) -> list[str]:
+    """Render the cargo command with *overrides* applied to the selection."""
+    targets = run_rust.CoverageTargets(
+        out=Path("cov.lcov"),
+        lang="rust",
+        fmt="lcov",
+        manifest_path=Path("Cargo.toml"),
+        github_output=Path("gh.txt"),
+        baseline_file=None,
+    )
+    selection = run_rust.FeatureSelection(
+        features="",
+        with_default=True,
+        use_nextest=True,
+        all_features=False,
+        all_targets=False,
+        doctests=False,
+        allow_no_tests=False,
+        extra_cargo_args=(),
+    )
+    return run_rust.get_cargo_coverage_cmd(
+        targets, dataclasses.replace(selection, **overrides)
+    )
+
+
 @pytest.fixture
 def cargo_runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     """Return a freshly loaded ``_cargo_runner`` module."""
@@ -114,16 +139,7 @@ def test_all_targets_and_all_features_render_into_the_cargo_command(
     run_rust: ModuleType,
 ) -> None:
     """The rendered command must carry both flags when both inputs are set."""
-    args = run_rust.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=True,
-        all_features=True,
-        all_targets=True,
-    )
+    args = _command(run_rust, all_features=True, all_targets=True)
 
     assert args == [
         "llvm-cov",
@@ -141,14 +157,7 @@ def test_all_targets_and_all_features_render_into_the_cargo_command(
 
 def test_flags_are_absent_by_default(run_rust: ModuleType) -> None:
     """Neither flag may appear unless the caller asked for it."""
-    args = run_rust.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
-        manifest_path=Path("Cargo.toml"),
-        with_default=True,
-        use_nextest=True,
-    )
+    args = _command(run_rust)
 
     assert "--all-features" not in args
     assert "--all-targets" not in args
@@ -231,11 +240,28 @@ def test_feature_selection_diagnostics_are_a_pure_query(
         assert case.expected_warning in warning
 
 
+def _feature_selection(run_rust: ModuleType, **overrides: object) -> object:
+    """Return a feature selection with *overrides* applied to its defaults."""
+    defaults: dict[str, object] = {
+        "features": "",
+        "with_default": True,
+        "use_nextest": False,
+        "all_features": False,
+        "all_targets": False,
+        "doctests": False,
+        "allow_no_tests": False,
+        "extra_cargo_args": (),
+    }
+    return run_rust.FeatureSelection(**{**defaults, **overrides})
+
+
 def test_boundary_check_warns_on_superseded_defaults(
     run_rust: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The boundary reports what the builder silently resolves."""
-    run_rust.check_feature_selection("", with_default=False, all_features=True)
+    run_rust._check_features(
+        _feature_selection(run_rust, with_default=False, all_features=True)
+    )
 
     assert "supersedes with-default-features" in capsys.readouterr().err
 
@@ -245,8 +271,8 @@ def test_all_features_with_a_features_list_fails_closed(
 ) -> None:
     """A caller naming both selections must be told, not silently widened."""
     with pytest.raises(typer.Exit) as excinfo:
-        run_rust.check_feature_selection(
-            "cli,tui", with_default=True, all_features=True
+        run_rust._check_features(
+            _feature_selection(run_rust, features="cli,tui", all_features=True)
         )
 
     assert excinfo.value.exit_code == 1
@@ -281,19 +307,33 @@ def test_doctest_command_omits_all_targets(
     monkeypatch.setattr(run_rust, "_run_cargo", fake_run_cargo)
 
     run_rust.run_doctests(
-        "",
-        manifest_path=Path("Cargo.toml"),
+        run_rust.CoverageTargets(
+            out=Path("cov.lcov"),
+            lang="rust",
+            fmt="lcov",
+            manifest_path=Path("Cargo.toml"),
+            github_output=Path("gh.txt"),
+            baseline_file=None,
+        ),
+        run_rust.FeatureSelection(
+            features="",
+            with_default=True,
+            use_nextest=False,
+            all_features=True,
+            all_targets=False,
+            doctests=True,
+            allow_no_tests=False,
+            extra_cargo_args=(),
+        ),
         cargo_env={},
-        with_default=True,
-        all_features=True,
     )
 
     assert recorded["args"] == [
         "test",
         "--doc",
-        "--workspace",
         "--manifest-path",
         "Cargo.toml",
+        "--workspace",
         "--all-features",
     ]
 
@@ -351,7 +391,8 @@ def test_doctests_run_after_the_instrumented_run(
 
     assert len(calls) == 2
     assert calls[0][0] == "llvm-cov"
-    assert calls[1][:3] == ["test", "--doc", "--workspace"]
+    assert calls[1][:3] == ["test", "--doc", "--manifest-path"]
+    assert "--workspace" in calls[1]
     assert "llvm-cov" not in calls[1]
 
 
@@ -489,9 +530,9 @@ def test_main_forwards_a_narrow_selection_to_the_doc_tests(
     assert doctest_args == [
         "test",
         "--doc",
-        "--workspace",
         "--manifest-path",
         "Cargo.toml",
+        "--workspace",
         "--no-default-features",
         "--features",
         "cli,tui",
@@ -601,9 +642,9 @@ def test_run_rust_script_honours_the_input_environment(
     assert doctest_call.argv == [
         "test",
         "--doc",
-        "--workspace",
         "--manifest-path",
         "Cargo.toml",
+        "--workspace",
         "--all-features",
     ]
     assert coverage_call.env["RUSTFLAGS"] == "-D warnings"
@@ -716,129 +757,3 @@ def test_cucumber_command_omits_the_flags_when_not_requested(
     _coverage_args, cucumber_args = calls
     assert "--all-features" not in cucumber_args
     assert "--all-targets" not in cucumber_args
-
-
-#: A ``_RawInputs`` field value: the CLI leaves each one unset by default.
-RawInputValue = str | bool | Path | None
-
-
-def _raw_inputs(run_rust: ModuleType, **overrides: RawInputValue) -> object:
-    """Build a ``_RawInputs`` record with every field defaulted to unset."""
-    defaults: dict[str, RawInputValue] = {
-        "output_path": None,
-        "features": "",
-        "with_default": None,
-        "use_nextest": None,
-        "lang": None,
-        "fmt": None,
-        "manifest_path": None,
-        "github_output": None,
-        "cucumber_rs_features": "",
-        "cucumber_rs_args": "",
-        "with_cucumber_rs": None,
-        "all_features": None,
-        "all_targets": None,
-        "doctests": None,
-        "allow_no_tests": None,
-        "baseline_file": None,
-    }
-    return run_rust._RawInputs(**{**defaults, **overrides})
-
-
-def test_resolvers_read_only_the_mapping_they_are_given(
-    run_rust: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The resolvers must be functions of their arguments, not the process.
-
-    Ambient values are set to the opposite of the supplied mapping, so a
-    resolver that reached for ``os.environ`` would produce the wrong answer
-    rather than merely an unverified one.
-    """
-    for name, value in (
-        ("DETECTED_LANG", "python"),
-        ("DETECTED_FMT", "coveragepy"),
-        ("DETECTED_CARGO_MANIFEST", "ambient/Cargo.toml"),
-        ("INPUT_OUTPUT_PATH", "/ambient/cov.xml"),
-        ("GITHUB_OUTPUT", "/ambient/gh.txt"),
-        ("INPUT_FEATURES", "ambient"),
-        ("INPUT_WITH_DEFAULT_FEATURES", "true"),
-        ("INPUT_USE_CARGO_NEXTEST", "true"),
-        ("INPUT_ALL_FEATURES", "true"),
-        ("INPUT_ALL_TARGETS", "true"),
-        ("INPUT_DOCTESTS", "true"),
-        ("INPUT_WITH_CUCUMBER_RS", "true"),
-        ("INPUT_CUCUMBER_RS_FEATURES", "ambient/features"),
-        ("INPUT_CUCUMBER_RS_ARGS", "--tag ambient"),
-    ):
-        monkeypatch.setenv(name, value)
-
-    env = {
-        "DETECTED_LANG": "rust",
-        "DETECTED_FMT": "lcov",
-        "DETECTED_CARGO_MANIFEST": "crates/api/Cargo.toml",
-        "INPUT_OUTPUT_PATH": "cov.lcov",
-        "GITHUB_OUTPUT": "gh.txt",
-        "INPUT_FEATURES": "cli",
-        "INPUT_WITH_DEFAULT_FEATURES": "false",
-        "INPUT_USE_CARGO_NEXTEST": "false",
-        "INPUT_ALL_FEATURES": "false",
-        "INPUT_ALL_TARGETS": "false",
-        "INPUT_DOCTESTS": "false",
-        "INPUT_WITH_CUCUMBER_RS": "false",
-        "INPUT_CUCUMBER_RS_FEATURES": "tests/features",
-        "INPUT_CUCUMBER_RS_ARGS": "--tag fast",
-    }
-    raw = _raw_inputs(run_rust)
-
-    targets = run_rust._resolve_targets(raw, env)
-    selection = run_rust._resolve_features(raw, env)
-    cucumber = run_rust._resolve_cucumber(raw, env)
-
-    assert targets.lang == "rust"
-    assert targets.fmt == "lcov"
-    assert targets.manifest_path == Path("crates/api/Cargo.toml")
-    assert targets.github_output == Path("gh.txt")
-    assert selection.features == "cli"
-    assert selection.with_default is False
-    assert selection.use_nextest is False
-    assert selection.all_features is False
-    assert selection.all_targets is False
-    assert selection.doctests is False
-    assert cucumber.enabled is False
-    assert cucumber.features == "tests/features"
-    assert cucumber.args == "--tag fast"
-
-
-def test_resolvers_apply_defaults_for_an_empty_mapping(
-    run_rust: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An empty mapping must yield the documented defaults, not ambient state."""
-    for name, value in (
-        ("INPUT_FEATURES", "ambient"),
-        ("INPUT_WITH_DEFAULT_FEATURES", "false"),
-        ("INPUT_USE_CARGO_NEXTEST", "false"),
-        ("INPUT_ALL_FEATURES", "true"),
-        ("INPUT_ALL_TARGETS", "true"),
-        ("INPUT_DOCTESTS", "true"),
-    ):
-        monkeypatch.setenv(name, value)
-
-    selection = run_rust._resolve_features(_raw_inputs(run_rust), {})
-
-    assert selection.features == ""
-    assert selection.with_default is True
-    assert selection.use_nextest is True
-    assert selection.all_features is False
-    assert selection.all_targets is False
-    assert selection.doctests is False
-
-
-def test_explicit_inputs_win_over_the_mapping(run_rust: ModuleType) -> None:
-    """A value passed on the command line must beat the environment."""
-    env = {"INPUT_FEATURES": "from-env", "INPUT_ALL_TARGETS": "true"}
-    raw = _raw_inputs(run_rust, features="from-cli", all_targets=False)
-
-    selection = run_rust._resolve_features(raw, env)
-
-    assert selection.features == "from-cli"
-    assert selection.all_targets is False

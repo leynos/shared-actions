@@ -11,6 +11,7 @@ the cargo invocation.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import sys
 import typing as typ
@@ -53,15 +54,28 @@ def _manifest() -> dict[str, typ.Any]:
     return loaded
 
 
-def _command(run_rust: ModuleType, **kwargs: bool) -> list[str]:
+def _command(run_rust: ModuleType, **overrides: bool) -> list[str]:
     """Render the llvm-cov command with the given flag overrides."""
-    return run_rust.get_cargo_coverage_cmd(
-        "lcov",
-        Path("cov.lcov"),
-        "",
+    targets = run_rust.CoverageTargets(
+        out=Path("cov.lcov"),
+        lang="rust",
+        fmt="lcov",
         manifest_path=Path("Cargo.toml"),
+        github_output=Path("gh.txt"),
+        baseline_file=None,
+    )
+    selection = run_rust.FeatureSelection(
+        features="",
         with_default=True,
-        **kwargs,
+        use_nextest=False,
+        all_features=False,
+        all_targets=False,
+        doctests=False,
+        allow_no_tests=False,
+        extra_cargo_args=(),
+    )
+    return run_rust.get_cargo_coverage_cmd(
+        targets, dataclasses.replace(selection, **overrides)
     )
 
 

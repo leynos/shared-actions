@@ -64,6 +64,11 @@ class _SelectionLike(typ.Protocol):
         ...
 
     @property
+    def extra_cargo_args(self) -> cabc.Sequence[str]:
+        """Return the extra Cargo arguments parsed from the input."""
+        ...
+
+    @property
     def build_only(self) -> bool:
         """Return whether only the instrumented build was requested."""
         ...
@@ -91,6 +96,7 @@ def _named_conflicts(selection: _SelectionLike, cucumber: _CucumberLike) -> list
             ("all-features", selection.all_features),
             ("all-targets", selection.all_targets),
             ("doctests", selection.doctests),
+            ("extra-cargo-args", bool(selection.extra_cargo_args)),
             ("with-cucumber-rs", cucumber.enabled),
             ("build-only", selection.build_only),
         )

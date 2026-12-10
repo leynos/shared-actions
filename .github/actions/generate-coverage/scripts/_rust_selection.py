@@ -9,6 +9,7 @@ explicit mapping. ``run_rust`` re-exports every name here.
 from __future__ import annotations
 
 import dataclasses
+import shlex
 import typing as typ
 from pathlib import Path
 
@@ -38,6 +39,38 @@ def _resolve_bool_input(
     return _env_bool(envvar, default=default, env=env)
 
 
+def _parse_extra_cargo_args(raw: str) -> list[str]:
+    """Split caller-supplied Cargo arguments using shell quoting rules."""
+    try:
+        args = shlex.split(raw)
+    except ValueError as exc:
+        msg = f"Invalid extra-cargo-args value: {exc}"
+        raise ValueError(msg) from exc
+    if "--" in args:
+        msg = "Invalid extra-cargo-args value: bare '--' is reserved by the action"
+        raise ValueError(msg)
+    return args
+
+
+def _resolve_string_input(
+    value: str | None, envvar: str, env: cabc.Mapping[str, str]
+) -> str:
+    """Resolve a CLI string with an environment-variable fallback."""
+    if value is not None:
+        return value
+    return env.get(envvar, "")
+
+
+def _resolve_manifest_path(
+    manifest_path: Path | None, env: cabc.Mapping[str, str]
+) -> Path:
+    """Resolve the manifest path from the explicit value or *env*."""
+    if manifest_path is not None:
+        return manifest_path
+    detected = env.get("DETECTED_CARGO_MANIFEST", "").strip()
+    return Path(detected or "Cargo.toml")
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _RawInputs:
     """Inputs exactly as the CLI received them, before environment fallbacks.
@@ -48,15 +81,16 @@ class _RawInputs:
     """
 
     output_path: Path | None
-    features: str
+    features: str | None
     with_default: bool | None
     use_nextest: bool | None
     lang: str | None
     fmt: str | None
     manifest_path: Path | None
     github_output: Path | None
-    cucumber_rs_features: str
-    cucumber_rs_args: str
+    cucumber_rs_features: str | None
+    cucumber_rs_args: str | None
+    extra_cargo_args: str | None
     with_cucumber_rs: bool | None
     all_features: bool | None
     all_targets: bool | None
@@ -89,6 +123,7 @@ class FeatureSelection:
     all_targets: bool
     doctests: bool
     allow_no_tests: bool
+    extra_cargo_args: tuple[str, ...] = ()
     build_only: bool = False
 
 
@@ -114,10 +149,7 @@ def _resolve_targets(raw: _RawInputs, env: cabc.Mapping[str, str]) -> CoverageTa
     """
     lang = raw.lang or _required_env("DETECTED_LANG", env)
     output_path = raw.output_path or Path(_required_env("INPUT_OUTPUT_PATH", env))
-    manifest_path = raw.manifest_path
-    if manifest_path is None:
-        detected = env.get("DETECTED_CARGO_MANIFEST", "").strip()
-        manifest_path = Path(detected or "Cargo.toml")
+    manifest_path = _resolve_manifest_path(raw.manifest_path, env)
     return CoverageTargets(
         out=_resolve_output_path(output_path, lang),
         lang=lang,
@@ -130,8 +162,12 @@ def _resolve_targets(raw: _RawInputs, env: cabc.Mapping[str, str]) -> CoverageTa
 
 def _resolve_features(raw: _RawInputs, env: cabc.Mapping[str, str]) -> FeatureSelection:
     """Resolve the feature and target selection from inputs and *env*."""
+    extra_cargo_args = _resolve_string_input(
+        raw.extra_cargo_args, "INPUT_EXTRA_CARGO_ARGS", env
+    )
+
     return FeatureSelection(
-        features=raw.features or env.get("INPUT_FEATURES", ""),
+        features=_resolve_string_input(raw.features, "INPUT_FEATURES", env),
         with_default=_resolve_bool_input(
             raw.with_default, "INPUT_WITH_DEFAULT_FEATURES", default=True, env=env
         ),
@@ -150,6 +186,7 @@ def _resolve_features(raw: _RawInputs, env: cabc.Mapping[str, str]) -> FeatureSe
         allow_no_tests=_resolve_bool_input(
             raw.allow_no_tests, "INPUT_ALLOW_NO_TESTS", default=False, env=env
         ),
+        extra_cargo_args=tuple(_parse_extra_cargo_args(extra_cargo_args)),
         build_only=_resolve_bool_input(
             raw.build_only, "INPUT_BUILD_ONLY", default=False, env=env
         ),
@@ -164,6 +201,8 @@ def _resolve_cucumber(
         enabled=_resolve_bool_input(
             raw.with_cucumber_rs, "INPUT_WITH_CUCUMBER_RS", default=False, env=env
         ),
-        features=raw.cucumber_rs_features or env.get("INPUT_CUCUMBER_RS_FEATURES", ""),
-        args=raw.cucumber_rs_args or env.get("INPUT_CUCUMBER_RS_ARGS", ""),
+        features=_resolve_string_input(
+            raw.cucumber_rs_features, "INPUT_CUCUMBER_RS_FEATURES", env
+        ),
+        args=_resolve_string_input(raw.cucumber_rs_args, "INPUT_CUCUMBER_RS_ARGS", env),
     )

@@ -15,6 +15,8 @@ documents how to use the `install-nixie` action.
   and output tables.
 - [`rust-build-release` README](../.github/actions/rust-build-release/README.md)
   – full input and output tables.
+- [`generate-coverage` README](../.github/actions/generate-coverage/README.md)
+  – full input and output tables.
 - [`install-whitaker` README](../.github/actions/install-whitaker/README.md) –
   installer input and cache details.
 - [`install-mdtablefix` README](../.github/actions/install-mdtablefix/README.md)
@@ -41,6 +43,8 @@ documents how to use the `install-nixie` action.
   – package inputs and the `additional-files` mapping format.
 - [Migrating to `additional-files` in `linux-packages`](./migrating-to-linux-packages-additional-files.md)
   – add extra package payload such as shell completions.
+- [Migrating to `extra-cargo-args` in `generate-coverage`](./migrating-to-generate-coverage-extra-cargo-args.md)
+  – scope Rust coverage to the crate set a workspace's CI actually tests.
 - [`validate-linux-packages` README](../.github/actions/validate-linux-packages/README.md)
   – the full input table and sandbox store guidance.
 - [Migrating to registry image refresh in `validate-linux-packages`](./migrating-to-validate-linux-packages-image-refresh.md)
@@ -628,7 +632,7 @@ to keep its current behaviour. Opt in only when the coverage job must replace a
 separate test job.
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@v1
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: coverage.xml
     all-features: 'true'
@@ -655,7 +659,7 @@ coverage step with `error: no tests to run`. Set `allow-no-tests` to let such a
 workspace report zero coverage instead:
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@v1
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: lcov.info
     format: lcov
@@ -1145,6 +1149,53 @@ degradation from an ordinary miss. A failure is also annotated with `::error`.
 The `generate-coverage` composite action runs `cargo llvm-cov` for Rust
 projects and, by default, drives it through `cargo nextest`.
 
+### Rust workspace arguments
+
+Rust coverage includes the full workspace by default. The optional
+`extra-cargo-args` input defaults to empty, so existing callers keep the same
+`--workspace` command. Its value is split with Python's `shlex.split` rules;
+quotes group text into one Cargo argument rather than invoking a shell. For
+example, `--features "feature-a feature-b"` passes the feature list as one
+argument. Unmatched quotes are rejected before Cargo starts.
+
+The parsed arguments follow the manifest and feature-selection flags and come
+before the report-format and output-path arguments. Supplying a package selector
+(`-p`, `-p<crate>`, `--package`, or `--package=<crate>`) replaces the default
+`--workspace`, so Cargo can limit coverage to the selected package. An
+exclusion such as `--exclude <crate>` refines the workspace selection and keeps
+`--workspace` in the command only when no package selector suppresses it; an
+exclusion does not restore `--workspace`.
+
+Do not include a bare `--` in `extra-cargo-args`; the action owns that argument
+boundary and its report flags. Use `cucumber-rs-args` for cucumber test-runner
+options.
+
+The [migration guide](migrating-to-generate-coverage-extra-cargo-args.md)
+carries tested adoption examples, the forwarding rules for `build-only` and
+doctests, and a checklist.
+
+When cucumber-rs coverage is requested with `with-cucumber-rs: true` and a
+`cucumber-rs-features` path, the same parsed Cargo arguments reach both the
+primary and cucumber-rs coverage commands. Use `cucumber-rs-args` for arguments
+to the cucumber test command itself; those are parsed separately after Cargo's
+`--` boundary.
+
+With `build-only: true`, the package-selection tokens (`-p`, `--package`, or
+`--package=<crate>`, plus `--exclude <crate>`) and feature flags (`--features`,
+`-F`, `--all-features`, `--no-default-features`) are forwarded to the
+instrumented build. `--exclude-from-test` becomes `--exclude`, and a package
+selector replaces the default `--workspace`. The cache warm-up therefore
+compiles the same selection as the later coverage run; other options, including
+report-only ones, stay with `cargo llvm-cov`.
+
+Doc tests run separately as `cargo test --doc` with the selected features and
+the same package selection and feature flags: `--workspace` remains for an
+exclusion, a package selector replaces it, and `--exclude-from-test` becomes
+`--exclude`. Other options, including report-only ones, are not forwarded to
+the doctest run.
+
+### Rust tool installation
+
 `cargo-llvm-cov` itself is installed from the repository's tool manifest
 (`.github/tool-manifest.toml`), at 0.9.0. The installer selects the archive for
 the runner's operating system and architecture (x86_64 and aarch64 Linux,
@@ -1272,6 +1323,12 @@ entries.
     output-path: coverage.xml
     python-source: episodic,alembic
 ```
+
+Slipcover 1.0.18's `pytest-xdist` plugin does not propagate `--omit` to worker
+processes. If a project keeps tests alongside source files and relies on
+`--omit` to exclude them, move the tests outside the source package or set
+`pytest-workers: ""` to run tests serially. This limitation is documented for
+Slipcover 1.0.18; confirm it applies before relying on it with a newer version.
 
 The Python coverage environment is built on an interpreter the action resolves
 explicitly: the optional `python-version` input, then `UV_PYTHON` when the job

@@ -39,8 +39,19 @@ RECOGNIZED_LINUX_LABELS: typ.Final[frozenset[str]] = frozenset(
 #: Ubicloud placement rule is about x86_64 work and no Ubicloud Arm shape has
 #: been measured. Listing it here would let any Linux job take it unseen, so
 #: `HOSTED_ARM_LINUX_JOBS` names the jobs that may, and a contract enforces it.
+#: `ubuntu-24.04` and `ubuntu-22.04` are pinned GitHub-hosted images for the
+#: `test-install-nixie.yml` lane, which asserts behaviour that depends on the
+#: image's glibc (2.39 and 2.35), so `ubuntu-latest` and Ubicloud's image
+#: cannot stand in for them.
 RECOGNIZED_OTHER_LABELS: typ.Final[frozenset[str]] = frozenset(
-    {"macos-15", "windows-latest", "windows-11-arm", HOSTED_ARM_LINUX}
+    {
+        "macos-15",
+        "windows-latest",
+        "windows-11-arm",
+        "ubuntu-24.04",
+        "ubuntu-22.04",
+        HOSTED_ARM_LINUX,
+    }
 )
 
 #: Ubicloud shapes that only the telemetry calibration job names. They are not
@@ -164,6 +175,11 @@ HOSTED_ARM_LINUX_JOBS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
         "The aarch64 actionlint and shellcheck archives are proved only on real "
         "Arm hardware, and this repository has measured no Ubicloud Arm shape. "
         "The job's x86_64 leg follows the ordinary Ubicloud placement."
+    ),
+    ("test-install-nixie.yml", "install-nixie"): (
+        "The aarch64 Merman archive is proved only on real Arm hardware, and "
+        "this repository has measured no Ubicloud Arm shape. The job's other "
+        "legs are pinned GitHub-hosted images chosen for their glibc."
     ),
     ("test-setup-rust-mold.yml", "installs-on-linux"): (
         "The aarch64 mold archive is proved only on real Arm hardware, and "

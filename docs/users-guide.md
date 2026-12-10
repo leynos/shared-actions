@@ -1897,7 +1897,7 @@ The action accepts three optional version inputs:
 | Input            | Default | Purpose                            |
 | ---------------- | ------- | ---------------------------------- |
 | `nixie-version`  | `1.1.0` | Nixie CLI release                  |
-| `merman-version` | `0.7.0` | Merman CLI version to install      |
+| `merman-version` | `0.8.0` | Merman CLI version to install      |
 | `python-version` | `3.14`  | Python used by uv to install Nixie |
 
 `nixie-version` must use three numeric components (`major.minor.patch`), while
@@ -1920,14 +1920,25 @@ Any `merman-version` with the numeric `major.minor.patch` form is accepted. The
 action requires three numeric components without leading zeroes. A malformed
 version, an unsupported runner, or a version without a compatible prebuilt
 binary fails with an error; source compilation is disabled. The action
-recognizes `Linux/X64`, `macOS/X64`, `macOS/ARM64`, and `Windows/X64`, and asks
-`cargo-binstall` for the matching target triple. An installation error, missing
-or unusable executable, or executable that reports a different version also
-fails the step. The action stores Merman in
+recognizes `Linux/X64`, `Linux/ARM64`, `macOS/X64`, `macOS/ARM64`, and
+`Windows/X64`, and asks `cargo-binstall` for the matching target triple. An
+installation error, missing or unusable executable, or executable that reports
+a different version also fails the step. The action stores Merman in
 `${XDG_CACHE_HOME:-${HOME}/.cache}/merman/<version>/bin` (`.exe` on Windows)
 and reuses that entry only when it runs and reports the exact requested
 version; otherwise it removes the entry and reinstalls it. Callers that persist
 tool caches must include `${XDG_CACHE_HOME:-${HOME}/.cache}/merman`.
+
+The Linux Merman binaries link against the runner's glibc: 0.8.0 and 0.12.2
+need glibc 2.38 (Ubuntu 24.04), while 0.7.0, 0.10.0 and 0.11.0 need glibc 2.35
+(Ubuntu 22.04). The action does not gate on glibc. When the installed binary
+fails its version probe on a runner below 2.38, the error names the runner's
+glibc. Callers on Ubuntu 22.04 that rely on the default `merman-version`
+(`0.8.0`) should move to an Ubuntu 24.04 runner or pin a release that needs
+glibc 2.35, checking that the target asset exists first (`0.7.0` publishes no
+Linux/ARM64 archive). The
+[v1.2.2 to v1.3.0 migration guide](v1-3-0-migration-guide.md#8-install-nixie-the-default-merman-release-and-the-glibc-floor)
+covers the default change in full.
 
 `cargo-binstall` resolves the release through the GitHub API. The action passes
 the job token to that one command, so cold installs get the repository's

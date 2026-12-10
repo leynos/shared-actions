@@ -3568,21 +3568,27 @@ conditionally bootstraps cargo-binstall 1.24.0 through the shared
 `install-binstall`, `install-nixie` and `install-mdtablefix` all run. The later
 CLI installation step checks for `uv` and Cargo, and fails before installing
 Merman or Nixie if either is absent. The action exposes three pins:
-`nixie-version` defaults to `1.1.0`, `merman-version` defaults to `0.7.0`, and
+`nixie-version` defaults to `1.1.0`, `merman-version` defaults to `0.8.0`, and
 `python-version` defaults to `3.14`. Keep those public inputs and their
 defaults synchronized with the action README and users' guide.
 
+Linux Merman releases link against the runner's glibc: 0.8.0 and 0.12.2 need
+2.38 (Ubuntu 24.04), and 0.7.0, 0.10.0 and 0.11.0 need 2.35 (Ubuntu 22.04). The
+action does not gate on glibc; on a failed version probe it reports the
+runner's glibc, with advice only below 2.38.
+
 Merman is installed through `cargo-binstall`, with the strategy that compiles
 from source disabled. The action accepts any numeric `major.minor.patch`
-`merman-version`, maps `Linux/X64`, `macOS/X64`, `macOS/ARM64`, and
-`Windows/X64` to the matching target triple, and passes an exact `=` version
-requirement. A version with no compatible prebuilt release fails closed rather
-than compiling; do not add a source-build or `cargo install` fallback. The
-action stores Merman at `${XDG_CACHE_HOME:-${HOME}/.cache}/merman/<version>/bin`
-(`.exe` on Windows) and reuses an entry only when it runs and reports the
-exact requested version; a mismatched or unusable entry is removed and
-reconciled through `cargo-binstall`. Callers that persist the action's cache
-must include `${XDG_CACHE_HOME:-${HOME}/.cache}/merman`.
+`merman-version`, maps `Linux/X64`, `Linux/ARM64`, `macOS/X64`, `macOS/ARM64`,
+and `Windows/X64` to the matching target triple, and passes an exact `=`
+version requirement. A version with no compatible prebuilt release fails closed
+rather than compiling; do not add a source-build or `cargo install` fallback.
+The action stores Merman at
+`${XDG_CACHE_HOME:-${HOME}/.cache}/merman/<version>/bin` (`.exe` on Windows)
+and reuses an entry only when it runs and reports the exact requested version;
+a mismatched or unusable entry is removed and reconciled through
+`cargo-binstall`. Callers that persist the action's cache must include
+`${XDG_CACHE_HOME:-${HOME}/.cache}/merman`.
 
 The release lookup is authenticated with the job token, which the step maps
 under `MERMAN_GITHUB_TOKEN` rather than `GITHUB_TOKEN`. The fragment captures
@@ -3620,6 +3626,16 @@ install that exits zero without leaving a usable executable, normal and forced
 Nixie reconciliation, Nixie installer failure, the missing-prerequisite
 boundary, the token reaching only `cargo binstall`, and the no-PATH-export
 failure boundary.
+
+`.github/workflows/test-install-nixie.yml` is the runner-backed boundary. It
+runs the action on `ubuntu-24.04-arm`, `ubuntu-24.04` and `macos-15`, reads the
+default `merman-version` from `action.yml`, asserts that `merman-cli --version`
+reports it and that `nixie` runs, then installs again and asserts that the
+cached `merman-cli` file was not replaced. A separate `ubuntu-22.04` job
+asserts that the default install fails, that the runner's glibc is below the
+2.38 floor the diagnostic cites, and that the cached binary cannot start. The
+lane runs only when the action, the two scripts it calls or the workflow
+change, and it is not a required check.
 
 ## `install-yaml-lint` Action Maintenance
 

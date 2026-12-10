@@ -29,7 +29,7 @@
 ## Adopt action and workflow changes
 
 - [Mutation preflight migration](v1-3-0-migration-guide.md): move from v1.2.2 to
-  v1.3.0 and opt into environment checks.
+  v1.3.0, opt into environment checks, and meet the `install-nixie` glibc floor.
 - [Audited Dependabot auto-merge](migrating-to-audited-dependabot-automerge.md):
   adapt callers to commit-author eligibility checks.
 - [Job telemetry](migrating-to-ci-telemetry.md): add resource sampling and

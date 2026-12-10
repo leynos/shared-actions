@@ -113,7 +113,7 @@ still enough:
 ```
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@7573e891bbc12dfa78d06559e251925a4eec3663
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: coverage.xml
     format: cobertura
@@ -333,7 +333,7 @@ Use `language: rust` for a Rust repository that keeps a tooling-only
 `lcov`):
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@7573e891bbc12dfa78d06559e251925a4eec3663
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     language: rust
     output-path: lcov.info
@@ -374,8 +374,8 @@ without running". Package selection and feature flags from `extra-cargo-args`
 `--no-default-features`) are forwarded to that build, `--exclude-from-test` is
 mapped to `--exclude`, and a package selector replaces its default
 `--workspace`, so the warm-up compiles the same selection as the later coverage
-run; report-only options stay with `cargo llvm-cov`. The Baseline job and the
-warm-up cover Linux only: the cache key names `runner.os`.
+run; other options, including report-only ones, stay with `cargo llvm-cov`. The
+Baseline job and the warm-up cover Linux only: the cache key names `runner.os`.
 
 `build-only` refuses `CARGO_LLVM_COV_TARGET_DIR`, `CARGO_LLVM_COV_BUILD_DIR` and
 `CARGO_BUILD_BUILD_DIR` in the environment, and a build directory that
@@ -595,7 +595,7 @@ cargo is spawned, naming the source that supplied it.
 ```
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@7573e891bbc12dfa78d06559e251925a4eec3663
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: coverage.xml
     format: cobertura
@@ -714,7 +714,7 @@ Exclude crates from Rust workspace coverage:
 ```
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@7573e891bbc12dfa78d06559e251925a4eec3663
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: coverage.xml
     extra-cargo-args: >-
@@ -725,7 +725,7 @@ Exclude crates from Rust workspace coverage:
 Measure a single crate instead of the whole workspace:
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@7573e891bbc12dfa78d06559e251925a4eec3663
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: coverage.xml
     extra-cargo-args: --package coverage-helper

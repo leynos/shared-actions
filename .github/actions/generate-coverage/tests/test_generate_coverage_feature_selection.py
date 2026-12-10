@@ -240,11 +240,28 @@ def test_feature_selection_diagnostics_are_a_pure_query(
         assert case.expected_warning in warning
 
 
+def _feature_selection(run_rust: ModuleType, **overrides: object) -> object:
+    """Return a feature selection with *overrides* applied to its defaults."""
+    defaults: dict[str, object] = {
+        "features": "",
+        "with_default": True,
+        "use_nextest": False,
+        "all_features": False,
+        "all_targets": False,
+        "doctests": False,
+        "allow_no_tests": False,
+        "extra_cargo_args": (),
+    }
+    return run_rust.FeatureSelection(**{**defaults, **overrides})
+
+
 def test_boundary_check_warns_on_superseded_defaults(
     run_rust: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The boundary reports what the builder silently resolves."""
-    run_rust.check_feature_selection("", with_default=False, all_features=True)
+    run_rust._check_features(
+        _feature_selection(run_rust, with_default=False, all_features=True)
+    )
 
     assert "supersedes with-default-features" in capsys.readouterr().err
 
@@ -254,8 +271,8 @@ def test_all_features_with_a_features_list_fails_closed(
 ) -> None:
     """A caller naming both selections must be told, not silently widened."""
     with pytest.raises(typer.Exit) as excinfo:
-        run_rust.check_feature_selection(
-            "cli,tui", with_default=True, all_features=True
+        run_rust._check_features(
+            _feature_selection(run_rust, features="cli,tui", all_features=True)
         )
 
     assert excinfo.value.exit_code == 1

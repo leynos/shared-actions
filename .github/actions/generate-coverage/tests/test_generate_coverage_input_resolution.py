@@ -187,3 +187,36 @@ def test_an_explicitly_empty_cli_string_overrides_the_environment(
     assert selection.features == ""
     assert cucumber.features == ""
     assert cucumber.args == ""
+
+
+def test_resolvers_do_not_report_or_exit(
+    run_rust: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Resolvers return values; only the command boundary reports."""
+    raw = _raw_inputs(run_rust)
+    env = {
+        "DETECTED_LANG": "rust",
+        "INPUT_OUTPUT_PATH": "cov.lcov",
+        "DETECTED_FMT": "lcov",
+        "GITHUB_OUTPUT": "gh.txt",
+        "DETECTED_CARGO_MANIFEST": "Cargo.toml",
+    }
+
+    run_rust._resolve_targets(raw, env)
+    run_rust._resolve_features(raw, env)
+    run_rust._resolve_cucumber(raw, env)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_resolve_features_propagates_malformed_extra_args(
+    run_rust: ModuleType,
+) -> None:
+    """A malformed value propagates as ValueError for the boundary to report."""
+    raw = _raw_inputs(run_rust, extra_cargo_args='--exclude "unterminated')
+
+    with pytest.raises(ValueError, match="Invalid extra-cargo-args value"):
+        run_rust._resolve_features(raw, {})

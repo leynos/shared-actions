@@ -43,6 +43,8 @@ documents how to use the `install-nixie` action.
   – package inputs and the `additional-files` mapping format.
 - [Migrating to `additional-files` in `linux-packages`](./migrating-to-linux-packages-additional-files.md)
   – add extra package payload such as shell completions.
+- [Migrating to `extra-cargo-args` in `generate-coverage`](./migrating-to-generate-coverage-extra-cargo-args.md)
+  – scope Rust coverage to the crate set a workspace's CI actually tests.
 - [`validate-linux-packages` README](../.github/actions/validate-linux-packages/README.md)
   – the full input table and sandbox store guidance.
 - [Migrating to registry image refresh in `validate-linux-packages`](./migrating-to-validate-linux-packages-image-refresh.md)
@@ -630,7 +632,7 @@ to keep its current behaviour. Opt in only when the coverage job must replace a
 separate test job.
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@7573e891bbc12dfa78d06559e251925a4eec3663
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: coverage.xml
     all-features: 'true'
@@ -657,7 +659,7 @@ coverage step with `error: no tests to run`. Set `allow-no-tests` to let such a
 workspace report zero coverage instead:
 
 ```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@7573e891bbc12dfa78d06559e251925a4eec3663
+- uses: leynos/shared-actions/.github/actions/generate-coverage@eb124ecd079a40f01e7062301a21d68579a3ce13
   with:
     output-path: lcov.info
     format: lcov
@@ -1160,21 +1162,17 @@ The parsed arguments follow the manifest and feature-selection flags and come
 before the report-format and output-path arguments. Supplying a package selector
 (`-p`, `-p<crate>`, `--package`, or `--package=<crate>`) replaces the default
 `--workspace`, so Cargo can limit coverage to the selected package. An
-exclusion such as `--exclude <crate>` refines the workspace selection and
-therefore keeps `--workspace` in the command.
+exclusion such as `--exclude <crate>` refines the workspace selection and keeps
+`--workspace` in the command only when no package selector suppresses it; an
+exclusion does not restore `--workspace`.
 
 Do not include a bare `--` in `extra-cargo-args`; the action owns that argument
 boundary and its report flags. Use `cucumber-rs-args` for cucumber test-runner
 options.
 
-```yaml
-- uses: leynos/shared-actions/.github/actions/generate-coverage@7573e891bbc12dfa78d06559e251925a4eec3663
-  with:
-    output-path: coverage.xml
-    extra-cargo-args: >-
-      --exclude rustc-proxy
-      --exclude lint-fixture
-```
+The [migration guide](migrating-to-generate-coverage-extra-cargo-args.md)
+carries tested adoption examples, the forwarding rules for `build-only` and
+doctests, and a checklist.
 
 When cucumber-rs coverage is requested with `with-cucumber-rs: true` and a
 `cucumber-rs-features` path, the same parsed Cargo arguments reach both the
@@ -1187,14 +1185,14 @@ With `build-only: true`, the package-selection tokens (`-p`, `--package`, or
 `-F`, `--all-features`, `--no-default-features`) are forwarded to the
 instrumented build. `--exclude-from-test` becomes `--exclude`, and a package
 selector replaces the default `--workspace`. The cache warm-up therefore
-compiles the same selection as the later coverage run; report-only options are
-not forwarded.
+compiles the same selection as the later coverage run; other options, including
+report-only ones, stay with `cargo llvm-cov`.
 
 Doc tests run separately as `cargo test --doc` with the selected features and
 the same package selection and feature flags: `--workspace` remains for an
 exclusion, a package selector replaces it, and `--exclude-from-test` becomes
-`--exclude`. Report-only options in `extra-cargo-args` are not forwarded to the
-doctest run.
+`--exclude`. Other options, including report-only ones, are not forwarded to
+the doctest run.
 
 ### Rust tool installation
 

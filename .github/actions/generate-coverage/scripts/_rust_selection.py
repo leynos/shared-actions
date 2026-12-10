@@ -9,12 +9,10 @@ explicit mapping. ``run_rust`` re-exports every name here.
 from __future__ import annotations
 
 import dataclasses
-import os
 import shlex
 import typing as typ
 from pathlib import Path
 
-import typer
 from common import _env_bool, _required_env
 
 if typ.TYPE_CHECKING:  # pragma: no cover - imported for annotations only
@@ -64,23 +62,13 @@ def _resolve_string_input(
 
 
 def _resolve_manifest_path(
-    manifest_path: Path | None, env: cabc.Mapping[str, str] | None = None
+    manifest_path: Path | None, env: cabc.Mapping[str, str]
 ) -> Path:
-    """Resolve the manifest path from the explicit value or environment."""
+    """Resolve the manifest path from the explicit value or *env*."""
     if manifest_path is not None:
         return manifest_path
-    source = os.environ if env is None else env
-    detected = source.get("DETECTED_CARGO_MANIFEST", "").strip()
+    detected = env.get("DETECTED_CARGO_MANIFEST", "").strip()
     return Path(detected or "Cargo.toml")
-
-
-def _parse_extra_cargo_args_or_exit(raw: str) -> list[str]:
-    """Parse extra Cargo arguments or exit with a configuration error."""
-    try:
-        return _parse_extra_cargo_args(raw)
-    except ValueError as exc:
-        typer.echo(f"::error::{exc}", err=True)
-        raise typer.Exit(2) from exc
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -198,7 +186,7 @@ def _resolve_features(raw: _RawInputs, env: cabc.Mapping[str, str]) -> FeatureSe
         allow_no_tests=_resolve_bool_input(
             raw.allow_no_tests, "INPUT_ALLOW_NO_TESTS", default=False, env=env
         ),
-        extra_cargo_args=tuple(_parse_extra_cargo_args_or_exit(extra_cargo_args)),
+        extra_cargo_args=tuple(_parse_extra_cargo_args(extra_cargo_args)),
         build_only=_resolve_bool_input(
             raw.build_only, "INPUT_BUILD_ONLY", default=False, env=env
         ),

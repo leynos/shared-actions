@@ -182,6 +182,77 @@ def test_compatible_cargo_args_forwards_runnable_tokens(
     ]
 
 
+def test_feature_diagnostics_include_extra_cargo_args(
+    run_rust_module: ModuleType,
+) -> None:
+    """All-features supplied through extra arguments still conflicts."""
+    selection = _selection(
+        run_rust_module,
+        features="fast",
+        extra_cargo_args=("--all-features",),
+    )
+
+    error, warning = run_rust_module.feature_diagnostics(selection)
+
+    assert error is not None
+    assert "already enables every feature" in error
+    assert warning is None
+
+
+def test_feature_diagnostics_include_extra_default_suppression(
+    run_rust_module: ModuleType,
+) -> None:
+    """No-default-features supplied through extra arguments still warns."""
+    selection = _selection(
+        run_rust_module,
+        with_default=False,
+        extra_cargo_args=("--all-features",),
+    )
+
+    error, warning = run_rust_module.feature_diagnostics(selection)
+
+    assert error is None
+    assert warning is not None
+    assert "supersedes with-default-features" in warning
+
+
+def test_option_values_are_not_mistaken_for_package_selectors(
+    run_rust_module: ModuleType,
+) -> None:
+    """A regex value beginning with -p does not suppress the workspace."""
+    extra = ("--ignore-filename-regex", "-private")
+    args = run_rust_module.get_cargo_coverage_cmd(
+        _targets(run_rust_module),
+        _selection(run_rust_module, extra_cargo_args=extra),
+    )
+
+    assert "--workspace" in args
+    assert run_rust_module.compatible_cargo_args(extra) == []
+
+
+def test_omitted_option_values_are_not_forwarded(
+    run_rust_module: ModuleType,
+) -> None:
+    """A report option's value is not mistaken for a feature flag."""
+    extra = ("--ignore-filename-regex", "--all-features")
+
+    assert run_rust_module.compatible_cargo_args(extra) == []
+
+
+def test_workspace_alias_is_normalised_for_auxiliary_runs(
+    run_rust_module: ModuleType,
+) -> None:
+    """``--all`` becomes one workspace selector rather than both aliases."""
+    assert run_rust_module.compatible_cargo_args(("--all",)) == ["--workspace"]
+
+    primary = run_rust_module.get_cargo_coverage_cmd(
+        _targets(run_rust_module),
+        _selection(run_rust_module, extra_cargo_args=("--all",)),
+    )
+    assert "--workspace" not in primary
+    assert primary.count("--all") == 1
+
+
 def _forwarded_tail(
     run_rust_module: ModuleType, extra_cargo_args: tuple[str, ...]
 ) -> list[str]:
@@ -198,6 +269,7 @@ def _forwarded_tail(
         pytest.param(("--exclude-from-test", "fixture"), True, id="test-exclusion"),
         pytest.param(("--features", "fast"), True, id="features"),
         pytest.param(("--workspace",), True, id="explicit-workspace"),
+        pytest.param(("--all",), True, id="workspace-alias"),
         pytest.param(
             ("--workspace", "-p", "crate", "--exclude-from-test", "fixture"),
             True,
@@ -238,6 +310,7 @@ def test_build_only_applies_compatible_cargo_selection(
         pytest.param(("--exclude-from-test", "fixture"), True, id="test-exclusion"),
         pytest.param(("--features", "fast"), True, id="features"),
         pytest.param(("--workspace",), True, id="explicit-workspace"),
+        pytest.param(("--all",), True, id="workspace-alias"),
         pytest.param(
             ("--workspace", "-p", "crate", "--exclude-from-test", "fixture"),
             True,
@@ -452,13 +525,35 @@ def test_main_extra_cargo_args_cli_precedence(
     assert ("--workspace" in args) is not selects_package
 
 
-def test_parse_extra_cargo_args_or_exit_translates_value_error(
+def test_resolve_run_translates_value_error_into_typer_exit(
+    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     run_rust_module: ModuleType,
 ) -> None:
-    """The CLI parser boundary emits stderr and exits with status 2."""
+    """The command boundary emits stderr and exits with status 2."""
+    raw = run_rust_module._RawInputs(
+        output_path=tmp_path / "cov.lcov",
+        features="",
+        with_default=True,
+        use_nextest=False,
+        lang="rust",
+        fmt="lcov",
+        manifest_path=Path("Cargo.toml"),
+        github_output=tmp_path / "gh.txt",
+        cucumber_rs_features="",
+        cucumber_rs_args="",
+        extra_cargo_args='--exclude "unterminated',
+        with_cucumber_rs=False,
+        all_features=False,
+        all_targets=False,
+        doctests=False,
+        allow_no_tests=False,
+        baseline_file=None,
+    )
+
     with pytest.raises(run_rust_module.typer.Exit) as excinfo:
-        run_rust_module._parse_extra_cargo_args_or_exit('--exclude "unterminated')
+        run_rust_module._resolve_run(raw, {})
+
     assert _exit_code(excinfo.value) == 2
     assert "Invalid extra-cargo-args value" in capsys.readouterr().err
 

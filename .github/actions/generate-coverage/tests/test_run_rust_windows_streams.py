@@ -28,6 +28,18 @@ def run_rust_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return load_script_module(monkeypatch, "windows_standard_streams")
 
 
+def test_run_rust_configures_windows_streams_through_the_helper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Rust entrypoint depends on this module's Windows configurer."""
+    run_rust = load_script_module(monkeypatch, "run_rust")
+
+    helper = run_rust._configure_windows_standard_streams_on_windows
+
+    assert callable(helper)
+    assert helper.__module__ == "windows_standard_streams"
+
+
 class _ReconfigurableStream:
     """Stream test double recording ``reconfigure`` keyword arguments."""
 

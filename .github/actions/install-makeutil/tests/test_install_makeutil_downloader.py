@@ -23,12 +23,6 @@ from makeutil_errors import DownloadError
 _ASSET_URL = "https://github.com/leynos/makeutil/releases/download/v0.1.0/x"
 
 
-class _StubResponse(urllib.response.addinfourl):
-    """Stub HTTPS response carrying the ``msg`` reason urllib reads."""
-
-    msg = "stub"
-
-
 class _StubHttpsHandler(urllib.request.BaseHandler):
     """Serve canned HTTPS responses keyed by URL, recording every request."""
 
@@ -44,7 +38,11 @@ class _StubHttpsHandler(urllib.request.BaseHandler):
         headers = email.message.Message()
         if location:
             headers["Location"] = location
-        return _StubResponse(io.BytesIO(body), headers, req.full_url, status)
+        response = urllib.response.addinfourl(
+            io.BytesIO(body), headers, req.full_url, status
+        )
+        response.msg = "stub"  # ty: ignore[unresolved-attribute]
+        return response
 
 
 class TestHttpsOnly:
@@ -90,13 +88,10 @@ class TestHttpsOnlyRedirects:
     def test_the_opener_still_follows_redirects(self) -> None:
         """Redirects stay enabled, because release assets redirect to a CDN."""
         opener = makeutil_verify._https_only_opener()
-        # ``OpenerDirector`` keeps its handlers in ``__dict__``; typeshed does
-        # not declare the attribute, so read it where the object stores it.
-        handlers = vars(opener)["handlers"]
 
         assert any(
             isinstance(handler, urllib.request.HTTPRedirectHandler)
-            for handler in handlers
+            for handler in opener.handlers  # ty: ignore[unresolved-attribute]
         )
 
     def test_the_default_downloader_uses_the_validating_opener(

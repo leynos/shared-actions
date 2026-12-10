@@ -33,9 +33,11 @@ from _build_only import (
 from _cargo_runner import _run_cargo
 from _cranelift import _CARGO_COVERAGE_ENV_UNSETS, get_cargo_coverage_env
 from _rust_commands import (  # noqa: F401 - re-exported for callers and tests
+    FeatureOverrides,
     _selects_packages,
-    check_feature_selection,
     compatible_cargo_args,
+    extra_feature_overrides,
+    feature_diagnostics,
     feature_selection_args,
     feature_selection_diagnostics,
     get_cargo_coverage_cmd,
@@ -45,7 +47,6 @@ from _rust_selection import (  # noqa: F401 - re-exported for callers and tests
     CucumberSelection,
     FeatureSelection,
     _parse_extra_cargo_args,
-    _parse_extra_cargo_args_or_exit,
     _RawInputs,
     _resolve_bool_input,
     _resolve_cucumber,
@@ -523,16 +524,31 @@ def _produce_report(
 def _resolve_run(
     raw: _RawInputs, env: cabc.Mapping[str, str]
 ) -> tuple[CoverageTargets, FeatureSelection, CucumberSelection]:
-    """Resolve every record the run needs, rejecting a contradictory selection."""
-    targets = _resolve_targets(raw, env)
-    selection = _resolve_features(raw, env)
-    cucumber = _resolve_cucumber(raw, env)
-    check_feature_selection(
-        selection.features,
-        with_default=selection.with_default,
-        all_features=selection.all_features,
-    )
+    """Resolve every record the run needs, rejecting malformed arguments."""
+    try:
+        targets = _resolve_targets(raw, env)
+        selection = _resolve_features(raw, env)
+        cucumber = _resolve_cucumber(raw, env)
+    except ValueError as exc:
+        typer.echo(f"::error::{exc}", err=True)
+        raise typer.Exit(2) from exc
     return targets, selection, cucumber
+
+
+def _check_features(selection: FeatureSelection) -> None:
+    """Report on the effective feature selection at the command boundary, or fail.
+
+    ``--all-features`` already enables every feature a list could name, so a
+    selection naming both is rejected rather than silently widened: accepting
+    it would leave the caller believing a narrower set was measured than the
+    one that ran. Flags supplied through ``extra-cargo-args`` count too.
+    """
+    error, warning = feature_diagnostics(selection)
+    if warning is not None:
+        typer.echo(warning, err=True)
+    if error is not None:
+        typer.echo(error, err=True)
+        raise typer.Exit(1)
 
 
 def _publish_run(
@@ -622,6 +638,7 @@ def main(
     )
     env: cabc.Mapping[str, str] = os.environ
     targets, selection, cucumber = _resolve_run(raw, env)
+    _check_features(selection)
     command = _coverage_command.command_for(env, targets.fmt, selection, cucumber)
     _publish_run(command, targets, selection, cucumber)
 

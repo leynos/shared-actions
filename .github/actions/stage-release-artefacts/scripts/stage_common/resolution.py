@@ -96,6 +96,11 @@ def _resolve_direct_path(
 def match_candidate_path(workspace: Path, rendered: str) -> Path | None:
     """Return the newest path matching ``rendered`` relative to ``workspace``.
 
+    An existing literal path wins over glob interpretation, so a file or
+    directory whose name contains glob metacharacters (for example ``[1]``)
+    resolves directly. Otherwise a pattern containing wildcards expands to its
+    newest match.
+
     Parameters
     ----------
     workspace
@@ -109,7 +114,9 @@ def match_candidate_path(workspace: Path, rendered: str) -> Path | None:
         The matched path, or None if no match was found.
     """
     candidate = Path(rendered)
-    resolver = (
-        _resolve_glob_pattern if glob.has_magic(rendered) else _resolve_direct_path
-    )
-    return resolver(workspace, rendered, candidate)
+    direct = _resolve_direct_path(workspace, rendered, candidate)
+    if direct is not None:
+        return direct
+    if glob.has_magic(rendered):
+        return _resolve_glob_pattern(workspace, rendered, candidate)
+    return None

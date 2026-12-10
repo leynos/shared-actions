@@ -2196,9 +2196,11 @@ because silently widening a caller's named selection would misreport what ran.
 
 Doc tests are a separate Cargo target kind, so `--all-targets` does not reach
 them and `--doc` cannot be combined with it. `run_doctests` therefore issues a
-plain `cargo test --doc --workspace` after the instrumented run, forwarding the
-feature selection but not `--all-targets`. That run is uninstrumented: it
-contributes no coverage and exists so a broken doc test fails the job.
+plain `cargo test --doc` after the instrumented run, forwarding the feature and
+package selection but not `--all-targets`; it adds `--workspace` only when no
+package selector, explicit `--workspace`, or `--all` alias is forwarded. That
+run is uninstrumented: it contributes no coverage and exists so a broken doc
+test fails the job.
 
 A caller's `RUSTFLAGS` survives into every Cargo invocation because
 `_build_cargo_env` starts from a copy of `os.environ` and neither the coverage
@@ -2211,15 +2213,20 @@ which also holds the manifest contract and the rendered cargo commands.
 
 The `extra-cargo-args` action input reaches `run_rust.py` as
 `INPUT_EXTRA_CARGO_ARGS`. `_resolve_features` prefers a supplied CLI value to
-the environment value and passes the result to
-`_parse_extra_cargo_args_or_exit`, which parses it once with Python's
-`shlex.split`. `_resolve_string_input` distinguishes `None` (no CLI value) from
-an explicitly empty string, so `--extra-cargo-args ""` selects no extra
-arguments instead of falling back to the environment. The same precedence
-applies to `--features`, `--cucumber-rs-features`, and `--cucumber-rs-args`.
-`shlex.split` preserves shell-style token grouping, for example
+the environment value and parses it once with Python's `shlex.split`. The
+resolver is pure: malformed quoting raises `ValueError`, which `_resolve_run`
+reports at the command boundary as `::error::` and exit status 2 before Cargo
+starts. `_resolve_string_input` distinguishes `None` (no CLI value) from an
+explicitly empty string, so `--extra-cargo-args ""` selects no extra arguments
+instead of falling back to the environment. The same precedence applies to
+`--features`, `--cucumber-rs-features`, and `--cucumber-rs-args`. `shlex.split`
+preserves shell-style token grouping, for example
 `--features "feature-a feature-b"`; malformed quoting is reported as
 `Invalid extra-cargo-args value` and exits with status 2 before Cargo starts.
+Feature flags may arrive through the dedicated inputs or through
+`extra-cargo-args`; `feature_diagnostics` combines both paths before the
+boundary reports them, so `features: fast` with `--all-features` in the extra
+arguments is rejected exactly as the dedicated input would be.
 
 `get_cargo_coverage_cmd` builds the Rust command with
 `--manifest-path <manifest>` and adds `--workspace` by default, followed by
@@ -2228,7 +2235,13 @@ default-feature and feature flags. It then appends the parsed
 arguments. The command omits `--workspace` when the sequence contains a Cargo
 package selector (`-p`, `-p<crate>`, `--package`, or `--package=<crate>`),
 allowing explicit package selection to replace the default. `--exclude <crate>`
-retains `--workspace` because the exclusion refines that selection.
+retains `--workspace` because the exclusion refines that selection, unless a
+package selector suppresses it; an exclusion does not restore `--workspace`.
+
+Tokens are parsed with Cargo's option/value boundaries before either decision:
+a value belonging to `--ignore-filename-regex` (for example `-private`) is not
+mistaken for a package selector, and an explicit `--workspace` or its `--all`
+alias replaces the default rather than repeating it.
 
 `build-only` compiles through the underlying runner rather than
 `cargo llvm-cov`, which cannot accept report-only options.
@@ -2236,13 +2249,15 @@ retains `--workspace` because the exclusion refines that selection.
 also accepts: package selection (`-p`, `--package`, `--exclude`), feature flags
 (`--features`, `-F`, `--all-features`, `--no-default-features`), an explicit
 `--workspace` (which then replaces the default rather than repeating it), and
-`--exclude-from-test`, which it maps to Cargo's `--exclude`.
-`get_build_only_cmd` passes those tokens on, and `_selects_packages` decides
-whether the warm-up keeps its default `--workspace`. The warm-up then compiles
-the same selection as the coverage run, and an excluded or unbuildable crate
-cannot fail only the warm-up path. `run_doctests` applies the same selection to
-its separate `cargo test --doc` invocation, so an opt-in doctest run is scoped
-too.
+`--exclude-from-test`, which it maps to Cargo's `--exclude`. Omitted
+value-taking options consume their value without forwarding it, so a report
+option's value cannot arrive as a feature flag. `get_build_only_cmd` passes the
+forwarded tokens on, and `_selects_packages` decides whether the warm-up keeps
+its default `--workspace`. The warm-up then compiles the same selection as the
+coverage run, and an excluded or unbuildable crate cannot fail only the warm-up
+path. `run_doctests` applies the same selection to its separate
+`cargo test --doc` invocation, and adds `--workspace` only when no selector was
+forwarded, so an opt-in doctest run is scoped too.
 
 When cucumber.rs coverage is requested with `with-cucumber-rs` and a
 `cucumber-rs-features` path, `_run_primary_coverage` calls
@@ -2262,26 +2277,50 @@ function is a function of its arguments.
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
 | `feature_selection_args`                                     | Pure builder. Returns the Cargo feature flags and emits nothing.                            |
 | `feature_selection_diagnostics`                              | Pure query. Returns the `(error, warning)` a selection deserves.                            |
-| `check_feature_selection`                                    | The only function that reports a selection or raises `typer.Exit`.                          |
-| `_resolve_targets`, `_resolve_features`, `_resolve_cucumber` | Take the raw inputs and an explicit environment mapping; return a frozen record each.       |
+| `feature_diagnostics`                                        | Pure query. Combines the dedicated inputs with feature flags from `extra-cargo-args`.       |
+| `_resolve_targets`, `_resolve_features`, `_resolve_cucumber` | Pure resolvers: take the raw inputs and an explicit environment mapping, and never report.  |
 | `_run_primary_coverage`                                      | Runs primary coverage, delegates optional cucumber coverage, then runs requested doc tests. |
 | `_run_optional_cucumber_coverage`                            | Runs cucumber coverage only when enabled with a feature path.                               |
-| `run_doctests`                                               | Uninstrumented `cargo test --doc --workspace` with the same feature selection.              |
-| `_resolve_run`                                               | Resolves the target, selection, and cucumber records, then checks the feature selection.    |
+| `run_doctests`                                               | Uninstrumented `cargo test --doc` with the same selection; `--workspace` unless forwarded.  |
+| `_resolve_run`                                               | Resolves the records; translates a parse `ValueError` into `::error::` and `typer.Exit(2)`. |
+| `_check_features`                                            | The only function that reports the feature diagnostics or raises `typer.Exit(1)`.           |
 | `_publish_run`                                               | Produces the report, then publishes its figures to stdout and the Actions output file.      |
 | `main`                                                       | Reads `os.environ` once, assembles the records, and delegates resolution and publication.   |
 <!-- markdownlint-enable MD013 -->
 
 The command builders (`feature_selection_args`, `feature_selection_diagnostics`,
-`check_feature_selection`, `get_cargo_coverage_cmd`) live in
-`_rust_commands.py`; the resolvers live in `_rust_selection.py`. `run_rust`
+`feature_diagnostics`, `get_cargo_coverage_cmd`, `compatible_cargo_args`) live
+in `_rust_commands.py`; the resolvers live in `_rust_selection.py`. `run_rust`
 re-exports both sets so its callers and tests keep one namespace.
+
+`tests/script_loader.py` names the shared `_coverage_test_support._load_module`
+helper, so tests load a script with fresh module state through one
+implementation. Use it rather than importing a script directly when a test
+mutates module state or needs a new module identity.
 
 Keep the split. The precedence rule holds only because one builder owns it and
 one boundary reports it, and the resolvers stay testable only while the
 environment arrives as an argument rather than through `os.environ`.
 `_required_env` and `_env_bool` in `common.py` accept the same optional mapping
-for that reason.
+for that reason; `_resolve_manifest_path` now requires the mapping rather than
+falling back to `os.environ`.
+
+### `windows_standard_streams.py`
+
+`scripts/windows_standard_streams.py` forces UTF-8 on `sys.stdout` and
+`sys.stderr` for the Rust step on Windows, where the runner's default code page
+can fail to encode Cargo's output. It first tries to reconfigure each stream in
+place; when `reconfigure` is unavailable or raises, it falls back to wrapping
+the stream's underlying buffer in a UTF-8 `TextIOWrapper`. It flushes and
+detaches the original stream before wrapping, and refuses to replace a stream
+whose detach succeeded if the wrapper cannot be built.
+
+`RUN_RUST_DEBUG` gates the logging of every failed stream operation, so a
+broken stream is diagnosed only when asked for. `run_rust` imports
+`_configure_windows_standard_streams_on_windows` and calls it from its
+`__main__` entrypoint; the function checks `os.name == "nt"` first and is a
+no-op elsewhere. Keeping the call out of module import means importing the
+script for tests does not replace the test process's own streams.
 
 ## `generate-coverage` and `ratchet-coverage` cargo-llvm-cov installation
 

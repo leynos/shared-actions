@@ -1,4 +1,18 @@
-"""Configure Windows standard streams for UTF-8 output."""
+"""Force UTF-8 on ``sys.stdout`` and ``sys.stderr`` for the Windows Rust step.
+
+Cargo writes through the standard streams, and a Windows runner's default code
+page can fail to encode its output, so the Rust coverage script configures both
+streams before it runs Cargo. The module first tries to reconfigure each stream
+in place; when ``reconfigure`` is unavailable or raises, it falls back to
+wrapping the stream's underlying buffer in a UTF-8 ``TextIOWrapper``.
+``RUN_RUST_DEBUG`` gates the logging of every failed stream operation.
+
+``run_rust`` imports ``_configure_windows_standard_streams_on_windows`` and
+calls it from its ``__main__`` entrypoint. The function checks
+``os.name == "nt"`` first, so the call is a no-op on other platforms. Keeping
+the configuration out of module import means importing the script for tests
+does not replace the test process's own streams.
+"""
 
 from __future__ import annotations
 

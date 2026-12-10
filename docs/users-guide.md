@@ -43,6 +43,8 @@ documents how to use the `install-nixie` action.
   – package inputs and the `additional-files` mapping format.
 - [Migrating to `additional-files` in `linux-packages`](./migrating-to-linux-packages-additional-files.md)
   – add extra package payload such as shell completions.
+- [Migrating to `macos-package` `additional-files`](./migrating-to-macos-package-additional-files.md)
+  – shipping shell completions and other extra payload files in the package.
 - [Migrating to `extra-cargo-args` in `generate-coverage`](./migrating-to-generate-coverage-extra-cargo-args.md)
   – scope Rust coverage to the crate set a workspace's CI actually tests.
 - [`validate-linux-packages` README](../.github/actions/validate-linux-packages/README.md)

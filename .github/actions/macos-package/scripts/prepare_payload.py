@@ -4,7 +4,24 @@
 # dependencies = ["cyclopts>=2.9"]
 # ///
 
-"""Stage payload files for the macOS installer component package."""
+"""Stage the payload root for the macOS installer component package.
+
+The payload root mirrors the target filesystem. This module places the
+binary, the optional manual page and licence, and any caller-supplied
+additional files beneath ``install-prefix`` before ``pkgbuild`` runs.
+
+``additional-files`` (passed by ``action.yml`` as ``INPUT_ADDITIONAL_FILES``)
+holds newline-separated ``source|relative/destination`` mappings. A mapping
+without a destination installs the supplied source filename at the prefix
+root. Every source must be an existing regular file, and every destination
+must stay beneath the prefix, name a file rather than a directory, and avoid
+the binary, manual page, licence, and other additional files.
+
+Collision checks use the payload volume's filename semantics from
+``_volume_semantics``. ``probe_volume_semantics_in_scratch`` runs only when
+additional files are supplied, and ``comparison_path`` builds the comparison
+keys.
+"""
 
 from __future__ import annotations
 

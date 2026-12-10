@@ -13,7 +13,7 @@ pub fn assert_manpage_exists() {
     assert_manpage_exists_in(Path::new(&target));
 }
 
-/// Assert that a manual page exists anywhere beneath `root`.
+/// Assert that a manual page exists in the generated-man or legacy OUT_DIR layout beneath `root`.
 pub fn assert_manpage_exists_in(root: impl AsRef<Path>) {
     let root = root.as_ref();
     let patterns = [

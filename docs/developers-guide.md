@@ -3092,7 +3092,7 @@ Internals for maintainers:
   `tests/workflows/test_resolve_workflow_source.py`; the OIDC happy path is
   validated by every real run of the consuming workflows.
 
-### `cargo-mutants` Install Contract
+### `cargo-mutants` install contract
 
 The `Install cargo-mutants` step in `mutation-cargo.yml` installs cargo-mutants
 with `cargo binstall --no-confirm --locked`. `cargo binstall` falls back to a

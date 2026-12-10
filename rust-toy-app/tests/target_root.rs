@@ -11,6 +11,7 @@ use target_root::derive_target_root;
 
 const TARGET: &str = "x86_64-unknown-linux-gnu";
 
+/// Derive the target root from each supported build layout.
 #[rstest]
 #[case::legacy_host("/w/target/debug/build/pkg/out", "debug", "/w/target")]
 #[case::hashed_host("/w/target/debug/build/pkg/0123abcd/out", "debug", "/w/target")]
@@ -29,6 +30,7 @@ fn derives_the_target_root(#[case] out_dir: &str, #[case] profile: &str, #[case]
     assert_eq!(root, PathBuf::from(expected));
 }
 
+/// Reject layouts that do not place `build/` under the profile directory.
 #[rstest]
 #[case::wrong_profile("/w/target/debug/build/pkg/out", "release")]
 #[case::no_build_dir("/w/target/debug/pkg/out", "debug")]

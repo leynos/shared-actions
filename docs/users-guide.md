@@ -1646,13 +1646,19 @@ prebuilt binary before `setup-commands`; its `mdtablefix-version` defaults to
 checksum. The input defaults to off. See the
 [mutation workflow guide](mutation-cargo-workflow.md#installing-mdtablefix).
 
-A caller that vendors a build-graph dependency as a git submodule, such as a
-Cargo path dependency under `third_party/`, passes `submodules: recursive` (or
-`'true'`) to `mutation-cargo.yml`. The default `'false'` keeps the current
+A caller that vendors a Cargo build-graph dependency as a git submodule under
+`third_party/` must pass `submodules: recursive` to `mutation-cargo.yml`;
+`recursive` is required when that dependency contains nested submodules.
+`'true'` checks out top-level submodules only, so it is not a substitute when
+the path dependency is nested. The default `'false'` keeps the current
 checkout, and the input is a no-op for a repository without a `.gitmodules`.
-Submodules must be public or accessible with the caller's `github.token`; a
-private secondary repository needs its own checkout and least-privilege
-credentials. See the
+
+The caller job's own checkout does not populate the reusable workflow's jobs.
+The workflow's `detect` checkout runs before `setup-commands` and cannot use
+separate credentials, and this workflow documents no credential input for that
+checkout. Submodules must therefore be public or accessible with the caller
+repository's `github.token`; a private secondary repository should use a
+workflow that can authenticate inside its mutation job. See the
 [mutation workflow guide](mutation-cargo-workflow.md#inputs) and the
 [v1.3.0 migration guide](v1-3-0-migration-guide.md#9-check-out-build-graph-submodules).
 

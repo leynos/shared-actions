@@ -1060,10 +1060,18 @@ restored earlier by its caller also runs
 [`prune_uv_cache.sh`](../.github/scripts/prune_uv_cache.sh) after setup-uv and
 before its first uv command. Direct workflow lanes use the same script. It
 emits one bounded `uv-cache-prune.outcome=success|failure` metric to the job
-log and summary; a prune failure keeps uv's exit status. The repository
-contract and the script's success and failure behaviour are covered by
-[`test_uv_cache_prune.py`](../tests/workflows/test_uv_cache_prune.py). See
-[ADR 0009](adrs/adr-0009-prune-uv-script-environments.md) for the cache policy.
+log and summary; a prune failure keeps uv's exit status. The script retries
+only the transient `Text file busy` case, which appears when setup-uv's
+toolcache copy is still settling: `PRUNE_UV_ATTEMPTS` (default 3) and
+`PRUNE_UV_RETRY_DELAY` (default 2) bound the retries, any other uv failure
+returns immediately, and an exhausted budget exits with uv's real status. The
+repository contract and the script's success and failure behaviour are covered
+by [`test_uv_cache_prune.py`](../tests/workflows/test_uv_cache_prune.py), and
+[`test_prune_uv_cache_script.py`](../workflow_scripts/tests/test_prune_uv_cache_script.py)
+covers the retry, the immediate failure, the exhausted budget and a uv exit 75
+that is not a retry signal. See
+[ADR 0009](adrs/adr-0009-prune-uv-script-environments.md) for the cache policy
+and its dated retry addendum.
 
 The compiler cache is a separate boundary. `cache-provider` governs the Cargo
 and uv archives only; which service sccache writes to is selected by runner, as
@@ -3135,6 +3143,10 @@ Internals for maintainers:
   (`tests/workflows/test_mutation_workflows.py`) exercise the change-detection
   skip path end-to-end; the mutation-run path cannot be act-tested because stub
   binaries cannot be injected onto a `workflow_call` job's `PATH`.
+  `test-mutation-cargo.yml` also declares `act-submodules-mode` and forwards it
+  to the reusable workflow's `submodules` input. That case exercises only the
+  workflow-call boundary: act bind-mounts the checkout, so it cannot clone a
+  real submodule.
 - Workflow-source resolution lives in the
   `.github/actions/resolve-workflow-source` composite action (see its README).
   Because that action performs the SHA resolution itself, the reusable

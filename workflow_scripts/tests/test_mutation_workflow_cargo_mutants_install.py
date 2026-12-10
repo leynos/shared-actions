@@ -9,6 +9,8 @@ the install before any mutant runs (issue #364).
 
 from __future__ import annotations
 
+import shlex
+
 import pytest
 from _mutation_workflow_test_support import (
     WORKFLOW_NAMES,
@@ -46,8 +48,9 @@ def test_cargo_mutants_install_is_locked() -> None:
         binstall_lines = [line for line in run.splitlines() if "cargo binstall" in line]
         assert binstall_lines, "install step must invoke cargo binstall"
         for line in binstall_lines:
-            assert "--locked" in line, (
-                f"cargo binstall must pass --locked so the source-build "
-                f"fallback honours the committed Cargo.lock (issue #364): "
-                f"{line.strip()!r}"
+            arguments = shlex.split(line, comments=True)
+            assert "--locked" in arguments, (
+                f"cargo binstall must pass --locked as an argument so the "
+                f"source-build fallback honours the committed Cargo.lock "
+                f"(issue #364): {line.strip()!r}"
             )

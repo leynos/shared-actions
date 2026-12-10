@@ -133,11 +133,14 @@ on:
           How to check out the caller repository's git submodules,
           forwarded verbatim to actions/checkout's `submodules` input:
           `'false'` (default, no submodules), `'true'` (top-level only) or
-          `recursive`. Set this for callers that vendor a build-graph
-          dependency as a git submodule (e.g. a path dependency under
-          `third_party/`), whose directory must exist for the unmutated
-          baseline to build. Submodules must be public or accessible with
-          the caller repository's github.token.
+          `recursive` (nested). Use `recursive` when the vendored path
+          dependency lives inside a nested submodule. Set this for callers
+          that vendor a build-graph dependency as a git submodule (e.g. a
+          path dependency under `third_party/`), whose directory must exist
+          for the unmutated baseline to build. Submodules must be public or
+          accessible with the caller repository's github.token; the caller
+          job's checkout does not populate the workflow's jobs, and this
+          workflow has no separate credential input for it.
         type: string
         default: "false"
 

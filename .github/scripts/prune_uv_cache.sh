@@ -17,6 +17,8 @@ set -euo pipefail
 
 attempts="${PRUNE_UV_ATTEMPTS:-3}"
 retry_delay="${PRUNE_UV_RETRY_DELAY:-2}"
+uv_last_status=0
+uv_busy=0
 
 emit_metric() {
   local outcome="$1"
@@ -32,35 +34,39 @@ prune_once() {
   local output status
   output="$(uv cache prune 2>&1)" && {
     printf '%s\n' "$output"
+    uv_last_status=0
+    uv_busy=0
     return 0
   }
   status=$?
-  printf '%s\n' "$output" >&2
+  uv_last_status="$status"
+  uv_busy=0
   if [[ "$output" == *"Text file busy"* ]]; then
-    return 75
+    uv_busy=1
   fi
+  printf '%s\n' "$output" >&2
   return "$status"
 }
 
-uv_status=0
-attempt=1
-while :; do
-  if prune_once; then
-    uv_status=0
-    break
-  else
-    uv_status=$?
-  fi
-  if [[ "$uv_status" -ne 75 || "$attempt" -ge "$attempts" ]]; then
-    break
-  fi
-  printf '%s\n' \
-    "uv is not executable yet (attempt ${attempt}/${attempts}); retrying in ${retry_delay}s" >&2
-  sleep "$retry_delay"
-  attempt=$((attempt + 1))
-done
+run_prune_with_retry() {
+  local attempt=1 status=0
+  while :; do
+    if prune_once; then
+      return 0
+    else
+      status=$?
+    fi
+    if [[ "$uv_busy" -ne 1 || "$attempt" -ge "$attempts" ]]; then
+      return "$status"
+    fi
+    printf '%s\n' \
+      "uv is not executable yet (attempt ${attempt}/${attempts}); retrying in ${retry_delay}s" >&2
+    sleep "$retry_delay"
+    attempt=$((attempt + 1))
+  done
+}
 
-if [[ "$uv_status" -eq 0 ]]; then
+if run_prune_with_retry; then
   if ! emit_metric success; then
     printf '%s\n' 'Could not write the uv cache prune success metric.' >&2
   fi
@@ -68,5 +74,5 @@ else
   if ! emit_metric failure; then
     printf '%s\n' 'Could not write the uv cache prune failure metric.' >&2
   fi
-  exit "$uv_status"
+  exit "$uv_last_status"
 fi

@@ -80,28 +80,28 @@ jobs:
 
 ## Inputs
 
-| Input                   | Default                   | Purpose                                                                                                                                                                                  |
-| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `paths`                 | `src/,examples/,benches/` | Path prefixes belonging to the root target.                                                                                                                                              |
-| `extra-crate-dirs`      | (empty)                   | Non-workspace crate directories mutated as separate targets.                                                                                                                             |
-| `exclude-globs`         | (empty)                   | Comma-separated `--exclude` globs.                                                                                                                                                       |
-| `window-hours`          | `25`                      | Detection window; keep one hour wider than the cadence.                                                                                                                                  |
-| `base-ref`              | `origin/main`             | Reference scanned for changes.                                                                                                                                                           |
-| `timeout-multiplier`    | `3`                       | Per-mutant timeout as a multiple of the baseline.                                                                                                                                        |
-| `timeout-minutes`       | `300`                     | Per-job ceiling.                                                                                                                                                                         |
-| `shard-count`           | `6`                       | Fan-out for full dispatch runs (scoped runs stay single-shard).                                                                                                                          |
-| `cargo-mutants-version` | pinned                    | Tool version; the summary parser is validated against it.                                                                                                                                |
-| `extra-args`            | (empty)                   | Extra cargo-mutants arguments (shell-lexed), e.g. `--all-features`.                                                                                                                      |
-| `allow-no-mutants`      | `false`                   | Accept a run that enumerated no mutants; left false, an empty run fails.                                                                                                                 |
-| `setup-commands`        | (empty)                   | Shell commands run before cargo-mutants in each mutants job (e.g. `sudo apt-get install -y mold` when the repo's `.cargo/config.toml` selects that linker).                              |
-| `install-mold`          | `false`                   | `"true"` installs the pinned mold linker through `setup-rust` on Linux runners, for repos whose `.cargo/config.toml` selects it. Sets no linker flag.                                    |
-| `install-mdtablefix`    | `false`                   | `"true"` installs the pinned mdtablefix binary before caller setup commands, using the shared trusted installer.                                                                         |
-| `mdtablefix-version`    | `0.6.1`                   | Exact mdtablefix release to install when `install-mdtablefix` is `"true"`.                                                                                                               |
-| `mdtablefix-sha256`     | (empty)                   | Optional SHA-256 digest for the installed mdtablefix executable.                                                                                                                         |
-| `install-clang-lld`     | `false`                   | `"true"` installs clang and lld through `setup-rust` on Linux runners; elsewhere it skips with a notice. Sets no linker flag.                                                            |
-| `preflight`             | `false`                   | Validate the declared mutation environment before any mutant is enumerated; see [Mutation environment preflight](mutation-preflight.md).                                                 |
-| `project-python`        | (empty)                   | The interpreter the mutated crate's Python bindings are built and tested against; judges a declared `native.supported_python` range. Empty reports native support as unknown.            |
-| `submodules`            | `'false'`                 | How to check out the caller's git submodules, forwarded to `actions/checkout` (`'false'`, `'true'` or `recursive`). Set for callers that vendor a build-graph dependency as a submodule. |
+| Input                   | Default                   | Purpose                                                                                                                                                                                                                 |
+| ----------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paths`                 | `src/,examples/,benches/` | Path prefixes belonging to the root target.                                                                                                                                                                             |
+| `extra-crate-dirs`      | (empty)                   | Non-workspace crate directories mutated as separate targets.                                                                                                                                                            |
+| `exclude-globs`         | (empty)                   | Comma-separated `--exclude` globs.                                                                                                                                                                                      |
+| `window-hours`          | `25`                      | Detection window; keep one hour wider than the cadence.                                                                                                                                                                 |
+| `base-ref`              | `origin/main`             | Reference scanned for changes.                                                                                                                                                                                          |
+| `timeout-multiplier`    | `3`                       | Per-mutant timeout as a multiple of the baseline.                                                                                                                                                                       |
+| `timeout-minutes`       | `300`                     | Per-job ceiling.                                                                                                                                                                                                        |
+| `shard-count`           | `6`                       | Fan-out for full dispatch runs (scoped runs stay single-shard).                                                                                                                                                         |
+| `cargo-mutants-version` | pinned                    | Tool version; the summary parser is validated against it.                                                                                                                                                               |
+| `extra-args`            | (empty)                   | Extra cargo-mutants arguments (shell-lexed), e.g. `--all-features`.                                                                                                                                                     |
+| `allow-no-mutants`      | `false`                   | Accept a run that enumerated no mutants; left false, an empty run fails.                                                                                                                                                |
+| `setup-commands`        | (empty)                   | Shell commands run before cargo-mutants in each mutants job (e.g. `sudo apt-get install -y mold` when the repo's `.cargo/config.toml` selects that linker).                                                             |
+| `install-mold`          | `false`                   | `"true"` installs the pinned mold linker through `setup-rust` on Linux runners, for repos whose `.cargo/config.toml` selects it. Sets no linker flag.                                                                   |
+| `install-mdtablefix`    | `false`                   | `"true"` installs the pinned mdtablefix binary before caller setup commands, using the shared trusted installer.                                                                                                        |
+| `mdtablefix-version`    | `0.6.1`                   | Exact mdtablefix release to install when `install-mdtablefix` is `"true"`.                                                                                                                                              |
+| `mdtablefix-sha256`     | (empty)                   | Optional SHA-256 digest for the installed mdtablefix executable.                                                                                                                                                        |
+| `install-clang-lld`     | `false`                   | `"true"` installs clang and lld through `setup-rust` on Linux runners; elsewhere it skips with a notice. Sets no linker flag.                                                                                           |
+| `preflight`             | `false`                   | Validate the declared mutation environment before any mutant is enumerated; see [Mutation environment preflight](mutation-preflight.md).                                                                                |
+| `project-python`        | (empty)                   | The interpreter the mutated crate's Python bindings are built and tested against; judges a declared `native.supported_python` range. Empty reports native support as unknown.                                           |
+| `submodules`            | `'false'`                 | How to check out the caller's git submodules, forwarded to `actions/checkout` (`'false'`, `'true'` for top-level only, or `recursive` for nested). Set for callers that vendor a build-graph dependency as a submodule. |
 
 ## Installing mold
 
@@ -197,14 +197,18 @@ scripts.
   the summary job, which is the only place holding all the shards at once, sums
   their inventories and fails when the total is zero. `allow-no-mutants`
   governs that verdict too.
-- Set `submodules: recursive` (or `'true'`) when the caller vendors a
-  build-graph dependency as a git submodule — for example a Cargo path
-  dependency under `third_party/`. The default checkout leaves the submodule
-  directory empty, so the unmutated baseline fails to build
+- Set `submodules: recursive` when the caller vendors a build-graph dependency
+  as a git submodule — for example a Cargo path dependency under `third_party/`.
+  `recursive` is required when that dependency contains nested submodules;
+  `'true'` checks out top-level submodules only. The default checkout leaves
+  the submodule directory empty, so the unmutated baseline fails to build
   (`failed to read .../Cargo.toml`) before any mutant runs. The input is a
-  no-op for callers without a `.gitmodules`. Submodules must be public or
-  accessible with the caller repository's `github.token`; private secondary
-  repositories need their own checkout and least-privilege credentials.
+  no-op for callers without a `.gitmodules`. The caller job's own checkout does
+  not populate the reusable workflow's jobs, and the workflow has no separate
+  credential input for its `detect` checkout; submodules must be public or
+  accessible with the caller repository's `github.token`. A private secondary
+  repository should use a workflow that can authenticate inside its mutation
+  job.
 
 - The `cargo-mutants-version` default is pinned because the
   `outcomes.json` format is documented as unstable and the summary parser must

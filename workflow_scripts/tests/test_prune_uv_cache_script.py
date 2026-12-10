@@ -13,6 +13,8 @@ SCRIPT = (
     Path(__file__).resolve().parents[2] / ".github" / "scripts" / "prune_uv_cache.sh"
 )
 
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="uses a POSIX uv command stub")
+
 _SHEBANG = "#!/usr/bin/env bash\nset -euo pipefail\n"
 
 
@@ -88,11 +90,23 @@ def test_a_real_uv_failure_is_not_retried(tmp_path: Path) -> None:
     assert "uv-cache-prune.outcome=failure" in summary
 
 
-def test_an_exhausted_retry_budget_fails(tmp_path: Path) -> None:
-    """A uv that stays busy fails after the bounded attempts."""
+def test_an_exhausted_retry_budget_preserves_uv_status(tmp_path: Path) -> None:
+    """A uv that stays busy fails after the attempts with its own status."""
     body = 'printf "call\\n" >> "$UV_CALLS"\nprintf "Text file busy\\n" >&2\nexit 126\n'
     result, calls, summary = _run(tmp_path, body, attempts=2)
 
-    assert result.returncode != 0
+    assert result.returncode == 126
     assert len(calls) == 2
+    assert "uv-cache-prune.outcome=failure" in summary
+
+
+def test_a_uv_exit_status_of_75_is_not_a_retry_signal(tmp_path: Path) -> None:
+    """Only the busy text marks a retry; status 75 alone is a real failure."""
+    body = (
+        'printf "call\\n" >> "$UV_CALLS"\nprintf "temporary failure\\n" >&2\nexit 75\n'
+    )
+    result, calls, summary = _run(tmp_path, body)
+
+    assert result.returncode == 75
+    assert len(calls) == 1
     assert "uv-cache-prune.outcome=failure" in summary

@@ -230,11 +230,15 @@ never compiles from source. Use an Ubuntu 24.04 ARM64 runner with the default.
 ## 9. Check out build-graph submodules
 
 A caller whose build graph includes a git submodule, such as a Cargo path
-dependency under `third_party/`, passes `submodules: recursive` (or `'true'`) to
-`mutation-cargo.yml`. The default `'false'` keeps the current checkout, and
-the input is a no-op for a repository without a `.gitmodules`. The submodule
-must be public or accessible with the caller's `github.token`; a private
-secondary repository needs its own checkout and least-privilege credentials.
+dependency under `third_party/`, passes `submodules: recursive` to
+`mutation-cargo.yml`. `recursive` is required when that dependency contains
+nested submodules; `'true'` checks out top-level submodules only. The default
+`'false'` keeps the current checkout, and the input is a no-op for a repository
+without a `.gitmodules`. The caller job's checkout does not populate the
+reusable workflow's jobs, and the workflow has no separate credential input for
+its `detect` checkout; the submodule must be public or accessible with the
+caller's `github.token`. A private secondary repository should use a workflow
+that can authenticate inside its mutation job.
 
 ## What does not need to change
 

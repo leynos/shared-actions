@@ -86,6 +86,7 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-install-mdtablefix.yml", "install-mdtablefix"): "install",
     ("test-install-mdtablefix.yml", "install-mdtablefix-no-prebuilt"): "install",
     ("test-df12-lint-actions.yml", "df12-lint-actions"): "install",
+    ("test-mutation-cargo-post-hook.yml", "post-hook"): "install",
     ("test-install-yaml-lint.yml", "install-yaml-lint"): "install",
     ("test-install-yaml-lint.yml", "release-digests"): "install",
     ("test-install-makeutil.yml", "install-makeutil"): "install",

@@ -1,0 +1,16 @@
+# Input surface of .github/actions/setup-rust/action.yml at
+# 62733fd653cc577f9858645d9a3e4daf90998c55 (2026-07-05), the revision the
+# mutation workflows previously reused from resolve-workflow-source.
+# Pull requests are squash-merged, so that revision is not an ancestor of the
+# default branch; the names were read from the revision through the GitHub API.
+# Values are irrelevant to the declared-inputs contract.
+inputs:
+  toolchain:
+  install-postgres-deps:
+  install-sqlite-deps:
+  use-sccache:
+  install-binstall:
+  with-darwin:
+  darwin-sdk-version:
+  with-openbsd:
+  openbsd-nightly:

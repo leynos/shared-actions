@@ -63,6 +63,10 @@ inputs:
     description: Directory used to stage gzipped man pages prior to packaging.
     required: false
     default: ''
+  additional-files:
+    description: "Additional source|destination mappings (one per line) for files to include in the packages."
+    required: false
+    default: ''
   binary-dir:
     description: Cargo target directory that holds built artefacts.
     required: false
@@ -165,6 +169,7 @@ runs:
         INPUT_MAN_PATHS: ${{ inputs.man-paths }}
         INPUT_MAN_SECTION: ${{ inputs.man-section }}
         INPUT_MAN_STAGE: ${{ inputs.man-stage }}
+        INPUT_ADDITIONAL_FILES: ${{ inputs.additional-files }}
         INPUT_BINARY_DIR: ${{ inputs.binary-dir }}
         INPUT_OUTDIR: ${{ inputs.outdir }}
         INPUT_CONFIG_PATH: ${{ inputs.config-path }}

@@ -213,6 +213,47 @@ input is separate from the Linux package test helper's `refresh_registry_image`
 option, which defaults to `false`; the Debian and RPM registry-image tests opt
 in, while the helper's default path does not pre-pull.
 
+### `linux-packages` content composition
+
+The Linux package helper is split across five modules:
+
+- `scripts/package.py` is the Cyclopts CLI and nFPM runner. It owns the ambient
+  edges: environment parsing, the `LICENSE` lookup and additional-source
+  resolution.
+- `scripts/package_contents.py` plans and stages the package contents. It
+  composes the binary, licence, man-page and additional-file entries.
+- `scripts/additional_files.py` parses `source|destination` mappings, resolves
+  and validates each source and destination, and builds the nFPM entries.
+- `scripts/man_pages.py` plans man-page install paths and stages their gzipped
+  copies.
+- `scripts/packaging_errors.py` defines `PackagingError`.
+
+`plan_package_contents(spec) -> PackageContentsPlan` is the planning step. It
+validates man-page sources, checks destination collisions and returns the base
+entries, additional entries and man pages without writing. It raises
+`PackagingError` when a man page is missing or a destination conflicts.
+Additional sources must already be resolved by `resolve_additional_sources`,
+which `package.py` calls at the CLI edge. `stage_package_contents(plan)` is the
+command: it writes the gzipped man pages and returns every nFPM content entry.
+
+Additional sources are resolved strictly, their permission bits become the
+manifest mode, and destinations are rejected when they duplicate, contain, or
+are contained by an existing packaged path. The manifest sets
+`disable_globbing: true`, so validated source names with glob characters are
+literal.
+
+`package_contents` is whitelisted for Skylos in `pyproject.toml` because
+`package.py` imports its symbols through conditional type-checking and
+direct-execution branches that Skylos cannot resolve.
+
+`tests/test_additional_files.py` builds packages from a synthetic project and
+inspects real `.deb` and `.rpm` payloads. The payload checks require `dpkg-deb`,
+`rpm2cpio` and `cpio`; the Linux coverage lane installs them. Subprocess tests
+run the script through `uv run`, exercising the same PEP 723 environment as the
+action. `tests/test_package_contents.py` asserts that planning and entry
+building leave the filesystem unchanged, and `tests/test_man_pages.py` checks
+the staged gzip contents and the missing-page error.
+
 [`cmd_utils.py`](../cmd_utils.py) converts Plumbum process errors to
 `RunResult`; `_normalize_exit_code()` maps `None` or a value whose integer
 conversion raises `ValueError` to exit code `1`. `_run_handler()` converts a

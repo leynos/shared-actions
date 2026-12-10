@@ -69,6 +69,9 @@ DOCTEST_PATHS ?= bool_utils.py cargo_utils.py cmd_utils.py composite_fragments.p
 	.github/actions/determine-release-modes/scripts/determine_release_modes.py \
 	.github/actions/generate-coverage/scripts/resolve_python.py \
 	.github/actions/generate-coverage/scripts/run_python.py \
+	.github/actions/linux-packages/scripts/additional_files.py \
+	.github/actions/linux-packages/scripts/man_pages.py \
+	.github/actions/linux-packages/scripts/package_contents.py \
 	.github/actions/setup-rust/scripts/install_mold.py \
 	.github/actions/upload-codescene-coverage/scripts/prove_parser.py \
 	.github/actions/upload-release-assets/scripts/upload_release_assets.py \

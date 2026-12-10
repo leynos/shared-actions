@@ -262,6 +262,7 @@ names = [
 "lines_from_detail" = "The Cobertura parser calls this nested line-counter helper."
 "request_graphql" = "The Dependabot script selects package-relative or direct-script GraphQL imports at runtime."
 "with_env" = "The cross-build command wrapper delegates environment binding through this method."
+package_contents = "package.py imports these sibling modules in separate type-checking and direct-execution branches; main() calls plan_package_contents, stage_package_contents and coerce_additional_files at runtime, which Skylos cannot resolve across the conditional imports."
 [build-system]
 requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"

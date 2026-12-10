@@ -326,6 +326,15 @@ def test_main_errors_for_unknown_target(packaging_module: types.ModuleType) -> N
     assert "unsupported target triple" in str(exc.value)
 
 
+def test_architecture_treats_whitespace_as_omitted(
+    packaging_module: types.ModuleType,
+) -> None:
+    """Whitespace-only arch values fall back to target detection."""
+    assert packaging_module._architecture(" ", "x86_64-unknown-linux-gnu") == "amd64", (
+        "whitespace should be treated as an omitted arch override"
+    )
+
+
 @pytest.mark.skipif(
     sys.platform == "win32", reason="Unix permissions not supported on Windows"
 )

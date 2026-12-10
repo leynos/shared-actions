@@ -6,12 +6,14 @@ use std::path::Path;
 // `allow` rather than `expect`: this module is compiled into several test
 // crates, and the helper is dead only in those that skip the default-target
 // path.
+/// Assert that the manual page exists under the default target directory.
 #[allow(dead_code)]
 pub fn assert_manpage_exists() {
     let target = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
     assert_manpage_exists_in(Path::new(&target));
 }
 
+/// Assert that a manual page exists in the generated-man or legacy OUT_DIR layout beneath `root`.
 pub fn assert_manpage_exists_in(root: impl AsRef<Path>) {
     let root = root.as_ref();
     let patterns = [

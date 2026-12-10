@@ -36,7 +36,7 @@ dev = [
     # Lift the cap when pytest-bdd supports 9.2.
     "pytest>=8.0,<9.3",
     "pyyaml>=6.0,<7.0",
-    "ty>=0.0.1a20",
+    "ty>=0.0.100",
     "uuid6>=2025.0.1",
     "cmd-mox==0.2.0",
     "hypothesis>=6,<7",

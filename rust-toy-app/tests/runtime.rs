@@ -11,6 +11,7 @@ use std::process::Command;
 #[cfg(test)]
 use std::sync::{Mutex, OnceLock};
 
+/// Return the repository root above the toy-app crate.
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -18,10 +19,12 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// Return the `rust-build-release` action's source directory.
 fn action_src_dir() -> PathBuf {
     repo_root().join(".github/actions/rust-build-release/src")
 }
 
+/// Return the `uv` executable, honouring a test override.
 fn uv_binary() -> OsString {
     #[cfg(test)]
     if let Some(override_bin) = uv_binary_override() {
@@ -31,6 +34,7 @@ fn uv_binary() -> OsString {
     OsString::from("uv")
 }
 
+/// Return the module directory holding the runtime helper, honouring a test override.
 fn runtime_module_dir() -> PathBuf {
     #[cfg(test)]
     if let Some(dir) = runtime_dir_override() {
@@ -40,10 +44,12 @@ fn runtime_module_dir() -> PathBuf {
     action_src_dir()
 }
 
+/// Return the Python interpreter used for the fallback probe.
 fn python_interpreter() -> OsString {
     env::var_os("PYTHON").unwrap_or_else(|| OsString::from("python3"))
 }
 
+/// Run the probe with `uv run`, returning `None` when uv cannot start.
 fn run_with_uv(script: &str, runtime: &str, module_dir: &Path) -> Option<bool> {
     let action_dir = module_dir.parent().unwrap_or(module_dir);
     let status = Command::new(uv_binary())
@@ -69,6 +75,7 @@ fn run_with_uv(script: &str, runtime: &str, module_dir: &Path) -> Option<bool> {
     }
 }
 
+/// Run the probe with the Python fallback interpreter.
 fn run_with_python(script: &str, runtime: &str, module_dir: &Path) -> bool {
     let action_dir = module_dir.parent().unwrap_or(module_dir);
     match Command::new(python_interpreter())
@@ -111,34 +118,40 @@ sys.exit(0 if _runtime_available(runtime_name) else 1)
     run_with_python(script, name, &module_dir)
 }
 
+/// Return the active module-directory override, if any.
 #[cfg(test)]
 fn runtime_dir_override() -> Option<PathBuf> {
     runtime_dir_override_storage().lock().unwrap().clone()
 }
 
+/// Return the active `uv`-executable override, if any.
 #[cfg(test)]
 fn uv_binary_override() -> Option<OsString> {
     uv_binary_override_storage().lock().unwrap().clone()
 }
 
+/// Lazily initialised storage for the module-directory override.
 #[cfg(test)]
 fn runtime_dir_override_storage() -> &'static Mutex<Option<PathBuf>> {
     static STORAGE: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
     STORAGE.get_or_init(|| Mutex::new(None))
 }
 
+/// Lazily initialised storage for the `uv`-executable override.
 #[cfg(test)]
 fn uv_binary_override_storage() -> &'static Mutex<Option<OsString>> {
     static STORAGE: OnceLock<Mutex<Option<OsString>>> = OnceLock::new();
     STORAGE.get_or_init(|| Mutex::new(None))
 }
 
+/// Replace the module-directory override and return the previous value.
 #[cfg(test)]
 fn replace_runtime_dir_override(path: Option<PathBuf>) -> Option<PathBuf> {
     let mut guard = runtime_dir_override_storage().lock().unwrap();
     std::mem::replace(&mut *guard, path)
 }
 
+/// Replace the `uv`-executable override and return the previous value.
 #[cfg(test)]
 fn replace_uv_binary_override(bin: Option<OsString>) -> Option<OsString> {
     let mut guard = uv_binary_override_storage().lock().unwrap();
@@ -161,6 +174,7 @@ mod tests {
 
     static OVERRIDE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
+    /// Serialise tests that mutate the override storages.
     fn override_lock() -> &'static Mutex<()> {
         OVERRIDE_LOCK.get_or_init(|| Mutex::new(()))
     }
@@ -168,6 +182,7 @@ mod tests {
     struct RuntimeDirGuard(Option<PathBuf>);
 
     impl RuntimeDirGuard {
+        /// Install a module-directory override until the guard is dropped.
         fn set(path: &Path) -> Self {
             let previous = replace_runtime_dir_override(Some(path.to_path_buf()));
             Self(previous)
@@ -184,6 +199,7 @@ mod tests {
     struct UvBinaryGuard(Option<OsString>);
 
     impl UvBinaryGuard {
+        /// Install a `uv`-executable override until the guard is dropped.
         fn set<S: Into<OsString>>(value: S) -> Self {
             let previous = replace_uv_binary_override(Some(value.into()));
             Self(previous)
@@ -197,11 +213,13 @@ mod tests {
         }
     }
 
+    /// Write a `runtime.py` module with `body` beneath `dir`.
     fn create_runtime_module(dir: &Path, body: &str) {
         fs::create_dir_all(dir).unwrap();
         fs::write(dir.join("runtime.py"), body).unwrap();
     }
 
+    /// Report an available runtime as present through the Python fallback.
     #[test]
     fn runtime_available_valid_runtime() {
         let _lock = override_lock().lock().unwrap();
@@ -216,6 +234,7 @@ mod tests {
         assert!(runtime_available("python3"));
     }
 
+    /// Report an unrecognised runtime as unavailable.
     #[test]
     fn runtime_available_invalid_runtime() {
         let _lock = override_lock().lock().unwrap();
@@ -230,6 +249,7 @@ mod tests {
         assert!(!runtime_available("foobar"));
     }
 
+    /// Report every runtime as unavailable when the module directory is missing.
     #[test]
     fn runtime_available_missing_module_dir() {
         let _lock = override_lock().lock().unwrap();
@@ -241,6 +261,7 @@ mod tests {
         assert!(!runtime_available("python3"));
     }
 
+    /// Return `None` when the `uv` executable cannot be started.
     #[test]
     fn run_with_uv_missing_binary_returns_none() {
         let _lock = override_lock().lock().unwrap();
@@ -251,6 +272,7 @@ mod tests {
         assert!(result.is_none());
     }
 
+    /// Return `None` when `uv` exists but is not executable.
     #[cfg(unix)]
     #[test]
     fn run_with_uv_permission_denied_returns_none() {

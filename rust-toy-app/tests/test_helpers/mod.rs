@@ -7,6 +7,7 @@
 use std::env;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+/// Serialize environment-variable mutations across tests.
 fn env_mutex() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
@@ -19,6 +20,7 @@ pub struct EnvGuard {
 }
 
 impl EnvGuard {
+    /// Set `key` to `value`, restoring the previous state on drop.
     pub fn set(key: &str, value: &str) -> Self {
         let lock_guard = env_mutex().lock().unwrap();
         let previous = env::var(key).ok();

@@ -13,6 +13,7 @@ use test_helpers::EnvGuard;
 
 const TARGETS: &[&str] = &["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"];
 
+/// Build a release binary and manual page through the action entrypoint.
 #[test]
 fn builds_release_binary_and_manpage() {
     let project_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

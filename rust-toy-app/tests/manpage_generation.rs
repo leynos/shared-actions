@@ -6,6 +6,7 @@ use assert_cmd::prelude::*;
 use common::assert_manpage_exists;
 use std::process::Command;
 
+/// Build the toy app and check that its manual page was generated.
 #[test]
 fn generates_manpage() {
     // The toy app commits its Cargo.lock; `--frozen` keeps this nested build

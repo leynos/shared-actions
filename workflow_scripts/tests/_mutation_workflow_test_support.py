@@ -2,8 +2,8 @@
 
 The contracts are split across sibling test modules by responsibility:
 workflow-source relocation, the Setup Rust pin, and the caller checkout
-inputs. This module holds only the PyYAML loaders and step helpers they
-share, so a parsing change lands in one place.
+inputs. This module holds only the shared workflow parser and step helpers,
+so a parsing change lands in one place.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import typing as typ
 from pathlib import Path
 
-import yaml
+from tests.workflows.workflow_yaml import load_workflow
 
 WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 WORKFLOW_NAMES = ("mutation-cargo.yml", "mutation-mutmut.yml")
@@ -26,10 +26,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load(workflow_name: str) -> dict[str, object]:
-    """Parse a workflow file and return its document."""
-    document = yaml.safe_load(
-        (WORKFLOWS_DIR / workflow_name).read_text(encoding="utf-8")
-    )
+    """Parse a workflow with the shared duplicate-key-checking loader."""
+    document = load_workflow(WORKFLOWS_DIR / workflow_name)
     assert isinstance(document, dict), f"{workflow_name} must parse as a mapping"
     return typ.cast("dict[str, object]", document)
 

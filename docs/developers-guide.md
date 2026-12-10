@@ -3041,12 +3041,22 @@ Internals for maintainers:
   graph includes a git submodule populate it before the unmutated baseline
   builds. Submodules remain bound to the caller's `github.token`; a private
   secondary repository needs its own checkout and credentials.
-  `workflow_scripts/tests/test_mutation_workflow_shape.py` pins both jobs, the
-  `actions/checkout` identity, the input declaration, and the forwarded
-  expression, while `tests/workflows/test_mutation_workflows.py` exercises the
-  input boundary under `act`. Act bind-mounts the checkout, so it cannot clone
-  a real submodule; the populated submodule and the baseline build remain a
-  caller-canary check.
+  `workflow_scripts/tests/test_mutation_workflow_submodules.py` pins the input
+  declaration and both caller checkouts (job set, `actions/checkout` identity,
+  forwarded expression); that shape contract, not the act case, is the
+  forwarding evidence. `tests/workflows/test_mutation_workflows.py` exercises
+  only the workflow-call boundary under `act`. Act bind-mounts the checkout, so
+  it cannot clone a real submodule; the populated submodule and the baseline
+  build remain a caller-canary check. `test_mutation_workflow_shape.py` keeps
+  only the workflow-source relocation contract.
+- The workflow shape contracts are split by responsibility over the shared
+  `workflow_scripts/tests/_mutation_workflow_test_support.py` parser:
+  `test_mutation_workflow_shape.py` covers workflow-source relocation,
+  `test_mutation_workflow_preflight.py` the environment preflight wiring and
+  `allow-no-mutants`, `test_mutation_workflow_setup_rust_pin.py` the Setup Rust
+  pin, and `test_mutation_workflow_submodules.py` the caller checkout input.
+  New workflow contracts parse through `tests/workflows/workflow_yaml.py`
+  (`load_workflow`), which refuses duplicate keys, rather than `yaml.safe_load`.
 - All non-trivial logic lives in `workflow_scripts/` helper scripts
   (Cyclopts, `INPUT_*` environment configuration, plumbum):
   `mutation_detect_changes.py` (change-detection guard and shard-matrix
@@ -3936,11 +3946,17 @@ install. When the accepted provider names change, update both manifests and
 their guards together.
 
 The nested pin is a `main` revision rather than the `setup-rust-v1` tag,
-because that tag predates the two inputs. When bumping it, confirm the target
-revision still declares them, update `EXPECTED_SETUP_RUST_SHA` in
+because that tag predates the cache inputs. When bumping it, confirm the target
+revision still declares `cache-provider`, `use-sccache` and `install-binstall`,
+update `EXPECTED_SETUP_RUST_SHA` in
 [`test_setup_rust_reference.py`](../.github/actions/rust-build-release/tests/test_setup_rust_reference.py)
 in the same change, and prefer the tagged commit once `setup-rust-v1` moves
 past the current pin.
+
+The step forwards `install-binstall: ${{ runner.os != 'Windows' }}`.
+`rust-build-release` does not invoke cargo-binstall, and the pinned installer
+needs `unzip`, which current hosted Windows images no longer ship, so the step
+skips the install on Windows rather than depending on the image's tool set.
 
 The current `rust-build-release` pin also carries two uv-cache prune controls:
 its `setup-uv` step sets `prune-cache: true`, and it runs restore-time

@@ -22,9 +22,23 @@ if [ -n "${SYSTEMROOT:-}" ] && command -v cygpath >/dev/null 2>&1; then
   fi
 fi
 
+# `zipfile` drops the permission bits a zip records, so the unpacked files are
+# marked executable afterwards; the installer runs the binary it unpacks. On
+# Windows the `.exe` suffix decides, and the chmod is harmless.
 for python in python3 python; do
   if command -v "$python" >/dev/null 2>&1; then
-    exec "$python" -m zipfile -e "$archive" .
+    exec "$python" - "$archive" <<'PYTHON'
+import os
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    archive.extractall(".")
+    for member in archive.infolist():
+        if not member.is_dir():
+            mode = os.stat(member.filename).st_mode
+            os.chmod(member.filename, mode | 0o111)
+PYTHON
   fi
 done
 

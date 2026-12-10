@@ -6,6 +6,7 @@ import dataclasses as dc
 import os
 import shutil
 import subprocess
+import sys
 import typing as typ
 import zipfile
 from pathlib import Path
@@ -345,6 +346,13 @@ def _write_archive(directory: Path) -> None:
         archive.writestr("cargo-binstall.exe", "payload")
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason=(
+        "the PATH without unzip is built from symlinks to POSIX tools; the "
+        "Windows legs of the runner-backed lanes exercise the real shim"
+    ),
+)
 def test_a_host_without_unzip_gets_the_shim_for_the_installer(tmp_path: Path) -> None:
     """The installer's bare `unzip` unpacks the archive on a host with none."""
     _write_archive(tmp_path)
@@ -354,7 +362,9 @@ def test_a_host_without_unzip_gets_the_shim_for_the_installer(tmp_path: Path) ->
     )
 
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "cargo-binstall.exe").read_text(encoding="utf-8") == "payload"
+    unpacked = tmp_path / "cargo-binstall.exe"
+    assert unpacked.read_text(encoding="utf-8") == "payload"
+    assert os.access(unpacked, os.X_OK), "the installer runs what the shim unpacks"
 
 
 def test_a_host_with_unzip_keeps_it(tmp_path: Path) -> None:

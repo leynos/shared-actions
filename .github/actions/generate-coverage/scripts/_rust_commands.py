@@ -114,7 +114,10 @@ def get_cargo_coverage_cmd(
     if selection.use_nextest:
         args.append("nextest")
     args += ["--manifest-path", str(targets.manifest_path)]
-    if not _selects_packages(selection.extra_cargo_args):
+    if (
+        not _selects_packages(selection.extra_cargo_args)
+        and "--workspace" not in selection.extra_cargo_args
+    ):
         args.append("--workspace")
     if selection.use_nextest and selection.allow_no_tests:
         args.append("--no-tests=pass")
@@ -135,33 +138,67 @@ def get_cargo_coverage_cmd(
 def _selects_packages(args: cabc.Sequence[str]) -> bool:
     """Return whether Cargo arguments select packages explicitly."""
     return any(
-        arg.startswith("-p") or arg == "--package" or arg.startswith("--package=")
-        for arg in args
+        arg == "--package" or arg.startswith(("-p", "--package=")) for arg in args
     )
 
 
-#: Cargo package-selection flags that take their value as the next token.
-_PACKAGE_SELECTION_FLAGS = frozenset({"-p", "--package", "--exclude"})
+#: Cargo flags the auxiliary runners accept, with their value in the next token.
+_VALUE_FLAGS = frozenset(
+    {"-p", "--package", "--exclude", "--features", "-F", "--exclude-from-test"}
+)
+#: Cargo flags the auxiliary runners accept as a single token.
+_FLAG_TOKENS = frozenset({"--all-features", "--no-default-features", "--workspace"})
+#: ``cargo llvm-cov`` test exclusions, mapped to Cargo's package exclusion.
+_TEST_EXCLUSION_FLAGS = frozenset({"--exclude-from-test"})
+
+#: Cargo flags whose value is attached with ``=`` or as a suffix.
+_ATTACHED_VALUE_PREFIXES = ("-p", "--package=", "--exclude=", "--features=")
+#: ``-F<features>`` attaches its value as a suffix.
+_SHORT_FEATURE_PREFIX = "-F"
 
 
-def package_selection_args(args: cabc.Sequence[str]) -> list[str]:
-    """Return the Cargo package-selection tokens from *args*.
+def _is_short_feature(arg: str) -> bool:
+    """Return whether *arg* is ``-F`` with an attached feature list."""
+    return arg.startswith(_SHORT_FEATURE_PREFIX) and arg != _SHORT_FEATURE_PREFIX
 
-    The build-only warm-up runs plain ``cargo`` rather than ``cargo llvm-cov``,
-    so it cannot accept report-only options. Forwarding just the package
-    selection keeps the warm-up compiling the same packages as the coverage
-    run without passing an option the underlying runner would reject.
+
+def _is_passthrough(arg: str) -> bool:
+    """Return whether *arg* is safe to pass through unchanged."""
+    if arg in _FLAG_TOKENS:
+        return True
+    if arg.startswith(_ATTACHED_VALUE_PREFIXES):
+        return True
+    return _is_short_feature(arg)
+
+
+def _translated_value_flag(arg: str, value: str) -> list[str]:
+    """Return *arg* and *value*, mapping a test exclusion to ``--exclude``."""
+    if arg in _TEST_EXCLUSION_FLAGS:
+        return ["--exclude", value]
+    return [arg, value]
+
+
+def compatible_cargo_args(args: cabc.Sequence[str]) -> list[str]:
+    """Return the Cargo arguments the auxiliary runners can also accept.
+
+    The build-only warm-up and the doctest run use plain ``cargo
+    nextest``/``cargo test``, which understand package selection and feature
+    flags but not ``cargo llvm-cov``'s report-only options. ``--exclude-from-test``
+    becomes Cargo's ``--exclude`` because both auxiliary runs execute test
+    targets; ``--exclude-from-report`` is report-only and is left out.
     """
     selected: list[str] = []
     index = 0
     while index < len(args):
         arg = args[index]
-        if arg in _PACKAGE_SELECTION_FLAGS:
-            selected.append(arg)
-            if index + 1 < len(args):
-                index += 1
-                selected.append(args[index])
-        elif arg.startswith(("-p", "--package=", "--exclude=")):
-            selected.append(arg)
         index += 1
+        if arg.startswith("--exclude-from-test="):
+            selected += ["--exclude", arg.partition("=")[2]]
+            continue
+        if arg in _VALUE_FLAGS and index < len(args):
+            selected += _translated_value_flag(arg, args[index])
+            index += 1
+            continue
+        if _is_passthrough(arg):
+            selected.append(arg)
     return selected

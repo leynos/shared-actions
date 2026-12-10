@@ -2232,13 +2232,17 @@ retains `--workspace` because the exclusion refines that selection.
 
 `build-only` compiles through the underlying runner rather than
 `cargo llvm-cov`, which cannot accept report-only options.
-`package_selection_args` therefore extracts just the Cargo selection tokens
-(`-p`, `--package`, `--exclude` and their values) for `get_build_only_cmd`;
-`_selects_packages` decides whether that warm-up keeps its default
-`--workspace`. The warm-up then compiles the same package set as the coverage
-run, and an excluded or unbuildable crate cannot fail only the warm-up path.
-`run_doctests` applies the same selection to its separate `cargo test --doc`
-invocation, so an opt-in doctest run is scoped too.
+`compatible_cargo_args` therefore extracts just the Cargo tokens that runner
+also accepts: package selection (`-p`, `--package`, `--exclude`), feature flags
+(`--features`, `-F`, `--all-features`, `--no-default-features`), an explicit
+`--workspace` (which then replaces the default rather than repeating it), and
+`--exclude-from-test`, which it maps to Cargo's `--exclude`.
+`get_build_only_cmd` passes those tokens on, and `_selects_packages` decides
+whether the warm-up keeps its default `--workspace`. The warm-up then compiles
+the same selection as the coverage run, and an excluded or unbuildable crate
+cannot fail only the warm-up path. `run_doctests` applies the same selection to
+its separate `cargo test --doc` invocation, so an opt-in doctest run is scoped
+too.
 
 When cucumber.rs coverage is requested with `with-cucumber-rs` and a
 `cucumber-rs-features` path, `_run_primary_coverage` calls

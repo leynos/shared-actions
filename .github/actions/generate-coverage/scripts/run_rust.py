@@ -35,10 +35,10 @@ from _cranelift import _CARGO_COVERAGE_ENV_UNSETS, get_cargo_coverage_env
 from _rust_commands import (  # noqa: F401 - re-exported for callers and tests
     _selects_packages,
     check_feature_selection,
+    compatible_cargo_args,
     feature_selection_args,
     feature_selection_diagnostics,
     get_cargo_coverage_cmd,
-    package_selection_args,
 )
 from _rust_selection import (  # noqa: F401 - re-exported for callers and tests
     CoverageTargets,
@@ -149,10 +149,13 @@ def run_doctests(
     selection is, so a scoped coverage run does not fail on an excluded
     crate's doctests; report-only options stay with ``cargo llvm-cov``.
     """
+    forwarded = compatible_cargo_args(selection.extra_cargo_args)
     args = ["test", "--doc", "--manifest-path", str(targets.manifest_path)]
-    if not _selects_packages(selection.extra_cargo_args):
+    if "--workspace" not in forwarded and not _selects_packages(
+        selection.extra_cargo_args
+    ):
         args.append("--workspace")
-    args += package_selection_args(selection.extra_cargo_args)
+    args += forwarded
     args += feature_selection_args(
         selection.features,
         with_default=selection.with_default,
@@ -385,7 +388,7 @@ def get_build_only_cmd(
     packages as the coverage run; report-only options stay with
     ``cargo llvm-cov``.
     """
-    package_args = tuple(package_selection_args(selection.extra_cargo_args))
+    package_args = tuple(compatible_cargo_args(selection.extra_cargo_args))
     return build_command(
         manifest_path,
         target_dir,
@@ -400,7 +403,8 @@ def get_build_only_cmd(
                 )
             ),
             package_args=package_args,
-            workspace=not _selects_packages(selection.extra_cargo_args),
+            workspace=not _selects_packages(selection.extra_cargo_args)
+            and "--workspace" not in package_args,
         ),
     )
 

@@ -203,11 +203,12 @@ wider one ran.
 
 `all-targets` does not cover doc tests, which are a separate Cargo target kind.
 `doctests` runs them afterwards through `cargo test --doc` with the same
-feature selection and the same package selection as the coverage command:
-`--workspace` stays for an exclusion, while a package selector replaces it.
-That run is uninstrumented and contributes no coverage, because
-`cargo llvm-cov`'s nextest path cannot execute doc tests; it is there to make
-the doc tests fail the job when they break.
+feature selection, package selection and forwarded feature flags as the
+coverage command: `--workspace` stays for an exclusion, while a package
+selector replaces it, and `--exclude-from-test` becomes `--exclude`. That run
+is uninstrumented and contributes no coverage, because `cargo llvm-cov`'s
+nextest path cannot execute doc tests; it is there to make the doc tests fail
+the job when they break.
 
 Those are two `cargo` invocations, and this action arms the watchdog separately
 for each, so a step with `doctests: 'true'` has two watchdog windows rather
@@ -368,11 +369,13 @@ drop in coverage would silently lower the baseline. Three jobs avoid that:
 `cargo test --no-run` without nextest) under the environment
 `cargo llvm-cov show-env` prints and in the target directory `cargo llvm-cov`
 builds in. It does not use `cargo llvm-cov --no-run`, which means "report
-without running". Package-selection tokens from `extra-cargo-args` (`-p`,
-`--package`, `--exclude`) are forwarded to that build, and a package selector
-replaces its default `--workspace`, so the warm-up compiles the same packages
-as the later coverage run; report-only options stay with `cargo llvm-cov`. The
-Baseline job and the warm-up cover Linux only: the cache key names `runner.os`.
+without running". Package selection and feature flags from `extra-cargo-args`
+(`-p`, `--package`, `--exclude`, `--features`, `-F`, `--all-features`,
+`--no-default-features`) are forwarded to that build, `--exclude-from-test` is
+mapped to `--exclude`, and a package selector replaces its default
+`--workspace`, so the warm-up compiles the same selection as the later coverage
+run; report-only options stay with `cargo llvm-cov`. The Baseline job and the
+warm-up cover Linux only: the cache key names `runner.os`.
 
 `build-only` refuses `CARGO_LLVM_COV_TARGET_DIR`, `CARGO_LLVM_COV_BUILD_DIR` and
 `CARGO_BUILD_BUILD_DIR` in the environment, and a build directory that

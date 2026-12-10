@@ -131,38 +131,88 @@ def test_get_cargo_coverage_cmd_keeps_workspace_for_exclusions(
     assert args[3:6] == ["--workspace", "--exclude", "rustc-proxy"]
 
 
-def test_package_selection_args_forwards_only_selection_tokens(
+def test_get_cargo_coverage_cmd_does_not_duplicate_an_explicit_workspace(
     run_rust_module: ModuleType,
 ) -> None:
-    """The build-only warm-up receives Cargo selection, not report options."""
+    """An explicit workspace token replaces the default rather than repeating."""
+    args = run_rust_module.get_cargo_coverage_cmd(
+        _targets(run_rust_module),
+        _selection(run_rust_module, extra_cargo_args=("--workspace",)),
+    )
+
+    assert args.count("--workspace") == 1
+
+
+def test_compatible_cargo_args_forwards_runnable_tokens(
+    run_rust_module: ModuleType,
+) -> None:
+    """The auxiliary runs receive selection and features, not report options."""
     extra = (
         "--config=profile.ci.inherits=dev",
+        "--workspace",
         "--exclude",
         "fixture",
         "--lcov",
         "--package=coverage-helper",
         "-p",
         "other-crate",
+        "--features",
+        "fast,tui",
+        "--all-features",
+        "--exclude-from-test",
+        "dylint-fixture",
+        "--exclude-from-report",
+        "report-only-crate",
     )
 
-    selected = run_rust_module.package_selection_args(extra)
+    selected = run_rust_module.compatible_cargo_args(extra)
 
     assert selected == [
+        "--workspace",
         "--exclude",
         "fixture",
         "--package=coverage-helper",
         "-p",
         "other-crate",
+        "--features",
+        "fast,tui",
+        "--all-features",
+        "--exclude",
+        "dylint-fixture",
     ]
 
 
+def _forwarded_tail(
+    run_rust_module: ModuleType, extra_cargo_args: tuple[str, ...]
+) -> list[str]:
+    """Return the tokens the auxiliary command is expected to append."""
+    return list(run_rust_module.compatible_cargo_args(extra_cargo_args))
+
+
 @pytest.mark.parametrize("use_nextest", [True, False], ids=["nextest", "cargo-test"])
-def test_build_only_keeps_workspace_for_exclusions(
+@pytest.mark.parametrize(
+    ("extra_cargo_args", "expect_workspace"),
+    [
+        pytest.param(("--exclude", "rustc-proxy"), True, id="exclusion"),
+        pytest.param(("--package", "coverage-helper"), False, id="package"),
+        pytest.param(("--exclude-from-test", "fixture"), True, id="test-exclusion"),
+        pytest.param(("--features", "fast"), True, id="features"),
+        pytest.param(("--workspace",), True, id="explicit-workspace"),
+        pytest.param(
+            ("--workspace", "-p", "crate", "--exclude-from-test", "fixture"),
+            True,
+            id="workspace-package-exclusion",
+        ),
+    ],
+)
+def test_build_only_applies_compatible_cargo_selection(
     run_rust_module: ModuleType,
     *,
     use_nextest: bool,
+    extra_cargo_args: tuple[str, ...],
+    expect_workspace: bool,
 ) -> None:
-    """A warm-up exclusion refines the workspace selection it is given."""
+    """The warm-up compiles the same selection as the coverage run."""
     args = run_rust_module.get_build_only_cmd(
         "",
         manifest_path=Path("Cargo.toml"),
@@ -170,34 +220,14 @@ def test_build_only_keeps_workspace_for_exclusions(
         selection=_selection(
             run_rust_module,
             use_nextest=use_nextest,
-            extra_cargo_args=("--exclude", "rustc-proxy"),
+            extra_cargo_args=extra_cargo_args,
         ),
     )
 
-    assert "--workspace" in args
-    assert args[-2:] == ["--exclude", "rustc-proxy"]
-
-
-@pytest.mark.parametrize("use_nextest", [True, False], ids=["nextest", "cargo-test"])
-def test_build_only_drops_workspace_for_package_selection(
-    run_rust_module: ModuleType,
-    *,
-    use_nextest: bool,
-) -> None:
-    """A warm-up package selector replaces the default workspace selection."""
-    args = run_rust_module.get_build_only_cmd(
-        "",
-        manifest_path=Path("Cargo.toml"),
-        target_dir=Path("target/llvm-cov-target"),
-        selection=_selection(
-            run_rust_module,
-            use_nextest=use_nextest,
-            extra_cargo_args=("--package", "coverage-helper"),
-        ),
-    )
-
-    assert "--workspace" not in args
-    assert args[-2:] == ["--package", "coverage-helper"]
+    forwarded = _forwarded_tail(run_rust_module, extra_cargo_args)
+    assert ("--workspace" in args) is expect_workspace
+    assert args.count("--workspace") <= 1
+    assert args[-len(forwarded) :] == forwarded
 
 
 @pytest.mark.parametrize(
@@ -205,16 +235,24 @@ def test_build_only_drops_workspace_for_package_selection(
     [
         pytest.param(("--exclude", "fixture"), True, id="exclusion"),
         pytest.param(("--package", "coverage-helper"), False, id="package"),
+        pytest.param(("--exclude-from-test", "fixture"), True, id="test-exclusion"),
+        pytest.param(("--features", "fast"), True, id="features"),
+        pytest.param(("--workspace",), True, id="explicit-workspace"),
+        pytest.param(
+            ("--workspace", "-p", "crate", "--exclude-from-test", "fixture"),
+            True,
+            id="workspace-package-exclusion",
+        ),
     ],
 )
-def test_doctests_apply_package_selection(
+def test_doctests_apply_compatible_cargo_selection(
     run_rust_module: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     *,
     extra_cargo_args: tuple[str, ...],
     expect_workspace: bool,
 ) -> None:
-    """Doc tests use the same package selection as the coverage run."""
+    """Doc tests use the same selection and features as the coverage run."""
     calls: list[list[str]] = []
 
     def fake_run_cargo(args: list[str], **_kwargs: object) -> str:
@@ -231,9 +269,11 @@ def test_doctests_apply_package_selection(
 
     assert len(calls) == 1
     args = calls[0]
+    forwarded = _forwarded_tail(run_rust_module, extra_cargo_args)
     assert args[:4] == ["test", "--doc", "--manifest-path", "Cargo.toml"]
     assert ("--workspace" in args) is expect_workspace
-    assert args[-2:] == list(extra_cargo_args)
+    assert args.count("--workspace") <= 1
+    assert args[-len(forwarded) :] == forwarded
 
 
 @_EXTRA_CARGO_ARGS_SETTINGS

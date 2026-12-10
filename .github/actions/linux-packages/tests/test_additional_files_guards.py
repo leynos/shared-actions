@@ -86,55 +86,91 @@ def test_main_rejects_hard_linked_config_source(
     )
 
 
-def test_main_rejects_man_stage_output_as_source(
+def test_main_rejects_source_that_is_a_package_output(
     synthetic_project: SyntheticProject,
 ) -> None:
-    """Man-page staging must not overwrite an additional source."""
-    man_page = synthetic_project.root / "docs" / "toy.1"
-    man_page.parent.mkdir()
-    man_page.write_text(".TH toy 1\n", encoding="utf-8")
-    staged = synthetic_project.root / "dist" / ".man" / "toy.1.gz"
-    staged.parent.mkdir(parents=True)
-    staged.write_text("original\n", encoding="utf-8")
-    spec = f"{staged}|/usr/share/toy.gz"
+    """A source at a would-be package path is rejected before nFPM runs."""
+    outdir = synthetic_project.root / "dist"
+    outdir.mkdir(exist_ok=True)
+    source = outdir / "toy_0.1.0_amd64.deb"
+    source.write_text("previous package\n", encoding="utf-8")
+    spec = f"{source}|/usr/share/previous.deb"
 
     assert_packaging_error(
         lambda: _run_main_with(
             synthetic_project,
-            config_out=synthetic_project.root / "dist" / "nfpm.yaml",
+            config_out=outdir / "nfpm.yaml",
+            additional_files=[spec],
+        ),
+        "package output",
+    )
+    assert source.read_text(encoding="utf-8") == "previous package\n", (
+        "rejection must not truncate the package output source"
+    )
+
+
+def test_main_accepts_non_package_file_in_outdir(
+    synthetic_project: SyntheticProject,
+) -> None:
+    """A non-package file under outdir remains a valid source."""
+    outdir = synthetic_project.root / "dist"
+    outdir.mkdir(exist_ok=True)
+    source = outdir / "toy.bash"
+    source.write_text("completion\n", encoding="utf-8")
+    contents = [
+        {
+            "src": source.as_posix(),
+            "dst": "/usr/share/toy.bash",
+            "file_info": {"mode": "0644"},
+        }
+    ]
+
+    packaging_script._ensure_outputs_not_sources(outdir, ["deb"], contents)
+
+    assert source.read_text(encoding="utf-8") == "completion\n", (
+        "the guard must not modify non-package sources"
+    )
+
+
+def _assert_man_stage_source_rejected(
+    project: SyntheticProject, *, hard_link: bool
+) -> None:
+    """Assert man staging refuses to overwrite the additional source."""
+    man_page = project.root / "docs" / "toy.1"
+    man_page.parent.mkdir()
+    man_page.write_text(".TH toy 1\n", encoding="utf-8")
+    staged = project.root / "dist" / ".man" / "toy.1.gz"
+    staged.parent.mkdir(parents=True)
+    staged.write_text("original\n", encoding="utf-8")
+    source = staged
+    if hard_link:
+        source = project.root / "assets" / "completion-alias"
+        os.link(staged, source)
+    spec = f"{source}|/usr/share/toy.gz"
+
+    assert_packaging_error(
+        lambda: _run_main_with(
+            project,
+            config_out=project.root / "dist" / "nfpm.yaml",
             man_paths=[man_page],
             additional_files=[spec],
         ),
         "man-page staging",
     )
     assert staged.read_text(encoding="utf-8") == "original\n", (
-        "staging must not overwrite an additional source"
+        "staging must not overwrite the additional source"
     )
+
+
+def test_main_rejects_man_stage_output_as_source(
+    synthetic_project: SyntheticProject,
+) -> None:
+    """Man-page staging must not overwrite an additional source."""
+    _assert_man_stage_source_rejected(synthetic_project, hard_link=False)
 
 
 def test_main_rejects_hard_linked_man_stage_source(
     synthetic_project: SyntheticProject,
 ) -> None:
     """A hard link to a man staging output is rejected before compression."""
-    man_page = synthetic_project.root / "docs" / "toy.1"
-    man_page.parent.mkdir()
-    man_page.write_text(".TH toy 1\n", encoding="utf-8")
-    staged = synthetic_project.root / "dist" / ".man" / "toy.1.gz"
-    staged.parent.mkdir(parents=True)
-    staged.write_text("original\n", encoding="utf-8")
-    alias = synthetic_project.root / "assets" / "completion-alias"
-    os.link(staged, alias)
-    spec = f"{alias}|/usr/share/toy.gz"
-
-    assert_packaging_error(
-        lambda: _run_main_with(
-            synthetic_project,
-            config_out=synthetic_project.root / "dist" / "nfpm.yaml",
-            man_paths=[man_page],
-            additional_files=[spec],
-        ),
-        "man-page staging",
-    )
-    assert staged.read_text(encoding="utf-8") == "original\n", (
-        "staging must not overwrite a hard-linked source"
-    )
+    _assert_man_stage_source_rejected(synthetic_project, hard_link=True)

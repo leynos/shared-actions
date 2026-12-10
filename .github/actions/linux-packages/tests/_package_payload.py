@@ -50,7 +50,25 @@ def _extracted_entries(root: Path) -> dict[str, tuple[bytes, int]]:
 
 
 def deb_entries(deb_path: Path) -> dict[str, tuple[bytes, int]]:
-    """Return file contents and permission bits from a .deb package."""
+    """Return file contents and permission bits from a .deb package.
+
+    Parameters
+    ----------
+    deb_path : Path
+        Path to an existing ``.deb`` package.
+
+    Returns
+    -------
+    dict[str, tuple[bytes, int]]
+        Mapping from each absolute install path to its file bytes and
+        permission bits masked to ``0o7777``.
+
+    Notes
+    -----
+    Extracts with ``dpkg-deb -x`` when available, otherwise parses the
+    package's ``ar`` archive and its ``data.tar`` member directly. A malformed
+    archive fails the calling test through :func:`pytest.fail`.
+    """
     dpkg_deb = shutil.which("dpkg-deb")
     if dpkg_deb is not None:
         with tempfile.TemporaryDirectory() as td:
@@ -102,7 +120,26 @@ def _rpm_modes(rpm_path: Path) -> dict[str, int]:
 
 
 def rpm_entries(rpm_path: Path) -> dict[str, tuple[bytes, int]]:
-    """Return file contents and permission bits from an RPM package."""
+    """Return file contents and permission bits from an RPM package.
+
+    Parameters
+    ----------
+    rpm_path : Path
+        Path to an existing ``.rpm`` package.
+
+    Returns
+    -------
+    dict[str, tuple[bytes, int]]
+        Mapping from each absolute install path to its file bytes and
+        permission bits masked to ``0o7777``.
+
+    Notes
+    -----
+    Requires ``rpm2cpio`` and ``cpio`` on ``PATH``; without them the calling
+    test is skipped. Extraction runs ``rpm2cpio | cpio -idm``. When ``rpm`` is
+    available, its header modes replace the modes cpio recorded, preserving
+    special bits.
+    """
     rpm2cpio = shutil.which("rpm2cpio")
     cpio = shutil.which("cpio")
     if rpm2cpio is None or cpio is None:

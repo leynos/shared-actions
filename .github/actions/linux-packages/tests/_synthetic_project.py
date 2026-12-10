@@ -14,7 +14,21 @@ PACKAGE_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "package.py"
 
 
 class SyntheticProject(typ.NamedTuple):
-    """Paths in a minimal packaging project that needs no Rust build."""
+    """Paths in a minimal packaging project that needs no Rust build.
+
+    Attributes
+    ----------
+    root : Path
+        Project root, also the working directory after the fixture runs.
+    binary : Path
+        Executable binary at the target release path.
+    completion : Path
+        Bash completion source with mode ``0o640``.
+    missing : Path
+        Path that is never created, used for missing-source cases.
+    broken_link : Path
+        Symlink to ``missing``, which stays dangling.
+    """
 
     root: Path
     binary: Path
@@ -26,7 +40,21 @@ class SyntheticProject(typ.NamedTuple):
 def make_synthetic_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> SyntheticProject:
-    """Create a project with an executable binary and a completion file."""
+    """Create a project with an executable binary and a completion file.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Temporary directory that receives the project tree.
+    monkeypatch : pytest.MonkeyPatch
+        Patch object used to change the working directory to the project root.
+
+    Returns
+    -------
+    SyntheticProject
+        Paths in the created project, including a dangling symlink used to
+        test broken-source rejection.
+    """
     root = tmp_path / "project"
     release = root / "target" / TARGET / "release"
     release.mkdir(parents=True)

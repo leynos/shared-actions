@@ -69,6 +69,11 @@ class PackagingError(RuntimeError):
         return cls(f"man page not found: {path}")
 
     @classmethod
+    def output_source_collision(cls, path: Path) -> PackagingError:
+        """Return an error when a packaged source is a package output path."""
+        return cls(f"package output collides with a packaged source: {path}")
+
+    @classmethod
     def config_source_collision(cls, path: Path) -> PackagingError:
         """Return an error when the config path overwrites a packaged source."""
         return cls(f"configuration path is also a packaged source: {path}")

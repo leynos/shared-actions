@@ -436,12 +436,16 @@ def _report_failures(failures: list[tuple[str, int]]) -> None:
         raise SystemExit(failures[0][1])
 
 
-def _run_nfpm(paths: _PackagePaths, formats: list[str] | None) -> list[str]:
-    """Build every requested format and return the resolved format names."""
-    resolved_formats = _normalize_list(formats, default=["deb"])
-    if not resolved_formats:
+def _resolve_formats(formats: list[str] | None) -> list[str]:
+    """Return the requested package formats, defaulting to ``deb``."""
+    resolved = _normalize_list(formats, default=["deb"])
+    if not resolved:
         raise PackagingError.missing_formats()
+    return resolved
 
+
+def _run_nfpm(paths: _PackagePaths, resolved_formats: list[str], bin_name: str) -> None:
+    """Build every requested format and report deb contents."""
     failures: list[tuple[str, int]] = []
     single_format = len(resolved_formats) == 1
     for fmt in resolved_formats:
@@ -449,7 +453,8 @@ def _run_nfpm(paths: _PackagePaths, formats: list[str] | None) -> list[str]:
         if retcode is not None:
             failures.append((fmt, retcode))
     _report_failures(failures)
-    return resolved_formats
+    if "deb" in resolved_formats:
+        _debug_deb_contents(paths.outdir, bin_name)
 
 
 def _debug_deb_contents(outdir: Path, bin_name: str) -> None:
@@ -487,6 +492,27 @@ def _ensure_config_not_source(
     for entry in contents:
         if _aliases_config_path(Path(entry["src"]), config_out, config_resolved):
             raise PackagingError.config_source_collision(config_resolved)
+
+
+def _ensure_outputs_not_sources(
+    outdir: Path,
+    formats: list[str],
+    contents: list[dict[str, typ.Any]],
+) -> None:
+    """Raise when a packaged source is a direct package-output file."""
+    outdir_resolved = outdir.resolve()
+    suffixes = {f".{fmt}" for fmt in formats}
+    for entry in contents:
+        source = Path(entry["src"])
+        try:
+            resolved = source.resolve()
+            is_output = (
+                resolved.parent == outdir_resolved and resolved.suffix in suffixes
+            )
+        except OSError as exc:
+            raise PackagingError.path_inspection_failed(source) from exc
+        if is_output:
+            raise PackagingError.output_source_collision(resolved)
 
 
 def _write_config(config: dict[str, typ.Any], config_out: Path) -> None:
@@ -546,6 +572,7 @@ def main(
         release=_release(release),
         arch=_architecture(arch, target_value),
     )
+    resolved_formats = _resolve_formats(formats)
 
     paths = _resolve_paths(binary_dir, outdir, config_out, man_stage)
     bin_path = _prepare_binary(paths.binary_root, target_value, bin_value)
@@ -580,11 +607,10 @@ def main(
         metadata,
     )
     _ensure_config_not_source(paths.config_out, contents)
+    _ensure_outputs_not_sources(paths.outdir, resolved_formats, contents)
     _write_config(config, paths.config_out)
 
-    resolved_formats = _run_nfpm(paths, formats)
-    if "deb" in resolved_formats:
-        _debug_deb_contents(paths.outdir, bin_value)
+    _run_nfpm(paths, resolved_formats, bin_value)
 
 
 def run() -> None:

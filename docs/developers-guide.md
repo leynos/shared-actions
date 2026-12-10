@@ -3054,9 +3054,11 @@ Internals for maintainers:
   `test_mutation_workflow_shape.py` covers workflow-source relocation,
   `test_mutation_workflow_preflight.py` the environment preflight wiring and
   `allow-no-mutants`, `test_mutation_workflow_setup_rust_pin.py` the Setup Rust
-  pin, and `test_mutation_workflow_submodules.py` the caller checkout input.
-  New workflow contracts parse through `tests/workflows/workflow_yaml.py`
-  (`load_workflow`), which refuses duplicate keys, rather than `yaml.safe_load`.
+  pin, `test_mutation_workflow_submodules.py` the caller checkout input, and
+  `test_mutation_workflow_cargo_mutants_install.py` the `--locked` install
+  contract. New workflow contracts parse through
+  `tests/workflows/workflow_yaml.py` (`load_workflow`), which refuses duplicate
+  keys, rather than `yaml.safe_load`.
 - All non-trivial logic lives in `workflow_scripts/` helper scripts
   (Cyclopts, `INPUT_*` environment configuration, plumbum):
   `mutation_detect_changes.py` (change-detection guard and shard-matrix

@@ -41,8 +41,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-
-
 @pytest.mark.parametrize("workflow_name", WORKFLOW_NAMES)
 def test_no_step_references_a_relocated_workflow_src_action(
     workflow_name: str,

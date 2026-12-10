@@ -10,10 +10,9 @@ the install before any mutant runs (issue #364).
 from __future__ import annotations
 
 import pytest
-
 from _mutation_workflow_test_support import (
-    WORKFLOWS_DIR,
     WORKFLOW_NAMES,
+    WORKFLOWS_DIR,
     jobs,
     steps,
 )

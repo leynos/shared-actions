@@ -1451,7 +1451,7 @@ man page, licence, or another additional file. Collision checks follow the
 payload volume's filename rules: a case-only alias is rejected on a
 case-insensitive volume, and a canonically equivalent Unicode name is rejected
 on a normalization-insensitive volume. Staging refuses to overwrite an existing
-payload entry even when those checks do not recognise the alias. Source
+payload entry even when those checks do not recognize the alias. Source
 permissions are preserved.
 
 See the [action README](../.github/actions/macos-package/README.md) for the

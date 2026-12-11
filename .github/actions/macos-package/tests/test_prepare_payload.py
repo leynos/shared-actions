@@ -422,12 +422,22 @@ def _reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
         alias = tmp_path / "build-alias"
         alias.symlink_to(build)
         return alias / "mytool.bash", "completion"
+    if kind == "staging-chain":
+        chain_source = tmp_path / "mytool.bash"
+        chain_source.symlink_to(link)
+        return chain_source, "completion"
     return link, "completion"
 
 
 @pytest.mark.parametrize(
     "kind",
-    ["staging-directory", "dist-xml", "staging-symlink", "staging-alias"],
+    [
+        "staging-directory",
+        "dist-xml",
+        "staging-symlink",
+        "staging-alias",
+        "staging-chain",
+    ],
 )
 def test_prepare_payload_rejects_reset_sources(
     tmp_path: Path,
@@ -451,7 +461,7 @@ def test_prepare_payload_rejects_reset_sources(
             additional_files=str(source),
         )
 
-    if kind in {"staging-symlink", "staging-alias"}:
+    if kind in {"staging-symlink", "staging-alias", "staging-chain"}:
         assert source.is_symlink()
     assert source.read_text(encoding="utf-8") == expected
 

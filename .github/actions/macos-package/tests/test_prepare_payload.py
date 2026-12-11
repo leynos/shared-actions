@@ -402,9 +402,32 @@ def test_probe_volume_semantics_matches_filesystem_capabilities(
     assert semantics.normalize_unicode is expected_normalization
 
 
+def _reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
+    """Create the source named by one reset-source case."""
+    if kind == "staging-directory":
+        source = _write_file(
+            tmp_path / ".macos-package" / "build" / "completion.bash", "completion"
+        )
+        return source, "completion"
+    if kind == "dist-xml":
+        source = _write_file(tmp_path / ".macos-package" / "dist.xml", "distribution")
+        return source, "distribution"
+
+    target = _write_file(tmp_path / "completions" / "mytool.bash", "completion")
+    build = tmp_path / ".macos-package" / "build"
+    build.mkdir(parents=True)
+    link = build / "mytool.bash"
+    link.symlink_to(target)
+    if kind == "staging-alias":
+        alias = tmp_path / "build-alias"
+        alias.symlink_to(build)
+        return alias / "mytool.bash", "completion"
+    return link, "completion"
+
+
 @pytest.mark.parametrize(
     "kind",
-    ["staging-directory", "dist-xml", "staging-symlink"],
+    ["staging-directory", "dist-xml", "staging-symlink", "staging-alias"],
 )
 def test_prepare_payload_rejects_reset_sources(
     tmp_path: Path,
@@ -413,26 +436,12 @@ def test_prepare_payload_rejects_reset_sources(
     kind: str,
 ) -> None:
     """Reject sources the staging reset would delete before it runs."""
-    if kind == "staging-symlink" and sys.platform == "win32":
+    if kind.startswith("staging-") and sys.platform == "win32":
         pytest.skip("symlinks need extra privileges")
     module = load_module("prepare_payload")
     monkeypatch.chdir(tmp_path)
-
     binary = _write_file(tmp_path / "dist" / "mytool", "binary")
-    if kind == "staging-directory":
-        source = _write_file(
-            tmp_path / ".macos-package" / "build" / "completion.bash", "completion"
-        )
-        expected = "completion"
-    elif kind == "dist-xml":
-        source = _write_file(tmp_path / ".macos-package" / "dist.xml", "distribution")
-        expected = "distribution"
-    else:
-        target = _write_file(tmp_path / "completions" / "mytool.bash", "completion")
-        source = tmp_path / ".macos-package" / "build" / "mytool.bash"
-        source.parent.mkdir(parents=True)
-        source.symlink_to(target)
-        expected = "completion"
+    source, expected = _reset_source(tmp_path, kind)
 
     with pytest.raises(module.ActionError, match="outside the action staging"):
         module.main(
@@ -442,7 +451,7 @@ def test_prepare_payload_rejects_reset_sources(
             additional_files=str(source),
         )
 
-    if kind == "staging-symlink":
+    if kind in {"staging-symlink", "staging-alias"}:
         assert source.is_symlink()
     assert source.read_text(encoding="utf-8") == expected
 

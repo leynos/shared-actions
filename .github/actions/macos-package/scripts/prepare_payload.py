@@ -358,6 +358,16 @@ def _is_reset_path(
     )
 
 
+def _path_touches_reset(
+    path: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
+) -> bool:
+    """Return whether ``path`` or an ancestor resolves into a reset path."""
+    return any(
+        _is_reset_path(candidate.resolve(), reset_dirs, dist_xml)
+        for candidate in (path, *path.parents)
+    )
+
+
 def _reject_staging_sources(
     specs: cabc.Sequence[tuple[str, str]], work_dir: Path
 ) -> None:
@@ -366,11 +376,7 @@ def _reject_staging_sources(
     dist_xml = (work_dir / "dist.xml").resolve()
     for source_text, _ in specs:
         supplied = Path(source_text).expanduser().absolute()
-        resolved = Path(source_text).expanduser().resolve()
-        if any(
-            _is_reset_path(candidate, reset_dirs, dist_xml)
-            for candidate in (supplied, resolved)
-        ):
+        if _path_touches_reset(supplied, reset_dirs, dist_xml):
             msg = (
                 "Additional file source must be outside the action staging "
                 f"paths: {source_text}"

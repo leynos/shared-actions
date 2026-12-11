@@ -281,7 +281,8 @@ per line.
 1. Split non-blank lines at the first `|`. An absent or empty destination falls
    back to the supplied source basename, taken before symlink resolution.
 2. Require each source to be an existing regular file outside the action
-   staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`).
+   staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`), resolving
+   every ancestor so a symlinked alias cannot hide the source's location.
 3. Resolve each destination beneath the normalized prefix, rejecting absolute
    paths, paths that escape the prefix, and destinations that end in a
    directory separator, `.` or `..`.

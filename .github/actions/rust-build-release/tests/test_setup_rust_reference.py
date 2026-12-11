@@ -26,8 +26,8 @@ SETUP_RUST_MANIFEST = ".github/actions/setup-rust/action.yml"
 #: This revision carries the uv cache lifecycle: `prune-cache: true` on its
 #: setup-uv step and a restore-time prune before its first `uv run --script`.
 #: It also carries the `unzip` shim in install_binstall.sh, which the Windows
-#: gnullvm job needs; this is a bootstrap pin that moves to the merge commit.
-EXPECTED_SETUP_RUST_SHA = "8d48fa1174ff66089c7d3ea5f954e296a8e6b554"
+#: gnullvm job needs to install cargo-binstall.
+EXPECTED_SETUP_RUST_SHA = "b2cfa219798335cf6a19cf622e0bb24b21fe7e9d"
 
 #: Inputs rust-build-release forwards, mapped to the default it declares for
 #: each. The referenced setup-rust revision must declare every name.

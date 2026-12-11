@@ -167,7 +167,7 @@ def _names_equivalent_on_volume(
         with tempfile.TemporaryDirectory(dir=scratch) as probe_text:
             probe_dir = Path(probe_text)
             (probe_dir / second_text).write_text("", encoding="utf-8")
-            return (probe_dir / first_text).exists()
+            return _lstat(probe_dir / first_text) is not None
     except (OSError, ValueError) as exc:
         msg = (
             "Could not compare additional file source names "

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import pathlib
 import sys
 import typing as typ
 
@@ -446,3 +448,51 @@ def test_prepare_payload_rejects_unreadable_source(payload_env: object) -> None:
             )
     finally:
         blocked.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(OSError(errno.EIO, "input/output error"), id="eio"),
+        pytest.param(PermissionError(errno.EACCES, "permission denied"), id="eacces"),
+    ],
+)
+def test_prepare_payload_fails_before_reset_when_probe_fails(
+    payload_env: object,
+    error: OSError,
+) -> None:
+    """Report probe lookup failures and leave the reset entry in place."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    work = tmp_path / ".macos-package"
+    work.mkdir()
+    dist_xml = work / "dist.xml"
+    dist_xml.write_text("distribution", encoding="utf-8")
+    hard_link = work / "source.xml"
+    try:
+        os.link(dist_xml, hard_link)
+    except OSError:
+        pytest.skip("hard links are unavailable on this filesystem")
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    original_lstat = pathlib.Path.lstat
+
+    def _failing_lstat(self: pathlib.Path) -> os.stat_result:
+        """Raise the injected error for the probe lookup only."""
+        if self.name == hard_link.name and self.parent.parent == work:
+            raise error
+        return original_lstat(self)
+
+    payload_env.monkeypatch.setattr(pathlib.Path, "lstat", _failing_lstat)
+
+    with pytest.raises(module.ActionError, match="Could not inspect"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=str(hard_link),
+        )
+
+    assert dist_xml.exists(), (
+        "the reset must not run when the source guard cannot inspect the volume"
+    )

@@ -206,6 +206,68 @@ def test_prepare_payload_accepts_external_hard_link(payload_env: object) -> None
     )
 
 
+def test_names_dist_xml_entry_accepts_separate_entry(
+    tmp_path: Path,
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Treat a separately listed hard link as its own directory entry."""
+    guard = load_module("_staging_guard")
+    work = tmp_path / ".macos-package"
+    work.mkdir()
+    dist_xml = work / "dist.xml"
+    dist_xml.write_text("distribution", encoding="utf-8")
+    hard_link = work / "hard.xml"
+    try:
+        os.link(dist_xml, hard_link)
+    except OSError:
+        pytest.skip("hard links are unavailable on this filesystem")
+
+    assert guard._names_dist_xml_entry(dist_xml, dist_xml), (
+        f"{dist_xml} should name the dist.xml entry"
+    )
+    assert not guard._names_dist_xml_entry(hard_link, dist_xml), (
+        f"{hard_link} is a separate directory entry and should be accepted"
+    )
+
+
+def test_prepare_payload_accepts_same_dir_hard_link(payload_env: object) -> None:
+    """Accept a separately named hard link to dist.xml in the same directory."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    dist_xml = tmp_path / ".macos-package" / "dist.xml"
+    dist_xml.parent.mkdir(parents=True)
+    dist_xml.write_text("distribution", encoding="utf-8")
+    hard_link = dist_xml.parent / "hard.xml"
+    try:
+        os.link(dist_xml, hard_link)
+    except OSError:
+        pytest.skip("hard links are unavailable on this filesystem")
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    module.main(
+        name="mytool",
+        install_prefix="/usr/local",
+        binary=str(binary),
+        additional_files=f"{hard_link}|share/doc/mytool/distribution.xml",
+    )
+
+    staged = (
+        tmp_path
+        / ".macos-package"
+        / "pkgroot"
+        / "usr/local/share/doc/mytool/distribution.xml"
+    )
+    assert staged.read_text(encoding="utf-8") == "distribution", (
+        f"the hard-linked source should be staged at {staged}"
+    )
+    assert not dist_xml.exists(), (
+        f"the reset should remove the dist.xml entry {dist_xml}"
+    )
+    assert hard_link.read_text(encoding="utf-8") == "distribution", (
+        f"the separately named hard link {hard_link} should survive"
+    )
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
 def test_prepare_payload_accepts_dist_xml_symlink_target(payload_env: object) -> None:
     """Accept the target of a dist.xml symlink; the reset removes the link."""

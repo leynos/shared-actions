@@ -446,11 +446,7 @@ def main(
 
     specs = _split_additional_specs(additional_files)
     semantics = probe_volume_semantics_in_scratch(work_dir) if specs else None
-    reject_staging_sources(
-        specs,
-        work_dir.resolve(),
-        ignore_case=semantics.ignore_case if semantics is not None else False,
-    )
+    reject_staging_sources(specs, work_dir.resolve())
 
     _reset_staging_dirs(root, build_dir, resources_dir)
     dist_xml = work_dir / "dist.xml"

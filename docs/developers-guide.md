@@ -288,7 +288,8 @@ per line.
    cycles terminate without letting a differently spelled hop skip examination.
    Reset directories are compared by directory-entry identity without following
    a final symlink, and `dist.xml` is matched by its resolved parent directory
-   and entry name (case-folded where the volume ignores case). A case or
+   plus the directory's own entry list, so a spelling the volume treats as the
+   same entry is rejected while a separately named hard link is not. A case or
    directory alias therefore cannot hide the source, while a reset that unlinks
    a staging symlink does not condemn the link's target. Inspection errors
    other than simple absence become `ActionError`s naming the path, so an

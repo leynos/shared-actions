@@ -240,6 +240,27 @@ its `detect` checkout; the submodule must be public or accessible with the
 caller's `github.token`. A private secondary repository should use a workflow
 that can authenticate inside its mutation job.
 
+Before the change, the caller pins its current revision and sets no submodule
+input:
+
+<!-- tested-example: submodules-caller-before -->
+```yaml
+jobs:
+  mutation:
+    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@<pinned-sha>
+```
+
+After, the caller pins a reviewed revision that contains the input and opts in:
+
+<!-- tested-example: submodules-caller-after -->
+```yaml
+jobs:
+  mutation:
+    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@<reviewed-sha>
+    with:
+      submodules: recursive
+```
+
 ## What does not need to change
 
 A caller that leaves `preflight` at its default keeps the same job. The

@@ -11,13 +11,17 @@ from __future__ import annotations
 import typing as typ
 
 import pytest
-import yaml
 from _mutation_workflow_test_support import (
     WORKFLOW_NAMES,
     WORKFLOWS_DIR,
     jobs,
+    load_workflow,
     steps,
 )
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
+
 
 CALLER_CHECKOUT_STEP = "Checkout caller repository"
 SUBMODULES_EXPR = "${{ inputs.submodules }}"
@@ -31,19 +35,33 @@ pytestmark = pytest.mark.skipif(
 
 def _workflow_call_inputs(workflow_name: str) -> dict[str, dict[str, object]]:
     """Return a workflow's ``workflow_call`` inputs mapping."""
-    workflow = yaml.safe_load(
-        (WORKFLOWS_DIR / workflow_name).read_text(encoding="utf-8")
+    document = typ.cast(
+        "dict[str, object]", load_workflow(WORKFLOWS_DIR / workflow_name)
     )
     # PyYAML applies YAML 1.1, where an unquoted `on:` key parses as True.
-    triggers = workflow.get("on", workflow.get(True))
-    assert isinstance(triggers, dict), f"{workflow_name} must declare triggers"
-    call = triggers.get("workflow_call")
-    assert isinstance(call, dict), (
-        f"{workflow_name} must declare a workflow_call trigger"
-    )
-    inputs = call.get("inputs")
+    triggers = typ.cast("dict[str, object]", document.get("on", document.get(True)))
+    call = typ.cast("dict[str, object]", triggers["workflow_call"])
+    inputs = typ.cast("dict[str, dict[str, object]]", call["inputs"])
     assert isinstance(inputs, dict), f"{workflow_name} must declare inputs"
-    return typ.cast("dict[str, dict[str, object]]", inputs)
+    return inputs
+
+
+def test_a_duplicate_submodules_key_is_refused(tmp_path: Path) -> None:
+    """The shared loader refuses two declarations of the same input."""
+    path = tmp_path / "duplicate.yml"
+    path.write_text(
+        "on:\n"
+        "  workflow_call:\n"
+        "    inputs:\n"
+        "      submodules:\n"
+        "        type: string\n"
+        "      submodules:\n"
+        "        type: string\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="duplicate key"):
+        load_workflow(path)
 
 
 def test_mutation_cargo_declares_submodules_input() -> None:

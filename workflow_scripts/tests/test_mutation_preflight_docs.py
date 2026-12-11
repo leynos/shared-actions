@@ -227,6 +227,8 @@ _MIGRATION_IDENTIFIERS = (
     "mutmut-caller-after",
     "manual-run",
     "install-nixie-pin-merman-0-7-0",
+    "submodules-caller-before",
+    "submodules-caller-after",
 )
 
 _NIXIE_ACTION = _REPOSITORY_ROOT / ".github" / "actions" / "install-nixie"
@@ -299,6 +301,17 @@ class TestMigrationGuideExamples:
         prose = MIGRATION_DOCUMENT.read_text(encoding="utf-8").replace(body, "", 1)
         documented = set(_INPUT_VARIABLE.findall(prose))
         assert named <= documented, "the section must list every variable it uses"
+
+    def test_the_submodule_examples_opt_into_the_cargo_workflow(self) -> None:
+        """Before sets no input; after opts into recursive submodules."""
+        before = _mutation_job("submodules-caller-before")
+        after = _mutation_job("submodules-caller-after")
+
+        target = str(after["uses"]).split("@", 1)[0]
+        assert target.endswith("/mutation-cargo.yml"), target
+        assert str(before["uses"]).split("@", 1)[0] == target
+        assert "with" not in before
+        assert typ.cast("dict[str, object]", after["with"])["submodules"] == "recursive"
 
     def test_the_nixie_pin_example_overrides_a_real_input_of_the_action(self) -> None:
         """The pin must name the action's input and differ from its default."""

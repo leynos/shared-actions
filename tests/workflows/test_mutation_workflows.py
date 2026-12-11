@@ -147,9 +147,11 @@ def test_mutation_cargo_accepts_submodules_input(
     """A recursive submodules request reaches the mutants job's setup.
 
     Act bind-mounts this checkout, so ``actions/checkout`` cannot clone a real
-    submodule here. This case exercises the workflow-call boundary: the input
-    is accepted and both caller checkouts proceed. The populated submodule and
-    the baseline build remain a caller-canary check.
+    submodule here. This case exercises the workflow-call boundary only: the
+    input is accepted and both caller checkouts proceed. Forwarding itself is
+    proved by the shape contract in ``test_mutation_workflow_submodules.py``;
+    the populated submodule and the baseline build remain a caller-canary
+    check.
     """
     event_path = _workflow_dispatch_event(tmp_path, "skip", submodules="recursive")
     code, logs = _run_mutation_workflow(

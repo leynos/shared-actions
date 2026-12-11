@@ -18,15 +18,13 @@ else:  # pragma: no cover - runtime fallback for annotations
 
 
 def test_prepare_payload_stages_additional_files(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
+    payload_env: object,
     assert_permissions: cabc.Callable[[Path, int], None],
 ) -> None:
     """Install additional files at their destinations with their modes."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    write_file = payload_env.write_file
 
     binary = write_file(tmp_path / "dist" / "mytool", "binary")
     license_file = write_file(tmp_path / "LICENSE", "license text")
@@ -81,14 +79,12 @@ def test_prepare_payload_stages_additional_files(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
 def test_prepare_payload_default_destination_keeps_supplied_filename(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
+    payload_env: object,
 ) -> None:
     """Keep the supplied filename when a source-only mapping is a symlink."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    write_file = payload_env.write_file
 
     binary = write_file(tmp_path / "dist" / "mytool", "binary")
     target = write_file(tmp_path / "generated" / "bash-output", "bash")
@@ -109,16 +105,14 @@ def test_prepare_payload_default_destination_keeps_supplied_filename(
 
 
 def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
+    payload_env: object,
 ) -> None:
     """Reject a case-only alias of the binary on a case-insensitive volume."""
-    module = load_module("prepare_payload")
-    volumes = load_module("_volume_semantics")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
+    module = payload_env.module
+    volumes = payload_env.load_module("_volume_semantics")
+    tmp_path = payload_env.tmp_path
+    write_file = payload_env.write_file
+    payload_env.monkeypatch.setattr(
         module,
         "probe_volume_semantics_in_scratch",
         lambda _directory: volumes.VolumeSemantics(
@@ -186,19 +180,13 @@ def _reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
         "staging-chain-alias",
     ],
 )
-def test_prepare_payload_rejects_reset_sources(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
-    kind: str,
-) -> None:
+def test_prepare_payload_rejects_reset_sources(payload_env: object, kind: str) -> None:
     """Reject sources the staging reset would delete before it runs."""
     if kind.startswith("staging-") and sys.platform == "win32":
         pytest.skip("symlinks need extra privileges")
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
-    binary = write_file(tmp_path / "dist" / "mytool", "binary")
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
     source, expected = _reset_source(tmp_path, kind)
 
     with pytest.raises(module.ActionError, match="outside the action staging"):
@@ -220,21 +208,20 @@ def test_prepare_payload_rejects_reset_sources(
 
 
 def test_prepare_payload_skips_volume_probe_without_additional_files(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
+    payload_env: object,
 ) -> None:
     """Do not probe the volume when no additional files are requested."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
 
     def _unexpected_probe(_directory: Path) -> object:
         """Fail the test if the volume probe runs."""
         pytest.fail("volume probe ran without additional files")
 
-    monkeypatch.setattr(module, "probe_volume_semantics_in_scratch", _unexpected_probe)
-    binary = write_file(tmp_path / "dist" / "mytool", "binary")
+    payload_env.monkeypatch.setattr(
+        module, "probe_volume_semantics_in_scratch", _unexpected_probe
+    )
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
 
     module.main(name="mytool", install_prefix="/usr/local", binary=str(binary))
 
@@ -276,18 +263,15 @@ class _UnsafeDestinationCase:
     ],
 )
 def test_prepare_payload_rejects_unsafe_additional_destination(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
-    case: _UnsafeDestinationCase,
+    payload_env: object, case: _UnsafeDestinationCase
 ) -> None:
     """Reject destinations outside the prefix or without a filename."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
-
-    binary = write_file(tmp_path / "dist" / "mytool", "binary")
-    completion = write_file(tmp_path / "completions" / "mytool.bash", "bash")
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+    completion = payload_env.write_file(
+        tmp_path / "completions" / "mytool.bash", "bash"
+    )
     unsafe = case.destination.format(absolute=tmp_path / "outside")
 
     with pytest.raises(module.ActionError, match=case.message):
@@ -301,17 +285,12 @@ def test_prepare_payload_rejects_unsafe_additional_destination(
 
 @pytest.mark.parametrize("kind", ["missing", "directory"])
 def test_prepare_payload_rejects_invalid_additional_source(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
-    kind: str,
+    payload_env: object, kind: str
 ) -> None:
     """Reject additional sources that are missing or not regular files."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
-
-    binary = write_file(tmp_path / "dist" / "mytool", "binary")
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
     if kind == "missing":
         source = tmp_path / "completions" / "missing"
     else:
@@ -328,18 +307,14 @@ def test_prepare_payload_rejects_invalid_additional_source(
 
 
 def test_prepare_payload_rejects_duplicate_additional_destinations(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
+    payload_env: object,
 ) -> None:
     """Reject two mappings that resolve to the same destination."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
-
-    binary = write_file(tmp_path / "dist" / "mytool", "binary")
-    first = write_file(tmp_path / "completions" / "first", "first")
-    second = write_file(tmp_path / "completions" / "second", "second")
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+    first = payload_env.write_file(tmp_path / "completions" / "first", "first")
+    second = payload_env.write_file(tmp_path / "completions" / "second", "second")
     additional_files = (
         f"{first}|share/completions/mytool\n{second}|share/completions/./mytool"
     )
@@ -425,15 +400,12 @@ class _CollisionCase:
     ],
 )
 def test_prepare_payload_rejects_additional_collisions(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
-    case: _CollisionCase,
+    payload_env: object, case: _CollisionCase
 ) -> None:
     """Reject destinations that collide with staged files or other extras."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    write_file = payload_env.write_file
 
     binary = write_file(tmp_path / "dist" / "mytool", "binary")
     extra = write_file(tmp_path / "completions" / "extra", "extra")
@@ -462,22 +434,20 @@ def test_prepare_payload_rejects_additional_collisions(
 
 
 def test_prepare_payload_reads_additional_files_from_environment(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-    write_file: cabc.Callable[..., Path],
+    payload_env: object,
 ) -> None:
     """Read the additional-files input from the Cyclopts environment."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    write_file = payload_env.write_file
 
     binary = write_file(tmp_path / "dist" / "mytool", "binary")
     bash_completion = write_file(tmp_path / "completions" / "mytool.bash", "bash")
     zsh_completion = write_file(tmp_path / "completions" / "_mytool", "zsh")
-    monkeypatch.setenv("INPUT_NAME", "mytool")
-    monkeypatch.setenv("INPUT_INSTALL_PREFIX", "/usr/local")
-    monkeypatch.setenv("INPUT_BINARY", str(binary))
-    monkeypatch.setenv(
+    payload_env.monkeypatch.setenv("INPUT_NAME", "mytool")
+    payload_env.monkeypatch.setenv("INPUT_INSTALL_PREFIX", "/usr/local")
+    payload_env.monkeypatch.setenv("INPUT_BINARY", str(binary))
+    payload_env.monkeypatch.setenv(
         "INPUT_ADDITIONAL_FILES",
         "\n".join(
             [

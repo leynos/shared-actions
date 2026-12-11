@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import os
 import sys
@@ -115,6 +116,35 @@ def volume_module() -> object:
         patch.setitem(sys.modules, spec.name, module)
         spec.loader.exec_module(module)
     return module
+
+
+@dataclasses.dataclass
+class _PayloadEnv:
+    """Common state for the additional-files tests."""
+
+    module: object
+    load_module: cabc.Callable[[str], object]
+    tmp_path: Path
+    write_file: cabc.Callable[..., Path]
+    monkeypatch: pytest.MonkeyPatch
+
+
+@pytest.fixture
+def payload_env(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load_module: cabc.Callable[[str], object],
+    write_file: cabc.Callable[..., Path],
+) -> _PayloadEnv:
+    """Load prepare_payload in a temporary workspace."""
+    monkeypatch.chdir(tmp_path)
+    return _PayloadEnv(
+        module=load_module("prepare_payload"),
+        load_module=load_module,
+        tmp_path=tmp_path,
+        write_file=write_file,
+        monkeypatch=monkeypatch,
+    )
 
 
 @pytest.fixture(autouse=True)

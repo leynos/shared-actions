@@ -71,6 +71,7 @@ class _VolumeCollisionCase:
 def test_validate_additional_conflicts_honours_volume_semantics(
     tmp_path: Path,
     load_module: cabc.Callable[[str], object],
+    monkeypatch: pytest.MonkeyPatch,
     case: _VolumeCollisionCase,
 ) -> None:
     """Compare aliases only when the volume treats them as the same file."""
@@ -87,15 +88,40 @@ def test_validate_additional_conflicts_honours_volume_semantics(
         for index, destination in enumerate(case.destinations)
     ]
     reserved = {prefix / path: "binary" for path in case.reserved}
+    monkeypatch.setattr(module, "paths_equivalent_on_volume", lambda *_, **__: True)
     permissive = volumes.VolumeSemantics(ignore_case=False, normalize_unicode=False)
     enforcing = volumes.VolumeSemantics(
         ignore_case=case.ignore_case, normalize_unicode=case.normalize_unicode
     )
+    permissive_context = module._ConflictContext(
+        semantics=permissive, prefix=prefix, scratch=tmp_path
+    )
+    enforcing_context = module._ConflictContext(
+        semantics=enforcing, prefix=prefix, scratch=tmp_path
+    )
 
-    module._validate_additional_conflicts(extras, reserved, semantics=permissive)
+    module._validate_additional_conflicts(extras, reserved, permissive_context)
 
     with pytest.raises(module.ActionError, match=case.error):
-        module._validate_additional_conflicts(extras, reserved, semantics=enforcing)
+        module._validate_additional_conflicts(extras, reserved, enforcing_context)
+
+
+def test_paths_equivalent_on_volume_confirms_entries(
+    tmp_path: Path,
+    volume_module: object,
+) -> None:
+    """Confirm a duplicate only when the volume equates the destinations."""
+    module = volume_module
+    prefix = tmp_path / "pkgroot"
+    first = prefix / "share" / "first"
+    second = prefix / "share" / "second"
+
+    assert module.paths_equivalent_on_volume(
+        first, first, prefix=prefix, scratch=tmp_path
+    ), "a destination should be equivalent to itself"
+    assert not module.paths_equivalent_on_volume(
+        first, second, prefix=prefix, scratch=tmp_path
+    ), "distinct destinations should not be equivalent on this volume"
 
 
 def test_volume_semantics_probe_leaves_no_probe_file(
@@ -106,7 +132,8 @@ def test_volume_semantics_probe_leaves_no_probe_file(
 
     volumes.probe_volume_semantics_in_scratch(tmp_path)
 
-    assert not any(tmp_path.iterdir())
+    leftovers = sorted(tmp_path.iterdir())
+    assert not leftovers, f"the probe left entries behind: {leftovers}"
 
 
 def test_volume_semantics_probe_keeps_existing_files(
@@ -120,7 +147,9 @@ def test_volume_semantics_probe_keeps_existing_files(
 
     volumes.probe_volume_semantics_in_scratch(tmp_path)
 
-    assert existing.read_text(encoding="utf-8") == "keep me"
+    assert existing.read_text(encoding="utf-8") == "keep me", (
+        f"the probe changed the existing file {existing}"
+    )
 
 
 def _same_file(first: Path, second: Path) -> bool:
@@ -158,9 +187,15 @@ def test_probe_volume_semantics_matches_filesystem_capabilities(
 
     semantics = volumes.probe_volume_semantics_in_scratch(tmp_path)
 
-    assert semantics.ignore_case is expected_case
-    assert semantics.normalize_unicode is expected_normalization
-    assert semantics.fold_expansions is expected_expansion
+    assert semantics.ignore_case is expected_case, (
+        "the probed case rule disagrees with the independent observation"
+    )
+    assert semantics.normalize_unicode is expected_normalization, (
+        "the probed normalization rule disagrees with the independent observation"
+    )
+    assert semantics.fold_expansions is expected_expansion, (
+        "the probed expansion rule disagrees with the independent observation"
+    )
 
 
 @pytest.mark.parametrize(
@@ -184,7 +219,11 @@ def test_comparison_path_handles_case_expansions(
     first = module.comparison_path(Path("share/Straße"), semantics)
     second = module.comparison_path(Path("share/Strasse"), semantics)
 
-    assert (first == second) is same_key
+    relationship = "match" if same_key else "differ"
+    assert (first == second) is same_key, (
+        f"comparison paths for Straße and Strasse should {relationship}: "
+        f"{first} vs {second}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -216,7 +255,10 @@ def test_comparison_path_matches_equivalent_names(
         variants.append(text.lower())
 
     for variant in variants:
-        assert module.comparison_path(Path(variant), semantics) == canonical
+        key = module.comparison_path(Path(variant), semantics)
+        assert key == canonical, (
+            f"{variant!r} should compare equal to {text!r}: {key} vs {canonical}"
+        )
 
 
 @pytest.mark.parametrize(
@@ -235,6 +277,9 @@ def test_comparison_path_normalizes_around_folding(
     module = load_module("_volume_semantics")
     semantics = module.VolumeSemantics(ignore_case=True, normalize_unicode=True)
 
-    assert module.comparison_path(
-        Path(f"share/{first}"), semantics
-    ) == module.comparison_path(Path(f"share/{second}"), semantics)
+    first_key = module.comparison_path(Path(f"share/{first}"), semantics)
+    second_key = module.comparison_path(Path(f"share/{second}"), semantics)
+    assert first_key == second_key, (
+        f"canonical equivalents {first!r} and {second!r} should share a key: "
+        f"{first_key} vs {second_key}"
+    )

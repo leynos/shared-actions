@@ -281,16 +281,18 @@ per line.
 1. Split non-blank lines at the first `|`. An absent or empty destination falls
    back to the supplied source basename, taken before symlink resolution.
 2. Require each source to be an existing regular file outside the action
-   staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`). The guard
-   resolves every ancestor, symlink hop and hop ancestor. Traversal keys pair
-   each candidate's resolved parent directory with its raw final component, and
-   the link walk is bounded, so relative cycles terminate without letting a
-   differently spelled hop skip examination. Reset directories are compared by
-   directory-entry identity without following a final symlink, and `dist.xml`
-   is matched by its resolved parent directory and entry name (case-folded
-   where the volume ignores case). A case or directory alias therefore cannot
-   hide the source, while a reset that unlinks a staging symlink does not
-   condemn the link's target.
+   staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`). The
+   `_staging_guard` module resolves every ancestor, symlink hop and hop
+   ancestor. Traversal keys pair each candidate's resolved parent directory
+   with its raw final component, and the link walk is bounded, so relative
+   cycles terminate without letting a differently spelled hop skip examination.
+   Reset directories are compared by directory-entry identity without following
+   a final symlink, and `dist.xml` is matched by its resolved parent directory
+   and entry name (case-folded where the volume ignores case). A case or
+   directory alias therefore cannot hide the source, while a reset that unlinks
+   a staging symlink does not condemn the link's target. Inspection errors
+   other than simple absence become `ActionError`s naming the path, so an
+   unreadable source is never silently accepted.
 3. Resolve each destination beneath the normalized prefix, rejecting absolute
    paths, paths that escape the prefix, and destinations that end in a
    directory separator, `.` or `..`.
@@ -311,10 +313,13 @@ afterwards when the probe reports those rules, so a case-only or
 composed/decomposed alias cannot overwrite a staged file on APFS. When the
 volume compares code points individually, a character whose lowercase form is
 longer keeps its original spelling, so distinct names such as `Straße` and
-`Strasse` remain distinct. Staging also refuses to copy onto an existing
-payload entry, so a volume rule that the comparison keys do not model cannot
-silently replace the binary, manual page, licence, or an earlier extra. The
-macOS `rust-toy-app` lane expands the built product package with
+`Strasse` remain distinct. A key match under `normalize_unicode` is only a
+candidate duplicate: `paths_equivalent_on_volume()` recreates one destination
+in a scratch directory on the payload volume and confirms the other names the
+same entry before rejecting the mapping. Staging also refuses to copy onto an
+existing payload entry, so a volume rule that the comparison keys do not model
+cannot silently replace the binary, manual page, licence, or an earlier extra.
+The macOS `rust-toy-app` lane expands the built product package with
 `pkgutil --expand-full` and compares an added completion fixture with its
 source.
 

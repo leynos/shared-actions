@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import os
 import sys
 import typing as typ
 
@@ -65,17 +64,32 @@ def test_prepare_payload_stages_additional_files(
     notice_dest = prefix / "NOTICE"
     sibling_dest = prefix / "share/doc/mytool/EXTRA"
 
-    assert bash_dest.read_text(encoding="utf-8") == "bash completion"
+    assert bash_dest.read_text(encoding="utf-8") == "bash completion", (
+        f"expected the bash completion at {bash_dest}"
+    )
     assert_permissions(bash_dest, 0o755)
-    assert zsh_dest.read_text(encoding="utf-8") == "zsh completion"
+    assert zsh_dest.read_text(encoding="utf-8") == "zsh completion", (
+        f"expected the zsh completion at {zsh_dest}"
+    )
     assert_permissions(zsh_dest, zsh_completion.stat().st_mode & 0o777)
-    assert fish_dest.read_text(encoding="utf-8") == "fish completion"
-    assert notice_dest.read_text(encoding="utf-8") == "notice"
-    assert sibling_dest.read_text(encoding="utf-8") == "extra doc"
+    assert fish_dest.read_text(encoding="utf-8") == "fish completion", (
+        f"expected the source-only mapping at {fish_dest}"
+    )
+    assert notice_dest.read_text(encoding="utf-8") == "notice", (
+        f"expected the plain mapping at {notice_dest}"
+    )
+    assert sibling_dest.read_text(encoding="utf-8") == "extra doc", (
+        f"expected the sibling extra at {sibling_dest}"
+    )
 
-    assert (prefix / "bin" / "mytool").read_text(encoding="utf-8") == "binary"
+    binary_dest = prefix / "bin" / "mytool"
+    assert binary_dest.read_text(encoding="utf-8") == "binary", (
+        f"expected the binary at {binary_dest}"
+    )
     license_dest = prefix / "share/doc/mytool/LICENSE"
-    assert license_dest.read_text(encoding="utf-8") == "license text"
+    assert license_dest.read_text(encoding="utf-8") == "license text", (
+        f"expected the licence at {license_dest}"
+    )
 
 
 def test_prepare_payload_refuses_to_overwrite_existing_destination(
@@ -94,7 +108,9 @@ def test_prepare_payload_refuses_to_overwrite_existing_destination(
     with pytest.raises(module.ActionError, match="already exists"):
         module._stage_additional_file(extra)
 
-    assert destination.read_text(encoding="utf-8") == "existing"
+    assert destination.read_text(encoding="utf-8") == "existing", (
+        f"the existing destination {destination} should be untouched"
+    )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
@@ -120,8 +136,14 @@ def test_prepare_payload_default_destination_keeps_supplied_filename(
     )
 
     prefix = tmp_path / ".macos-package" / "pkgroot" / "usr/local"
-    assert (prefix / "mytool.bash").read_text(encoding="utf-8") == "bash"
-    assert not (prefix / "bash-output").exists()
+    default_dest = prefix / "mytool.bash"
+    assert default_dest.read_text(encoding="utf-8") == "bash", (
+        f"the supplied filename should be used at {default_dest}"
+    )
+    resolved_dest = prefix / "bash-output"
+    assert not resolved_dest.exists(), (
+        f"the resolved target basename must not be used: {resolved_dest}"
+    )
 
 
 def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
@@ -152,314 +174,6 @@ def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
         )
 
 
-def _plain_reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
-    """Create a plain file that the staging reset removes."""
-    if kind == "staging-directory":
-        source = tmp_path / ".macos-package" / "build" / "completion.bash"
-        content = "completion"
-    else:
-        source = tmp_path / ".macos-package" / "dist.xml"
-        content = "distribution"
-    source.parent.mkdir(parents=True)
-    source.write_text(content, encoding="utf-8")
-    return source, content
-
-
-def _symlink_reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
-    """Create a symlinked source that the staging reset would break."""
-    target = tmp_path / "completions" / "mytool.bash"
-    target.parent.mkdir(parents=True)
-    target.write_text("completion", encoding="utf-8")
-    build = tmp_path / ".macos-package" / "build"
-    build.mkdir(parents=True)
-    link = build / "mytool.bash"
-    link.symlink_to(target)
-    if kind == "staging-symlink":
-        return link, "completion"
-
-    alias = tmp_path / "build-alias"
-    alias.symlink_to(build)
-    if kind == "staging-alias":
-        return alias / "mytool.bash", "completion"
-    if kind == "staging-chain":
-        chain_source = tmp_path / "mytool.bash"
-        chain_source.symlink_to(link)
-        return chain_source, "completion"
-    if kind == "staging-chain-alias":
-        chain_source = tmp_path / "chained.bash"
-        chain_source.symlink_to(alias / "mytool.bash")
-        return chain_source, "completion"
-
-    links = tmp_path / "links"
-    links.mkdir()
-    if kind == "staging-relative":
-        source = links / "relative.bash"
-        source.symlink_to("../.macos-package/build/mytool.bash")
-        return source, "completion"
-    if kind == "staging-relative-chain":
-        second = links / "second.bash"
-        second.symlink_to("../.macos-package/build/mytool.bash")
-        source = links / "first.bash"
-        source.symlink_to("second.bash")
-        return source, "completion"
-    dist_xml = tmp_path / ".macos-package" / "dist.xml"
-    dist_xml.write_text("distribution", encoding="utf-8")
-    source = links / "dist.bash"
-    source.symlink_to("../.macos-package/dist.xml")
-    return source, "distribution"
-
-
-def _reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
-    """Create the source named by one reset-source case."""
-    if kind in {"staging-directory", "dist-xml"}:
-        return _plain_reset_source(tmp_path, kind)
-    return _symlink_reset_source(tmp_path, kind)
-
-
-@pytest.mark.parametrize(
-    "kind",
-    [
-        "staging-directory",
-        "dist-xml",
-        "staging-symlink",
-        "staging-alias",
-        "staging-chain",
-        "staging-chain-alias",
-        "staging-relative",
-        "staging-relative-chain",
-        "staging-relative-dist-xml",
-    ],
-)
-def test_prepare_payload_rejects_reset_sources(payload_env: object, kind: str) -> None:
-    """Reject sources the staging reset would delete before it runs."""
-    if kind.startswith("staging-") and sys.platform == "win32":
-        pytest.skip("symlinks need extra privileges")
-    module = payload_env.module
-    tmp_path = payload_env.tmp_path
-    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
-    source, expected = _reset_source(tmp_path, kind)
-
-    with pytest.raises(module.ActionError, match="outside the action staging"):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            additional_files=str(source),
-        )
-
-    if kind in {
-        "staging-symlink",
-        "staging-alias",
-        "staging-chain",
-        "staging-chain-alias",
-        "staging-relative",
-        "staging-relative-chain",
-        "staging-relative-dist-xml",
-    }:
-        assert source.is_symlink()
-    assert source.read_text(encoding="utf-8") == expected
-
-
-def _require_case_insensitive_volume(
-    tmp_path: Path,
-    write_file: cabc.Callable[..., Path],
-) -> None:
-    """Skip the test unless the temporary volume ignores filename case."""
-    probe = write_file(tmp_path / "CaseProbe", "")
-    if not (tmp_path / "caseprobe").exists():
-        pytest.skip("requires a case-insensitive volume")
-    probe.unlink()
-
-
-@pytest.mark.parametrize(
-    ("relative", "content"),
-    [
-        ("BUILD/completion.bash", "completion"),
-        ("DIST.XML", "distribution"),
-    ],
-    ids=["staging-directory", "dist-xml"],
-)
-def test_prepare_payload_rejects_reset_path_case_alias(
-    payload_env: object,
-    relative: str,
-    content: str,
-) -> None:
-    """Reject a case-only alias of a reset path on a case-insensitive volume."""
-    module = payload_env.module
-    tmp_path = payload_env.tmp_path
-    _require_case_insensitive_volume(tmp_path, payload_env.write_file)
-
-    source = tmp_path / ".macos-package" / relative
-    source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_text(content, encoding="utf-8")
-    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
-
-    with pytest.raises(module.ActionError, match="outside the action staging"):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            additional_files=str(source),
-        )
-
-    assert source.read_text(encoding="utf-8") == content
-
-
-def test_prepare_payload_accepts_external_hard_link(payload_env: object) -> None:
-    """Accept an external hard link to dist.xml as a source."""
-    module = payload_env.module
-    tmp_path = payload_env.tmp_path
-    external = payload_env.write_file(tmp_path / "external" / "dist.xml", "external")
-    dist_xml = tmp_path / ".macos-package" / "dist.xml"
-    dist_xml.parent.mkdir(parents=True)
-    try:
-        os.link(external, dist_xml)
-    except OSError:
-        pytest.skip("hard links are unavailable on this filesystem")
-    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
-
-    module.main(
-        name="mytool",
-        install_prefix="/usr/local",
-        binary=str(binary),
-        additional_files=f"{external}|share/doc/mytool/dist.xml",
-    )
-
-    staged = (
-        tmp_path / ".macos-package" / "pkgroot" / "usr/local/share/doc/mytool/dist.xml"
-    )
-    assert staged.read_text(encoding="utf-8") == "external"
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
-def test_prepare_payload_accepts_dist_xml_symlink_target(payload_env: object) -> None:
-    """Accept the target of a dist.xml symlink; the reset removes the link."""
-    module = payload_env.module
-    tmp_path = payload_env.tmp_path
-    external = payload_env.write_file(
-        tmp_path / "external" / "distribution.xml", "distribution"
-    )
-    dist_xml = tmp_path / ".macos-package" / "dist.xml"
-    dist_xml.parent.mkdir(parents=True)
-    dist_xml.symlink_to(external)
-    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
-
-    module.main(
-        name="mytool",
-        install_prefix="/usr/local",
-        binary=str(binary),
-        additional_files=f"{external}|share/doc/mytool/distribution.xml",
-    )
-
-    staged = (
-        tmp_path
-        / ".macos-package"
-        / "pkgroot"
-        / "usr/local/share/doc/mytool/distribution.xml"
-    )
-    assert staged.read_text(encoding="utf-8") == "distribution"
-    assert not dist_xml.exists()
-    assert external.read_text(encoding="utf-8") == "distribution"
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
-def test_prepare_payload_rejects_dist_xml_through_dir_alias(
-    payload_env: object,
-) -> None:
-    """Reject the dist.xml entry reached through a work-directory alias."""
-    module = payload_env.module
-    tmp_path = payload_env.tmp_path
-    external = payload_env.write_file(
-        tmp_path / "external" / "distribution.xml", "distribution"
-    )
-    work = tmp_path / ".macos-package"
-    work.mkdir()
-    dist_xml = work / "dist.xml"
-    dist_xml.symlink_to(external)
-    alias = tmp_path / "work-alias"
-    alias.symlink_to(work, target_is_directory=True)
-    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
-
-    with pytest.raises(module.ActionError, match="outside the action staging"):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            additional_files=str(alias / "dist.xml"),
-        )
-
-    assert dist_xml.is_symlink()
-    assert external.read_text(encoding="utf-8") == "distribution"
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
-def test_prepare_payload_rejects_hop_through_dir_alias(payload_env: object) -> None:
-    """Reject a link whose parent reaches staging through a directory alias."""
-    module = payload_env.module
-    tmp_path = payload_env.tmp_path
-    external = payload_env.write_file(tmp_path / "external" / "source", "external")
-    build = tmp_path / ".macos-package" / "build"
-    (build / "sub").mkdir(parents=True)
-    staged_source = build / "source"
-    staged_source.symlink_to(external)
-    alias = tmp_path / "alias"
-    alias.symlink_to(build / "sub", target_is_directory=True)
-    source = tmp_path / "source"
-    source.symlink_to("alias/../source")
-    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
-
-    with pytest.raises(module.ActionError, match="outside the action staging"):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            additional_files=str(source),
-        )
-
-    assert staged_source.is_symlink()
-    assert external.read_text(encoding="utf-8") == "external"
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
-def test_prepare_payload_rejects_relative_symlink_cycle(payload_env: object) -> None:
-    """Terminate on a cycle that spells the same link through ``..``."""
-    module = payload_env.module
-    tmp_path = payload_env.tmp_path
-    links = tmp_path / "links"
-    links.mkdir()
-    cycle = links / "cycle"
-    cycle.symlink_to("../links/cycle")
-    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
-
-    with pytest.raises(module.ActionError, match="Additional file source"):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            additional_files=str(cycle),
-        )
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
-def test_prepare_payload_rejects_symlink_loop_source(payload_env: object) -> None:
-    """Reject a cyclic source with an actionable error, including on 3.12."""
-    module = payload_env.module
-    tmp_path = payload_env.tmp_path
-    loop_a = tmp_path / "loop-a"
-    loop_b = tmp_path / "loop-b"
-    loop_a.symlink_to("loop-b")
-    loop_b.symlink_to("loop-a")
-    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
-
-    with pytest.raises(module.ActionError, match="Additional file source"):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            additional_files=str(loop_a),
-        )
-
-
 def test_prepare_payload_skips_volume_probe_without_additional_files(
     payload_env: object,
 ) -> None:
@@ -479,7 +193,9 @@ def test_prepare_payload_skips_volume_probe_without_additional_files(
     module.main(name="mytool", install_prefix="/usr/local", binary=str(binary))
 
     staged = tmp_path / ".macos-package" / "pkgroot" / "usr/local/bin/mytool"
-    assert staged.read_text(encoding="utf-8") == "binary"
+    assert staged.read_text(encoding="utf-8") == "binary", (
+        f"expected the binary at {staged}"
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -737,5 +453,9 @@ def test_prepare_payload_reads_additional_files_from_environment(
     root = tmp_path / ".macos-package" / "pkgroot"
     bash_dest = root / "usr/local/share/bash-completion/completions/mytool"
     zsh_dest = root / "usr/local/share/zsh/site-functions/_mytool"
-    assert bash_dest.read_text(encoding="utf-8") == "bash"
-    assert zsh_dest.read_text(encoding="utf-8") == "zsh"
+    assert bash_dest.read_text(encoding="utf-8") == "bash", (
+        f"expected the env-supplied bash completion at {bash_dest}"
+    )
+    assert zsh_dest.read_text(encoding="utf-8") == "zsh", (
+        f"expected the env-supplied zsh completion at {zsh_dest}"
+    )

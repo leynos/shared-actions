@@ -46,7 +46,13 @@ def load_module(monkeypatch: pytest.MonkeyPatch) -> cabc.Callable[[str], object]
 
         monkeypatch.syspath_prepend(str(SCRIPTS_DIR))
         monkeypatch.syspath_prepend(str(REPO_ROOT))
-        for candidate in (module_name, name, "_utils"):
+        for candidate in (
+            module_name,
+            name,
+            "_utils",
+            "_staging_guard",
+            "_volume_semantics",
+        ):
             monkeypatch.delitem(sys.modules, candidate, raising=False)
 
         spec = importlib.util.spec_from_file_location(module_name, script_path)

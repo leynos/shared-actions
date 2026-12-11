@@ -27,11 +27,11 @@ from __future__ import annotations
 
 import dataclasses
 import gzip
-import os
 import shutil
 import typing as typ
 from pathlib import Path, PurePosixPath
 
+from _staging_guard import reject_staging_sources
 from _utils import (
     ActionError,
     Parameter,
@@ -41,7 +41,11 @@ from _utils import (
     remove_file,
     run_app,
 )
-from _volume_semantics import comparison_path, probe_volume_semantics_in_scratch
+from _volume_semantics import (
+    comparison_path,
+    paths_equivalent_on_volume,
+    probe_volume_semantics_in_scratch,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -191,39 +195,63 @@ def _paths_overlap(first: Path, second: Path) -> bool:
     return second in first.parents
 
 
+@dataclasses.dataclass(frozen=True)
+class _ConflictContext:
+    """Volume facts used to confirm destination conflicts."""
+
+    semantics: VolumeSemantics
+    prefix: Path
+    scratch: Path
+
+    def equivalent(self, first: Path, second: Path) -> bool:
+        """Return whether the volume treats two destinations as one file."""
+        if not self.semantics.normalize_unicode:
+            return True
+        return paths_equivalent_on_volume(
+            first, second, prefix=self.prefix, scratch=self.scratch
+        )
+
+
 def _reject_staged_destination(
     destination: Path,
-    real_destination: Path,
-    staged: cabc.Mapping[Path, _AdditionalFile],
+    extra: _AdditionalFile,
+    staged: cabc.Sequence[tuple[Path, _AdditionalFile]],
+    context: _ConflictContext,
 ) -> None:
     """Reject a destination that aliases or nests with a staged extra."""
-    existing = staged.get(destination)
-    if existing is not None:
-        msg = (
-            "Duplicate additional file destination "
-            f"{existing.destination} and {real_destination}"
-        )
-        raise ActionError(msg)
-    for other, other_extra in staged.items():
-        if _paths_overlap(destination, other):
+    for other_key, other in staged:
+        if destination != other_key:
+            if _paths_overlap(destination, other_key):
+                msg = (
+                    "Additional file destination conflicts with another "
+                    f"additional file: {extra.destination} and "
+                    f"{other.destination}"
+                )
+                raise ActionError(msg)
+            continue
+        if context.equivalent(extra.destination, other.destination):
             msg = (
-                "Additional file destination conflicts with another "
-                f"additional file: {real_destination} and "
-                f"{other_extra.destination}"
+                "Duplicate additional file destination "
+                f"{other.destination} and {extra.destination}"
             )
             raise ActionError(msg)
 
 
 def _reject_reserved_destination(
     destination: Path,
-    real_destination: Path,
+    extra: _AdditionalFile,
     reserved_lookup: cabc.Mapping[Path, tuple[Path, str]],
+    context: _ConflictContext,
 ) -> None:
     """Reject a destination that aliases or nests with a reserved file."""
     for reserved_key, (reserved_path, description) in reserved_lookup.items():
-        if _paths_overlap(destination, reserved_key):
+        if destination == reserved_key:
+            collision = context.equivalent(extra.destination, reserved_path)
+        else:
+            collision = _paths_overlap(destination, reserved_key)
+        if collision:
             msg = (
-                f"Additional file destination {real_destination} collides "
+                f"Additional file destination {extra.destination} collides "
                 f"with the {description} at {reserved_path}"
             )
             raise ActionError(msg)
@@ -232,20 +260,19 @@ def _reject_reserved_destination(
 def _validate_additional_conflicts(
     extras: cabc.Sequence[_AdditionalFile],
     reserved: cabc.Mapping[Path, str],
-    *,
-    semantics: VolumeSemantics,
+    context: _ConflictContext,
 ) -> None:
     """Reject conflicting additional destinations before staging begins."""
     reserved_lookup = {
-        comparison_path(path, semantics): (path, description)
+        comparison_path(path, context.semantics): (path, description)
         for path, description in reserved.items()
     }
-    staged: dict[Path, _AdditionalFile] = {}
+    staged: list[tuple[Path, _AdditionalFile]] = []
     for extra in extras:
-        destination = comparison_path(extra.destination, semantics)
-        _reject_staged_destination(destination, extra.destination, staged)
-        _reject_reserved_destination(destination, extra.destination, reserved_lookup)
-        staged[destination] = extra
+        destination = comparison_path(extra.destination, context.semantics)
+        _reject_staged_destination(destination, extra, staged, context)
+        _reject_reserved_destination(destination, extra, reserved_lookup, context)
+        staged.append((destination, extra))
 
 
 def _additional_source(source_text: str) -> Path:
@@ -261,10 +288,8 @@ def _additional_source(source_text: str) -> Path:
 
 def _prepare_additional_files(
     specs: cabc.Sequence[tuple[str, str]],
-    prefix: Path,
     reserved: cabc.Mapping[Path, str],
-    *,
-    semantics: VolumeSemantics,
+    context: _ConflictContext,
 ) -> list[_AdditionalFile]:
     """Validate the parsed additional payload files."""
     extras: list[_AdditionalFile] = []
@@ -272,10 +297,10 @@ def _prepare_additional_files(
         source_path = Path(source_text)
         source = _additional_source(source_text)
         destination = _resolve_additional_destination(
-            destination_text, source_path.name, prefix
+            destination_text, source_path.name, context.prefix
         )
         extras.append(_AdditionalFile(source=source, destination=destination))
-    _validate_additional_conflicts(extras, reserved, semantics=semantics)
+    _validate_additional_conflicts(extras, reserved, context)
     return extras
 
 
@@ -327,7 +352,14 @@ def _stage_additional_file(extra: _AdditionalFile) -> None:
             f"overwrite it: {extra.destination}"
         )
         raise ActionError(msg)
-    extra.destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        extra.destination.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        msg = (
+            "Could not create the parent directory for additional file "
+            f"{extra.destination}: {exc}"
+        )
+        raise ActionError(msg) from exc
     shutil.copy2(extra.source, extra.destination)
 
 
@@ -365,169 +397,6 @@ def _reserved_destinations(
     if optional.license is not None:
         reserved[_license_destination(prefix, name).resolve()] = "licence"
     return reserved
-
-
-_RESET_DIRECTORY_NAMES = ("pkgroot", "build", "Resources")
-
-
-def _is_reset_path(
-    candidate: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
-) -> bool:
-    """Return whether the staging reset removes ``candidate``."""
-    if candidate == dist_xml:
-        return True
-    return any(
-        candidate == directory or directory in candidate.parents
-        for directory in reset_dirs
-    )
-
-
-_MAX_LINK_HOPS = 64
-
-
-def _link_key(path: Path) -> Path:
-    """Return a normalized key for cycle detection along a link chain."""
-    return Path(os.path.normpath(path))
-
-
-def _symlink_targets(path: Path) -> cabc.Iterator[Path]:
-    """Yield each symlink target on the chain from ``path``.
-
-    Link paths are tracked in normalized form and the walk is bounded, so a
-    relative cycle that spells the same entry through ``..`` terminates.
-    """
-    current = path
-    seen: set[Path] = set()
-    while current.is_symlink():
-        key = _link_key(current)
-        if key in seen or len(seen) >= _MAX_LINK_HOPS:
-            break
-        seen.add(key)
-        target = current.readlink()
-        if not target.is_absolute():
-            target = current.parent / target
-        yield target
-        current = target
-
-
-def _same_entry(first: Path, second: Path) -> bool:
-    """Return whether two paths name the same entry, not following links."""
-    try:
-        return os.path.samestat(first.lstat(), second.lstat())
-    except OSError:
-        return False
-
-
-def _resolved(path: Path) -> Path | None:
-    """Return ``path`` with symlinks resolved, or ``None`` if unresolvable."""
-    try:
-        return path.resolve()
-    except (OSError, RuntimeError):
-        return None
-
-
-def _same_directory(first: Path, second: Path) -> bool:
-    """Return whether two paths resolve to the same directory."""
-    try:
-        return first.samefile(second)
-    except OSError:
-        return False
-
-
-def _is_dist_xml_alias(candidate: Path, dist_xml: Path, *, ignore_case: bool) -> bool:
-    """Return whether ``candidate`` names the dist.xml entry through an alias."""
-    if not _same_directory(candidate.parent, dist_xml.parent):
-        return False
-    if candidate.name == dist_xml.name:
-        return True
-    return ignore_case and candidate.name.casefold() == dist_xml.name.casefold()
-
-
-def _candidate_key(path: Path) -> tuple[Path, str]:
-    """Return a traversal key that keeps distinct parent locations apart.
-
-    The parent is resolved so cycles that spell the same link through ``..``
-    share a key, while the raw final component keeps two entries beneath
-    different directories distinct even when their lexical spellings agree.
-    """
-    parent = path.parent
-    resolved_parent = _resolved(parent)
-    base = resolved_parent if resolved_parent is not None else _link_key(parent)
-    return (base, path.name)
-
-
-def _candidate_touches_reset(
-    candidate: Path,
-    reset_dirs: cabc.Sequence[Path],
-    dist_xml: Path,
-    *,
-    ignore_case: bool,
-) -> bool:
-    """Return whether ``candidate`` names a reset entry or an alias of one."""
-    if _is_reset_path(candidate, reset_dirs, dist_xml):
-        return True
-    if _is_dist_xml_alias(candidate, dist_xml, ignore_case=ignore_case):
-        return True
-    resolved = _resolved(candidate)
-    if resolved is not None and _is_reset_path(resolved, reset_dirs, dist_xml):
-        return True
-    return any(_same_entry(candidate, directory) for directory in reset_dirs)
-
-
-def _neighbours(candidate: Path) -> cabc.Iterator[Path]:
-    """Yield the ancestors and symlink targets of ``candidate``."""
-    yield from candidate.parents
-    yield from _symlink_targets(candidate)
-
-
-def _path_touches_reset(
-    path: Path,
-    reset_dirs: cabc.Sequence[Path],
-    dist_xml: Path,
-    *,
-    ignore_case: bool,
-) -> bool:
-    """Return whether ``path`` or any link or ancestor touches a reset path."""
-    pending = [path]
-    visited: set[tuple[Path, str]] = set()
-    while pending:
-        candidate = pending.pop()
-        key = _candidate_key(candidate)
-        if key in visited:
-            continue
-        visited.add(key)
-        if _candidate_touches_reset(
-            candidate, reset_dirs, dist_xml, ignore_case=ignore_case
-        ):
-            return True
-        pending.extend(_neighbours(candidate))
-    return False
-
-
-def _reject_staging_sources(
-    specs: cabc.Sequence[tuple[str, str]],
-    work_dir: Path,
-    *,
-    ignore_case: bool,
-) -> None:
-    """Reject additional sources that the staging reset would delete.
-
-    The reset unlinks the staging entries themselves, so comparisons use the
-    entry paths beneath the resolved work directory rather than resolving a
-    ``build``, ``Resources`` or ``dist.xml`` symlink to its target, which the
-    reset leaves in place.
-    """
-    staging_root = work_dir.resolve()
-    reset_dirs = [staging_root / name for name in _RESET_DIRECTORY_NAMES]
-    dist_xml = staging_root / "dist.xml"
-    for source_text, _ in specs:
-        supplied = Path(source_text).expanduser().absolute()
-        if _path_touches_reset(supplied, reset_dirs, dist_xml, ignore_case=ignore_case):
-            msg = (
-                "Additional file source must be outside the action staging "
-                f"paths: {source_text}"
-            )
-            raise ActionError(msg)
 
 
 @app.default
@@ -577,9 +446,9 @@ def main(
 
     specs = _split_additional_specs(additional_files)
     semantics = probe_volume_semantics_in_scratch(work_dir) if specs else None
-    _reject_staging_sources(
+    reject_staging_sources(
         specs,
-        work_dir,
+        work_dir.resolve(),
         ignore_case=semantics.ignore_case if semantics is not None else False,
     )
 
@@ -593,9 +462,12 @@ def main(
 
     extras: list[_AdditionalFile] = []
     if semantics is not None:
-        extras = _prepare_additional_files(
-            specs, destination_prefix, reserved, semantics=semantics
+        context = _ConflictContext(
+            semantics=semantics,
+            prefix=destination_prefix,
+            scratch=work_dir,
         )
+        extras = _prepare_additional_files(specs, reserved, context)
 
     _stage_binary(binary_path, destination_prefix, name)
 

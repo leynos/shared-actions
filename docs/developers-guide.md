@@ -281,9 +281,12 @@ per line.
 1. Split non-blank lines at the first `|`. An absent or empty destination falls
    back to the supplied source basename, taken before symlink resolution.
 2. Require each source to be an existing regular file outside the action
-   staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`), resolving
-   every ancestor, symlink hop and hop ancestor and comparing existing paths by
-   filesystem identity, so a case or symlink alias cannot hide the source.
+   staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`). The guard
+   resolves every ancestor, symlink hop and hop ancestor, tracks link spellings
+   in normalized form with a bounded walk so relative cycles terminate, and
+   compares existing directory entries by identity without following a final
+   symlink. A case or symlink alias therefore cannot hide the source, while a
+   reset that unlinks a staging symlink does not condemn the link's target.
 3. Resolve each destination beneath the normalized prefix, rejecting absolute
    paths, paths that escape the prefix, and destinations that end in a
    directory separator, `.` or `..`.

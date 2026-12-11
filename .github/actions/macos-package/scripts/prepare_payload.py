@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import dataclasses
 import gzip
+import os
 import shutil
 import typing as typ
 from pathlib import Path, PurePosixPath
@@ -381,12 +382,27 @@ def _is_reset_path(
     )
 
 
+_MAX_LINK_HOPS = 64
+
+
+def _link_key(path: Path) -> Path:
+    """Return a normalized key for cycle detection along a link chain."""
+    return Path(os.path.normpath(path))
+
+
 def _symlink_targets(path: Path) -> cabc.Iterator[Path]:
-    """Yield each symlink target on the chain from ``path``."""
+    """Yield each symlink target on the chain from ``path``.
+
+    Link paths are tracked in normalized form and the walk is bounded, so a
+    relative cycle that spells the same entry through ``..`` terminates.
+    """
     current = path
     seen: set[Path] = set()
-    while current.is_symlink() and current not in seen:
-        seen.add(current)
+    while current.is_symlink():
+        key = _link_key(current)
+        if key in seen or len(seen) >= _MAX_LINK_HOPS:
+            break
+        seen.add(key)
         target = current.readlink()
         if not target.is_absolute():
             target = current.parent / target
@@ -394,10 +410,10 @@ def _symlink_targets(path: Path) -> cabc.Iterator[Path]:
         current = target
 
 
-def _same_existing(first: Path, second: Path) -> bool:
-    """Return whether two existing paths name the same filesystem entry."""
+def _same_entry(first: Path, second: Path) -> bool:
+    """Return whether two paths name the same entry, not following links."""
     try:
-        return first.samefile(second)
+        return os.path.samestat(first.lstat(), second.lstat())
     except OSError:
         return False
 
@@ -416,7 +432,7 @@ def _is_dist_xml_alias(candidate: Path, dist_xml: Path, *, ignore_case: bool) ->
         return False
     if candidate.name.casefold() != dist_xml.name.casefold():
         return False
-    return _same_existing(candidate.parent, dist_xml.parent)
+    return _same_entry(candidate.parent, dist_xml.parent)
 
 
 def _candidate_touches_reset(
@@ -434,7 +450,7 @@ def _candidate_touches_reset(
         return True
     if _is_dist_xml_alias(candidate, dist_xml, ignore_case=ignore_case):
         return True
-    return any(_same_existing(candidate, directory) for directory in reset_dirs)
+    return any(_same_entry(candidate, directory) for directory in reset_dirs)
 
 
 def _neighbours(candidate: Path) -> cabc.Iterator[Path]:
@@ -455,9 +471,10 @@ def _path_touches_reset(
     visited: set[Path] = set()
     while pending:
         candidate = pending.pop()
-        if candidate in visited:
+        key = _link_key(candidate)
+        if key in visited:
             continue
-        visited.add(candidate)
+        visited.add(key)
         if _candidate_touches_reset(
             candidate, reset_dirs, dist_xml, ignore_case=ignore_case
         ):
@@ -472,9 +489,16 @@ def _reject_staging_sources(
     *,
     ignore_case: bool,
 ) -> None:
-    """Reject additional sources that the staging reset would delete."""
-    reset_dirs = [(work_dir / name).resolve() for name in _RESET_DIRECTORY_NAMES]
-    dist_xml = (work_dir / "dist.xml").resolve()
+    """Reject additional sources that the staging reset would delete.
+
+    The reset unlinks the staging entries themselves, so comparisons use the
+    entry paths beneath the resolved work directory rather than resolving a
+    ``build``, ``Resources`` or ``dist.xml`` symlink to its target, which the
+    reset leaves in place.
+    """
+    staging_root = work_dir.resolve()
+    reset_dirs = [staging_root / name for name in _RESET_DIRECTORY_NAMES]
+    dist_xml = staging_root / "dist.xml"
     for source_text, _ in specs:
         supplied = Path(source_text).expanduser().absolute()
         if _path_touches_reset(supplied, reset_dirs, dist_xml, ignore_case=ignore_case):

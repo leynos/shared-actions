@@ -332,6 +332,57 @@ def test_prepare_payload_accepts_external_hard_link(payload_env: object) -> None
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_prepare_payload_accepts_dist_xml_symlink_target(payload_env: object) -> None:
+    """Accept the target of a dist.xml symlink; the reset removes the link."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    external = payload_env.write_file(
+        tmp_path / "external" / "distribution.xml", "distribution"
+    )
+    dist_xml = tmp_path / ".macos-package" / "dist.xml"
+    dist_xml.parent.mkdir(parents=True)
+    dist_xml.symlink_to(external)
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    module.main(
+        name="mytool",
+        install_prefix="/usr/local",
+        binary=str(binary),
+        additional_files=f"{external}|share/doc/mytool/distribution.xml",
+    )
+
+    staged = (
+        tmp_path
+        / ".macos-package"
+        / "pkgroot"
+        / "usr/local/share/doc/mytool/distribution.xml"
+    )
+    assert staged.read_text(encoding="utf-8") == "distribution"
+    assert not dist_xml.exists()
+    assert external.read_text(encoding="utf-8") == "distribution"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_prepare_payload_rejects_relative_symlink_cycle(payload_env: object) -> None:
+    """Terminate on a cycle that spells the same link through ``..``."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    links = tmp_path / "links"
+    links.mkdir()
+    cycle = links / "cycle"
+    cycle.symlink_to("../links/cycle")
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    with pytest.raises(module.ActionError, match="source could not be resolved"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=str(cycle),
+        )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
 def test_prepare_payload_rejects_symlink_loop_source(payload_env: object) -> None:
     """Reject a cyclic source with an actionable error, including on 3.12."""
     module = payload_env.module

@@ -25,7 +25,9 @@ SETUP_RUST_MANIFEST = ".github/actions/setup-rust/action.yml"
 #: Keep in sync with the ``uses`` value in ``action.yml``; both change together.
 #: This revision carries the uv cache lifecycle: `prune-cache: true` on its
 #: setup-uv step and a restore-time prune before its first `uv run --script`.
-EXPECTED_SETUP_RUST_SHA = "ee46b3d78ac426fe1d29d8ed3cf053b9e90cd8c5"
+#: It also carries the `unzip` shim in install_binstall.sh, which the Windows
+#: gnullvm job needs; this is a bootstrap pin that moves to the merge commit.
+EXPECTED_SETUP_RUST_SHA = "8d48fa1174ff66089c7d3ea5f954e296a8e6b554"
 
 #: Inputs rust-build-release forwards, mapped to the default it declares for
 #: each. The referenced setup-rust revision must declare every name.
@@ -274,6 +276,22 @@ def test_pinned_revision_never_saves_a_script_environment() -> None:
     )
 
 
+def _runs_uv_cache_prune(step_script: str) -> bool:
+    """Return whether a prune step runs `uv cache prune`, inline or via its script.
+
+    Later revisions move the command into `.github/scripts/prune_uv_cache.sh`,
+    so a step that only calls that script is judged by the script's content at
+    the pinned revision.
+    """
+    if any(line.strip() == "uv cache prune" for line in step_script.splitlines()):
+        return True
+    if "prune_uv_cache.sh" not in step_script:
+        return False
+    blob = _git("show", f"{_pinned_sha()}:.github/scripts/prune_uv_cache.sh")
+    assert blob.returncode == 0, blob.stderr
+    return "uv cache prune" in blob.stdout
+
+
 def test_pinned_revision_prunes_before_its_first_script() -> None:
     """The pinned revision must prune after setup-uv and before `uv run`.
 
@@ -289,9 +307,9 @@ def test_pinned_revision_prunes_before_its_first_script() -> None:
     prune_index = names.index(UV_PRUNE_STEP)
     prune_script = steps[prune_index].get("run")
     assert isinstance(prune_script, str)
-    assert any(
-        line.strip() == "uv cache prune" for line in prune_script.splitlines()
-    ), f"pinned prune step does not run `uv cache prune`: {prune_script!r}"
+    assert _runs_uv_cache_prune(prune_script), (
+        f"pinned prune step does not run `uv cache prune`: {prune_script!r}"
+    )
     first_script = next(
         index
         for index, step in enumerate(steps)

@@ -276,20 +276,48 @@ def test_pinned_revision_never_saves_a_script_environment() -> None:
     )
 
 
+#: A shell command that executes the shared prune script. The command word
+#: must start the line or follow a shell separator, so merely printing the
+#: script's name (`echo prune_uv_cache.sh`) is not evidence of delegation.
+_PRUNE_DELEGATION = re.compile(
+    r"(?:^|[;&|]\s*)(?:bash|sh|source|\.)\s+[^\n]*\bprune_uv_cache\.sh\b"
+)
+
+
+def _delegates_to_prune_script(run: str) -> bool:
+    """Return whether *run* executes the shared prune script."""
+    return any(_PRUNE_DELEGATION.search(line) for line in _executable_lines(run))
+
+
+def _executable_lines(text: str) -> list[str]:
+    """Return non-blank lines of *text* that are not comments."""
+    return [
+        stripped
+        for line in text.splitlines()
+        if (stripped := line.strip()) and not stripped.startswith("#")
+    ]
+
+
 def _runs_uv_cache_prune(step_script: str) -> bool:
     """Return whether a prune step runs `uv cache prune`, inline or via its script.
 
     Later revisions move the command into `.github/scripts/prune_uv_cache.sh`,
     so a step that only calls that script is judged by the script's content at
-    the pinned revision.
+    the pinned revision. Comments and `echo` lines do not count: an executable
+    call site is the evidence.
     """
-    if any(line.strip() == "uv cache prune" for line in step_script.splitlines()):
+    if any("uv cache prune" in line for line in _executable_lines(step_script)):
         return True
-    if "prune_uv_cache.sh" not in step_script:
+    if not _delegates_to_prune_script(step_script):
         return False
     blob = _git("show", f"{_pinned_sha()}:.github/scripts/prune_uv_cache.sh")
     assert blob.returncode == 0, blob.stderr
-    return "uv cache prune" in blob.stdout
+    return any("uv cache prune" in line for line in _executable_lines(blob.stdout))
+
+
+def test_a_run_that_only_echoes_the_prune_script_is_refused() -> None:
+    """Printing the script's name must not pass the delegation contract."""
+    assert not _runs_uv_cache_prune("echo prune_uv_cache.sh")
 
 
 def test_pinned_revision_prunes_before_its_first_script() -> None:

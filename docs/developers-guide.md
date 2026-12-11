@@ -3967,12 +3967,10 @@ revision still declares `cache-provider` and `use-sccache`, update
 in the same change, and prefer the tagged commit once `setup-rust-v1` moves
 past the current pin.
 
-A "Provide unzip on Windows images without it" step runs before the nested
-setup-rust step on Windows. The pinned setup-rust installer extracts the
-cargo-binstall release with `unzip`, which current hosted Windows images no
-longer ship; the step writes a PowerShell-backed `unzip` shim to `$RUNNER_TEMP`
-and appends it to `GITHUB_PATH` only when the command is absent. The shared
-installer has the same fallback for callers that pin a newer revision.
+The current pin is a bootstrap: it names the head of the pull request that adds
+the shared `unzip` fallback to `install_binstall.sh`, because the Windows
+gnullvm job installs cargo-binstall through this reference and fails without
+it. A follow-up repins to that pull request's merge commit once it lands.
 
 The current `rust-build-release` pin also carries two uv-cache prune controls:
 its `setup-uv` step sets `prune-cache: true`, and it runs restore-time

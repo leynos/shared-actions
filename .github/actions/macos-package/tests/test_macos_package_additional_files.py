@@ -373,7 +373,7 @@ def test_prepare_payload_rejects_relative_symlink_cycle(payload_env: object) -> 
     cycle.symlink_to("../links/cycle")
     binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
 
-    with pytest.raises(module.ActionError, match="source could not be resolved"):
+    with pytest.raises(module.ActionError, match="Additional file source"):
         module.main(
             name="mytool",
             install_prefix="/usr/local",
@@ -393,7 +393,7 @@ def test_prepare_payload_rejects_symlink_loop_source(payload_env: object) -> Non
     loop_b.symlink_to("loop-a")
     binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
 
-    with pytest.raises(module.ActionError, match="source could not be resolved"):
+    with pytest.raises(module.ActionError, match="Additional file source"):
         module.main(
             name="mytool",
             install_prefix="/usr/local",
@@ -505,6 +505,21 @@ def test_prepare_payload_rejects_invalid_additional_source(
             binary=str(binary),
             additional_files=f"{source}|share/completions/mytool",
         )
+
+
+def test_additional_source_wraps_unresolvable_error(payload_env: object) -> None:
+    """Report an unresolvable source as an action error."""
+    module = payload_env.module
+
+    def _raise(_path: Path, _description: str) -> Path:
+        """Raise the error an unresolvable link chain produces."""
+        msg = "symlink loop"
+        raise RuntimeError(msg)
+
+    payload_env.monkeypatch.setattr(module, "ensure_regular_file", _raise)
+
+    with pytest.raises(module.ActionError, match="source could not be resolved"):
+        module._additional_source("loop")
 
 
 def test_prepare_payload_rejects_duplicate_additional_destinations(

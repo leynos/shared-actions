@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import sys
 import typing as typ
 
@@ -240,20 +241,38 @@ def test_prepare_payload_rejects_reset_sources(payload_env: object, kind: str) -
     assert source.read_text(encoding="utf-8") == expected
 
 
-def test_prepare_payload_rejects_case_alias_of_staging_dir(
-    payload_env: object,
+def _require_case_insensitive_volume(
+    tmp_path: Path,
+    write_file: cabc.Callable[..., Path],
 ) -> None:
-    """Reject a case-only alias of a staging directory on a case-insensitive volume."""
-    module = payload_env.module
-    tmp_path = payload_env.tmp_path
-    probe = payload_env.write_file(tmp_path / "CaseProbe", "")
+    """Skip the test unless the temporary volume ignores filename case."""
+    probe = write_file(tmp_path / "CaseProbe", "")
     if not (tmp_path / "caseprobe").exists():
         pytest.skip("requires a case-insensitive volume")
     probe.unlink()
 
-    source = tmp_path / ".macos-package" / "BUILD" / "completion.bash"
-    source.parent.mkdir(parents=True)
-    source.write_text("completion", encoding="utf-8")
+
+@pytest.mark.parametrize(
+    ("relative", "content"),
+    [
+        ("BUILD/completion.bash", "completion"),
+        ("DIST.XML", "distribution"),
+    ],
+    ids=["staging-directory", "dist-xml"],
+)
+def test_prepare_payload_rejects_reset_path_case_alias(
+    payload_env: object,
+    relative: str,
+    content: str,
+) -> None:
+    """Reject a case-only alias of a reset path on a case-insensitive volume."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    _require_case_insensitive_volume(tmp_path, payload_env.write_file)
+
+    source = tmp_path / ".macos-package" / relative
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text(content, encoding="utf-8")
     binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
 
     with pytest.raises(module.ActionError, match="outside the action staging"):
@@ -264,7 +283,53 @@ def test_prepare_payload_rejects_case_alias_of_staging_dir(
             additional_files=str(source),
         )
 
-    assert source.read_text(encoding="utf-8") == "completion"
+    assert source.read_text(encoding="utf-8") == content
+
+
+def test_prepare_payload_accepts_external_hard_link(payload_env: object) -> None:
+    """Accept an external hard link to dist.xml as a source."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    external = payload_env.write_file(tmp_path / "external" / "dist.xml", "external")
+    dist_xml = tmp_path / ".macos-package" / "dist.xml"
+    dist_xml.parent.mkdir(parents=True)
+    try:
+        os.link(external, dist_xml)
+    except OSError:
+        pytest.skip("hard links are unavailable on this filesystem")
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    module.main(
+        name="mytool",
+        install_prefix="/usr/local",
+        binary=str(binary),
+        additional_files=f"{external}|share/doc/mytool/dist.xml",
+    )
+
+    staged = (
+        tmp_path / ".macos-package" / "pkgroot" / "usr/local/share/doc/mytool/dist.xml"
+    )
+    assert staged.read_text(encoding="utf-8") == "external"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_prepare_payload_rejects_symlink_loop_source(payload_env: object) -> None:
+    """Reject a cyclic source with an actionable error, including on 3.12."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    loop_a = tmp_path / "loop-a"
+    loop_b = tmp_path / "loop-b"
+    loop_a.symlink_to("loop-b")
+    loop_b.symlink_to("loop-a")
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    with pytest.raises(module.ActionError, match="source could not be resolved"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=str(loop_a),
+        )
 
 
 def test_prepare_payload_skips_volume_probe_without_additional_files(

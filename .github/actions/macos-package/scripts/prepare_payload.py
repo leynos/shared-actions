@@ -247,6 +247,15 @@ def _validate_additional_conflicts(
         staged[destination] = extra
 
 
+def _additional_source(source_text: str) -> Path:
+    """Return the validated source path for an additional file."""
+    try:
+        return ensure_regular_file(Path(source_text), "Additional file source")
+    except (OSError, RuntimeError) as exc:
+        msg = f"Additional file source could not be resolved: {source_text}: {exc}"
+        raise ActionError(msg) from exc
+
+
 def _prepare_additional_files(
     specs: cabc.Sequence[tuple[str, str]],
     prefix: Path,
@@ -258,7 +267,7 @@ def _prepare_additional_files(
     extras: list[_AdditionalFile] = []
     for source_text, destination_text in specs:
         source_path = Path(source_text)
-        source = ensure_regular_file(source_path, "Additional file source")
+        source = _additional_source(source_text)
         destination = _resolve_additional_destination(
             destination_text, source_path.name, prefix
         )
@@ -380,15 +389,28 @@ def _same_existing(first: Path, second: Path) -> bool:
 
 
 def _resolved(path: Path) -> Path | None:
-    """Return ``path`` with symlinks resolved, or ``None`` on an OSError."""
+    """Return ``path`` with symlinks resolved, or ``None`` if unresolvable."""
     try:
         return path.resolve()
-    except OSError:
+    except (OSError, RuntimeError):
         return None
 
 
+def _is_dist_xml_alias(candidate: Path, dist_xml: Path, *, ignore_case: bool) -> bool:
+    """Return whether ``candidate`` is a case alias of the dist.xml entry."""
+    if not ignore_case:
+        return False
+    if candidate.name.casefold() != dist_xml.name.casefold():
+        return False
+    return _same_existing(candidate.parent, dist_xml.parent)
+
+
 def _candidate_touches_reset(
-    candidate: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
+    candidate: Path,
+    reset_dirs: cabc.Sequence[Path],
+    dist_xml: Path,
+    *,
+    ignore_case: bool,
 ) -> bool:
     """Return whether ``candidate`` matches a reset path by name or identity."""
     if _is_reset_path(candidate, reset_dirs, dist_xml):
@@ -396,7 +418,7 @@ def _candidate_touches_reset(
     resolved = _resolved(candidate)
     if resolved is not None and _is_reset_path(resolved, reset_dirs, dist_xml):
         return True
-    if _same_existing(candidate, dist_xml):
+    if _is_dist_xml_alias(candidate, dist_xml, ignore_case=ignore_case):
         return True
     return any(_same_existing(candidate, directory) for directory in reset_dirs)
 
@@ -408,7 +430,11 @@ def _neighbours(candidate: Path) -> cabc.Iterator[Path]:
 
 
 def _path_touches_reset(
-    path: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
+    path: Path,
+    reset_dirs: cabc.Sequence[Path],
+    dist_xml: Path,
+    *,
+    ignore_case: bool,
 ) -> bool:
     """Return whether ``path`` or any link or ancestor touches a reset path."""
     pending = [path]
@@ -418,21 +444,26 @@ def _path_touches_reset(
         if candidate in visited:
             continue
         visited.add(candidate)
-        if _candidate_touches_reset(candidate, reset_dirs, dist_xml):
+        if _candidate_touches_reset(
+            candidate, reset_dirs, dist_xml, ignore_case=ignore_case
+        ):
             return True
         pending.extend(_neighbours(candidate))
     return False
 
 
 def _reject_staging_sources(
-    specs: cabc.Sequence[tuple[str, str]], work_dir: Path
+    specs: cabc.Sequence[tuple[str, str]],
+    work_dir: Path,
+    *,
+    ignore_case: bool,
 ) -> None:
     """Reject additional sources that the staging reset would delete."""
     reset_dirs = [(work_dir / name).resolve() for name in _RESET_DIRECTORY_NAMES]
     dist_xml = (work_dir / "dist.xml").resolve()
     for source_text, _ in specs:
         supplied = Path(source_text).expanduser().absolute()
-        if _path_touches_reset(supplied, reset_dirs, dist_xml):
+        if _path_touches_reset(supplied, reset_dirs, dist_xml, ignore_case=ignore_case):
             msg = (
                 "Additional file source must be outside the action staging "
                 f"paths: {source_text}"
@@ -486,7 +517,12 @@ def main(
     resources_dir = work_dir / "Resources"
 
     specs = _split_additional_specs(additional_files)
-    _reject_staging_sources(specs, work_dir)
+    semantics = probe_volume_semantics_in_scratch(work_dir) if specs else None
+    _reject_staging_sources(
+        specs,
+        work_dir,
+        ignore_case=semantics.ignore_case if semantics is not None else False,
+    )
 
     _reset_staging_dirs(root, build_dir, resources_dir)
     dist_xml = work_dir / "dist.xml"
@@ -497,8 +533,7 @@ def main(
     reserved = _reserved_destinations(destination_prefix, name, optional)
 
     extras: list[_AdditionalFile] = []
-    if specs:
-        semantics = probe_volume_semantics_in_scratch(work_dir)
+    if semantics is not None:
         extras = _prepare_additional_files(
             specs, destination_prefix, reserved, semantics=semantics
         )

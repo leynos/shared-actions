@@ -363,6 +363,64 @@ def test_prepare_payload_accepts_dist_xml_symlink_target(payload_env: object) ->
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_prepare_payload_rejects_dist_xml_through_dir_alias(
+    payload_env: object,
+) -> None:
+    """Reject the dist.xml entry reached through a work-directory alias."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    external = payload_env.write_file(
+        tmp_path / "external" / "distribution.xml", "distribution"
+    )
+    work = tmp_path / ".macos-package"
+    work.mkdir()
+    dist_xml = work / "dist.xml"
+    dist_xml.symlink_to(external)
+    alias = tmp_path / "work-alias"
+    alias.symlink_to(work, target_is_directory=True)
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    with pytest.raises(module.ActionError, match="outside the action staging"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=str(alias / "dist.xml"),
+        )
+
+    assert dist_xml.is_symlink()
+    assert external.read_text(encoding="utf-8") == "distribution"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_prepare_payload_rejects_hop_through_dir_alias(payload_env: object) -> None:
+    """Reject a link whose parent reaches staging through a directory alias."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    external = payload_env.write_file(tmp_path / "external" / "source", "external")
+    build = tmp_path / ".macos-package" / "build"
+    (build / "sub").mkdir(parents=True)
+    staged_source = build / "source"
+    staged_source.symlink_to(external)
+    alias = tmp_path / "alias"
+    alias.symlink_to(build / "sub", target_is_directory=True)
+    source = tmp_path / "source"
+    source.symlink_to("alias/../source")
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    with pytest.raises(module.ActionError, match="outside the action staging"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=str(source),
+        )
+
+    assert staged_source.is_symlink()
+    assert external.read_text(encoding="utf-8") == "external"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
 def test_prepare_payload_rejects_relative_symlink_cycle(payload_env: object) -> None:
     """Terminate on a cycle that spells the same link through ``..``."""
     module = payload_env.module

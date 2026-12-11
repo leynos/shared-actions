@@ -426,13 +426,34 @@ def _resolved(path: Path) -> Path | None:
         return None
 
 
+def _same_directory(first: Path, second: Path) -> bool:
+    """Return whether two paths resolve to the same directory."""
+    try:
+        return first.samefile(second)
+    except OSError:
+        return False
+
+
 def _is_dist_xml_alias(candidate: Path, dist_xml: Path, *, ignore_case: bool) -> bool:
-    """Return whether ``candidate`` is a case alias of the dist.xml entry."""
-    if not ignore_case:
+    """Return whether ``candidate`` names the dist.xml entry through an alias."""
+    if not _same_directory(candidate.parent, dist_xml.parent):
         return False
-    if candidate.name.casefold() != dist_xml.name.casefold():
-        return False
-    return _same_entry(candidate.parent, dist_xml.parent)
+    if candidate.name == dist_xml.name:
+        return True
+    return ignore_case and candidate.name.casefold() == dist_xml.name.casefold()
+
+
+def _candidate_key(path: Path) -> tuple[Path, str]:
+    """Return a traversal key that keeps distinct parent locations apart.
+
+    The parent is resolved so cycles that spell the same link through ``..``
+    share a key, while the raw final component keeps two entries beneath
+    different directories distinct even when their lexical spellings agree.
+    """
+    parent = path.parent
+    resolved_parent = _resolved(parent)
+    base = resolved_parent if resolved_parent is not None else _link_key(parent)
+    return (base, path.name)
 
 
 def _candidate_touches_reset(
@@ -442,13 +463,13 @@ def _candidate_touches_reset(
     *,
     ignore_case: bool,
 ) -> bool:
-    """Return whether ``candidate`` matches a reset path by name or identity."""
+    """Return whether ``candidate`` names a reset entry or an alias of one."""
     if _is_reset_path(candidate, reset_dirs, dist_xml):
+        return True
+    if _is_dist_xml_alias(candidate, dist_xml, ignore_case=ignore_case):
         return True
     resolved = _resolved(candidate)
     if resolved is not None and _is_reset_path(resolved, reset_dirs, dist_xml):
-        return True
-    if _is_dist_xml_alias(candidate, dist_xml, ignore_case=ignore_case):
         return True
     return any(_same_entry(candidate, directory) for directory in reset_dirs)
 
@@ -468,10 +489,10 @@ def _path_touches_reset(
 ) -> bool:
     """Return whether ``path`` or any link or ancestor touches a reset path."""
     pending = [path]
-    visited: set[Path] = set()
+    visited: set[tuple[Path, str]] = set()
     while pending:
         candidate = pending.pop()
-        key = _link_key(candidate)
+        key = _candidate_key(candidate)
         if key in visited:
             continue
         visited.add(key)

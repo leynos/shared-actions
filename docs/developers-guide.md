@@ -282,7 +282,8 @@ per line.
    back to the supplied source basename, taken before symlink resolution.
 2. Require each source to be an existing regular file outside the action
    staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`), resolving
-   every ancestor and symlink hop so an alias cannot hide the source.
+   every ancestor, symlink hop and hop ancestor so an alias cannot hide the
+   source.
 3. Resolve each destination beneath the normalized prefix, rejecting absolute
    paths, paths that escape the prefix, and destinations that end in a
    directory separator, `.` or `..`.

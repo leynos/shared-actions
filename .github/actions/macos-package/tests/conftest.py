@@ -86,6 +86,37 @@ def assert_permissions() -> cabc.Callable[[Path, int], None]:
     return _assert_permissions
 
 
+@pytest.fixture
+def write_file() -> cabc.Callable[..., Path]:
+    """Return a helper that writes a file with an optional mode."""
+
+    def _write_file(path: Path, content: str, *, mode: int | None = None) -> Path:
+        """Write ``content`` to ``path`` and optionally set its mode."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        if mode is not None:
+            path.chmod(mode)
+        return path
+
+    return _write_file
+
+
+@pytest.fixture(scope="module")
+def volume_module() -> object:
+    """Load the volume-semantics module once for property-based tests."""
+    script = SCRIPTS_DIR / "_volume_semantics.py"
+    spec = importlib.util.spec_from_file_location("property_volume_semantics", script)
+    if spec is None or spec.loader is None:
+        msg = "Failed to load _volume_semantics for property tests"
+        raise RuntimeError(msg)
+    module = importlib.util.module_from_spec(spec)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.syspath_prepend(str(SCRIPTS_DIR))
+        patch.setitem(sys.modules, spec.name, module)
+        spec.loader.exec_module(module)
+    return module
+
+
 @pytest.fixture(autouse=True)
 def _reset_argv(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure Cyclopts parsers do not inherit pytest's CLI arguments."""

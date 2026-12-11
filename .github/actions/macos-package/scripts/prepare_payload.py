@@ -371,20 +371,30 @@ def _symlink_targets(path: Path) -> cabc.Iterator[Path]:
         current = target
 
 
+def _candidate_touches_reset(
+    candidate: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
+) -> bool:
+    """Return whether ``candidate`` lexically or resolved touches a reset path."""
+    if _is_reset_path(candidate, reset_dirs, dist_xml):
+        return True
+    return _is_reset_path(candidate.resolve(), reset_dirs, dist_xml)
+
+
 def _symlink_hop_touches_reset(
     target: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
 ) -> bool:
-    """Return whether a symlink target or its resolution touches a reset path."""
-    if _is_reset_path(target, reset_dirs, dist_xml):
-        return True
-    return _is_reset_path(target.resolve(), reset_dirs, dist_xml)
+    """Return whether a hop target or one of its ancestors touches a reset path."""
+    return any(
+        _candidate_touches_reset(candidate, reset_dirs, dist_xml)
+        for candidate in (target, *target.parents)
+    )
 
 
 def _path_or_links_touch_reset(
     candidate: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
 ) -> bool:
     """Return whether ``candidate`` or a symlink hop touches a reset path."""
-    if _is_reset_path(candidate.resolve(), reset_dirs, dist_xml):
+    if _candidate_touches_reset(candidate, reset_dirs, dist_xml):
         return True
     return any(
         _symlink_hop_touches_reset(target, reset_dirs, dist_xml)

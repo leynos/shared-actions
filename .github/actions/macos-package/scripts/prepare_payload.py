@@ -371,45 +371,57 @@ def _symlink_targets(path: Path) -> cabc.Iterator[Path]:
         current = target
 
 
+def _same_existing(first: Path, second: Path) -> bool:
+    """Return whether two existing paths name the same filesystem entry."""
+    try:
+        return first.samefile(second)
+    except OSError:
+        return False
+
+
+def _resolved(path: Path) -> Path | None:
+    """Return ``path`` with symlinks resolved, or ``None`` on an OSError."""
+    try:
+        return path.resolve()
+    except OSError:
+        return None
+
+
 def _candidate_touches_reset(
     candidate: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
 ) -> bool:
-    """Return whether ``candidate`` lexically or resolved touches a reset path."""
+    """Return whether ``candidate`` matches a reset path by name or identity."""
     if _is_reset_path(candidate, reset_dirs, dist_xml):
         return True
-    return _is_reset_path(candidate.resolve(), reset_dirs, dist_xml)
-
-
-def _symlink_hop_touches_reset(
-    target: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
-) -> bool:
-    """Return whether a hop target or one of its ancestors touches a reset path."""
-    return any(
-        _candidate_touches_reset(candidate, reset_dirs, dist_xml)
-        for candidate in (target, *target.parents)
-    )
-
-
-def _path_or_links_touch_reset(
-    candidate: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
-) -> bool:
-    """Return whether ``candidate`` or a symlink hop touches a reset path."""
-    if _candidate_touches_reset(candidate, reset_dirs, dist_xml):
+    resolved = _resolved(candidate)
+    if resolved is not None and _is_reset_path(resolved, reset_dirs, dist_xml):
         return True
-    return any(
-        _symlink_hop_touches_reset(target, reset_dirs, dist_xml)
-        for target in _symlink_targets(candidate)
-    )
+    if _same_existing(candidate, dist_xml):
+        return True
+    return any(_same_existing(candidate, directory) for directory in reset_dirs)
+
+
+def _neighbours(candidate: Path) -> cabc.Iterator[Path]:
+    """Yield the ancestors and symlink targets of ``candidate``."""
+    yield from candidate.parents
+    yield from _symlink_targets(candidate)
 
 
 def _path_touches_reset(
     path: Path, reset_dirs: cabc.Sequence[Path], dist_xml: Path
 ) -> bool:
-    """Return whether ``path`` or an ancestor touches a reset path."""
-    return any(
-        _path_or_links_touch_reset(candidate, reset_dirs, dist_xml)
-        for candidate in (path, *path.parents)
-    )
+    """Return whether ``path`` or any link or ancestor touches a reset path."""
+    pending = [path]
+    visited: set[Path] = set()
+    while pending:
+        candidate = pending.pop()
+        if candidate in visited:
+            continue
+        visited.add(candidate)
+        if _candidate_touches_reset(candidate, reset_dirs, dist_xml):
+            return True
+        pending.extend(_neighbours(candidate))
+    return False
 
 
 def _reject_staging_sources(

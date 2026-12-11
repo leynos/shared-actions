@@ -132,19 +132,21 @@ def test_prepare_payload_rejects_case_alias_on_case_insensitive_volume(
         )
 
 
-def _reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
-    """Create the source named by one reset-source case."""
+def _plain_reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
+    """Create a plain file that the staging reset removes."""
     if kind == "staging-directory":
         source = tmp_path / ".macos-package" / "build" / "completion.bash"
-        source.parent.mkdir(parents=True)
-        source.write_text("completion", encoding="utf-8")
-        return source, "completion"
-    if kind == "dist-xml":
+        content = "completion"
+    else:
         source = tmp_path / ".macos-package" / "dist.xml"
-        source.parent.mkdir(parents=True)
-        source.write_text("distribution", encoding="utf-8")
-        return source, "distribution"
+        content = "distribution"
+    source.parent.mkdir(parents=True)
+    source.write_text(content, encoding="utf-8")
+    return source, content
 
+
+def _symlink_reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
+    """Create a symlinked source that the staging reset would break."""
     target = tmp_path / "completions" / "mytool.bash"
     target.parent.mkdir(parents=True)
     target.write_text("completion", encoding="utf-8")
@@ -152,21 +154,46 @@ def _reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
     build.mkdir(parents=True)
     link = build / "mytool.bash"
     link.symlink_to(target)
+    if kind == "staging-symlink":
+        return link, "completion"
+
+    alias = tmp_path / "build-alias"
+    alias.symlink_to(build)
     if kind == "staging-alias":
-        alias = tmp_path / "build-alias"
-        alias.symlink_to(build)
         return alias / "mytool.bash", "completion"
     if kind == "staging-chain":
         chain_source = tmp_path / "mytool.bash"
         chain_source.symlink_to(link)
         return chain_source, "completion"
     if kind == "staging-chain-alias":
-        alias = tmp_path / "build-alias"
-        alias.symlink_to(build)
         chain_source = tmp_path / "chained.bash"
         chain_source.symlink_to(alias / "mytool.bash")
         return chain_source, "completion"
-    return link, "completion"
+
+    links = tmp_path / "links"
+    links.mkdir()
+    if kind == "staging-relative":
+        source = links / "relative.bash"
+        source.symlink_to("../.macos-package/build/mytool.bash")
+        return source, "completion"
+    if kind == "staging-relative-chain":
+        second = links / "second.bash"
+        second.symlink_to("../.macos-package/build/mytool.bash")
+        source = links / "first.bash"
+        source.symlink_to("second.bash")
+        return source, "completion"
+    dist_xml = tmp_path / ".macos-package" / "dist.xml"
+    dist_xml.write_text("distribution", encoding="utf-8")
+    source = links / "dist.bash"
+    source.symlink_to("../.macos-package/dist.xml")
+    return source, "distribution"
+
+
+def _reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
+    """Create the source named by one reset-source case."""
+    if kind in {"staging-directory", "dist-xml"}:
+        return _plain_reset_source(tmp_path, kind)
+    return _symlink_reset_source(tmp_path, kind)
 
 
 @pytest.mark.parametrize(
@@ -178,6 +205,9 @@ def _reset_source(tmp_path: Path, kind: str) -> tuple[Path, str]:
         "staging-alias",
         "staging-chain",
         "staging-chain-alias",
+        "staging-relative",
+        "staging-relative-chain",
+        "staging-relative-dist-xml",
     ],
 )
 def test_prepare_payload_rejects_reset_sources(payload_env: object, kind: str) -> None:
@@ -202,9 +232,39 @@ def test_prepare_payload_rejects_reset_sources(payload_env: object, kind: str) -
         "staging-alias",
         "staging-chain",
         "staging-chain-alias",
+        "staging-relative",
+        "staging-relative-chain",
+        "staging-relative-dist-xml",
     }:
         assert source.is_symlink()
     assert source.read_text(encoding="utf-8") == expected
+
+
+def test_prepare_payload_rejects_case_alias_of_staging_dir(
+    payload_env: object,
+) -> None:
+    """Reject a case-only alias of a staging directory on a case-insensitive volume."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    probe = payload_env.write_file(tmp_path / "CaseProbe", "")
+    if not (tmp_path / "caseprobe").exists():
+        pytest.skip("requires a case-insensitive volume")
+    probe.unlink()
+
+    source = tmp_path / ".macos-package" / "BUILD" / "completion.bash"
+    source.parent.mkdir(parents=True)
+    source.write_text("completion", encoding="utf-8")
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    with pytest.raises(module.ActionError, match="outside the action staging"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=str(source),
+        )
+
+    assert source.read_text(encoding="utf-8") == "completion"
 
 
 def test_prepare_payload_skips_volume_probe_without_additional_files(

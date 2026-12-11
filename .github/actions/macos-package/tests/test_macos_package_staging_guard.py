@@ -222,22 +222,36 @@ def test_names_dist_xml_entry_accepts_separate_entry(
     except OSError:
         pytest.skip("hard links are unavailable on this filesystem")
 
-    assert guard._names_dist_xml_entry(dist_xml, dist_xml), (
+    assert guard._names_dist_xml_entry(dist_xml, dist_xml, scratch=work), (
         f"{dist_xml} should name the dist.xml entry"
     )
-    assert not guard._names_dist_xml_entry(hard_link, dist_xml), (
+    assert not guard._names_dist_xml_entry(hard_link, dist_xml, scratch=work), (
         f"{hard_link} is a separate directory entry and should be accepted"
     )
 
 
-def test_prepare_payload_accepts_same_dir_hard_link(payload_env: object) -> None:
-    """Accept a separately named hard link to dist.xml in the same directory."""
+@pytest.mark.parametrize(
+    ("reset_name", "requires_case_insensitive"),
+    [
+        pytest.param("dist.xml", False, id="exact-spelling"),
+        pytest.param("DIST.XML", True, id="case-preserving"),
+    ],
+)
+def test_prepare_payload_accepts_same_dir_hard_links(
+    payload_env: object,
+    reset_name: str,
+    requires_case_insensitive: bool,  # noqa: FBT001 - parametrized flag.
+) -> None:
+    """Accept separately named hard links beside the reset entry."""
     module = payload_env.module
     tmp_path = payload_env.tmp_path
-    dist_xml = tmp_path / ".macos-package" / "dist.xml"
-    dist_xml.parent.mkdir(parents=True)
+    if requires_case_insensitive:
+        _require_case_insensitive_volume(tmp_path, payload_env.write_file)
+    work = tmp_path / ".macos-package"
+    work.mkdir()
+    dist_xml = work / reset_name
     dist_xml.write_text("distribution", encoding="utf-8")
-    hard_link = dist_xml.parent / "hard.xml"
+    hard_link = work / "hard.xml"
     try:
         os.link(dist_xml, hard_link)
     except OSError:
@@ -260,9 +274,7 @@ def test_prepare_payload_accepts_same_dir_hard_link(payload_env: object) -> None
     assert staged.read_text(encoding="utf-8") == "distribution", (
         f"the hard-linked source should be staged at {staged}"
     )
-    assert not dist_xml.exists(), (
-        f"the reset should remove the dist.xml entry {dist_xml}"
-    )
+    assert not dist_xml.exists(), f"the reset should remove the reset entry {dist_xml}"
     assert hard_link.read_text(encoding="utf-8") == "distribution", (
         f"the separately named hard link {hard_link} should survive"
     )

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import errno
 import os
+import tempfile
 import typing as typ
 from pathlib import Path
 
@@ -50,7 +51,7 @@ def reject_staging_sources(
     dist_xml = staging_root / "dist.xml"
     for source_text, _ in specs:
         supplied = _expanded_source(source_text)
-        if _path_touches_reset(supplied, reset_dirs, dist_xml):
+        if _path_touches_reset(supplied, reset_dirs, dist_xml, scratch=staging_root):
             msg = (
                 "Additional file source must be outside the action staging "
                 f"paths: {source_text}"
@@ -158,22 +159,30 @@ def _symlink_targets(path: Path) -> typ.Iterator[Path]:
         current = target
 
 
-def _listed_separately(candidate: Path, dist_xml: Path) -> bool:
-    """Return whether the directory lists both paths as distinct entries."""
+def _names_equivalent_on_volume(
+    first_text: str, second_text: str, *, scratch: Path
+) -> bool:
+    """Return whether the volume equates two filenames."""
     try:
-        names = {entry.name for entry in dist_xml.parent.iterdir()}
-    except OSError as exc:
-        _raise_inspection_error(dist_xml.parent, exc)
-    return candidate.name in names and dist_xml.name in names
+        with tempfile.TemporaryDirectory(dir=scratch) as probe_text:
+            probe_dir = Path(probe_text)
+            (probe_dir / second_text).write_text("", encoding="utf-8")
+            return (probe_dir / first_text).exists()
+    except (OSError, ValueError) as exc:
+        msg = (
+            "Could not compare additional file source names "
+            f"{first_text!r} and {second_text!r} on the staging volume: {exc}"
+        )
+        raise ActionError(msg) from exc
 
 
-def _names_dist_xml_entry(candidate: Path, dist_xml: Path) -> bool:
+def _names_dist_xml_entry(candidate: Path, dist_xml: Path, *, scratch: Path) -> bool:
     """Return whether ``candidate`` names the dist.xml entry itself.
 
     The parent directories are compared after resolution, and the final
-    component through the directory's own entry list. A spelling the volume
-    treats as the same entry is rejected; a hard link with its own directory
-    entry, or a symlink target, is not.
+    component through the volume's own filename equivalence. A spelling the
+    volume treats as the same entry is rejected; a hard link with its own
+    directory entry, or a symlink target, is not.
     """
     if not _same_directory(candidate.parent, dist_xml.parent):
         return False
@@ -181,7 +190,7 @@ def _names_dist_xml_entry(candidate: Path, dist_xml: Path) -> bool:
         return True
     if not _same_entry(candidate, dist_xml):
         return False
-    return not _listed_separately(candidate, dist_xml)
+    return _names_equivalent_on_volume(candidate.name, dist_xml.name, scratch=scratch)
 
 
 def _candidate_key(path: Path) -> tuple[Path, str]:
@@ -201,11 +210,13 @@ def _candidate_touches_reset(
     candidate: Path,
     reset_dirs: typ.Sequence[Path],
     dist_xml: Path,
+    *,
+    scratch: Path,
 ) -> bool:
     """Return whether ``candidate`` names a reset entry or an alias of one."""
     if _is_reset_path(candidate, reset_dirs, dist_xml):
         return True
-    if _names_dist_xml_entry(candidate, dist_xml):
+    if _names_dist_xml_entry(candidate, dist_xml, scratch=scratch):
         return True
     resolved = _resolved(candidate)
     if resolved is not None and _is_reset_path(resolved, reset_dirs, dist_xml):
@@ -223,6 +234,8 @@ def _path_touches_reset(
     path: Path,
     reset_dirs: typ.Sequence[Path],
     dist_xml: Path,
+    *,
+    scratch: Path,
 ) -> bool:
     """Return whether ``path`` or any link or ancestor touches a reset path."""
     pending = [path]
@@ -233,7 +246,7 @@ def _path_touches_reset(
         if key in visited:
             continue
         visited.add(key)
-        if _candidate_touches_reset(candidate, reset_dirs, dist_xml):
+        if _candidate_touches_reset(candidate, reset_dirs, dist_xml, scratch=scratch):
             return True
         pending.extend(_neighbours(candidate))
     return False

@@ -17,8 +17,6 @@ set -euo pipefail
 
 attempts="${PRUNE_UV_ATTEMPTS:-3}"
 retry_delay="${PRUNE_UV_RETRY_DELAY:-2}"
-uv_last_status=0
-uv_busy=0
 
 emit_metric() {
   local outcome="$1"
@@ -30,33 +28,42 @@ emit_metric() {
   fi
 }
 
+# Run `uv cache prune` once.
+#
+# The first argument receives uv's exit status and the second receives 1 when
+# that failure was the ETXTBSY race, 0 otherwise. The caller owns both
+# variables, so the function keeps no state of its own. `printf -v` is used
+# rather than a nameref because macOS runners still ship bash 3.2. The
+# function returns uv's status, which is 0 on success.
 prune_once() {
-  local output status
-  output="$(uv cache prune 2>&1)" && {
+  local status_var="$1"
+  local busy_var="$2"
+  # These names must not match the caller's variables: `printf -v` resolves
+  # the name against the dynamically scoped caller, and a local here would
+  # shadow it.
+  local output rc=0 busy_flag=0
+
+  if output="$(uv cache prune 2>&1)"; then
     printf '%s\n' "$output"
-    uv_last_status=0
-    uv_busy=0
-    return 0
-  }
-  status=$?
-  uv_last_status="$status"
-  uv_busy=0
-  if [[ "$output" == *"Text file busy"* ]]; then
-    uv_busy=1
+  else
+    rc=$?
+    if [[ "$output" == *"Text file busy"* ]]; then
+      busy_flag=1
+    fi
+    printf '%s\n' "$output" >&2
   fi
-  printf '%s\n' "$output" >&2
-  return "$status"
+  printf -v "$status_var" '%s' "$rc"
+  printf -v "$busy_var" '%s' "$busy_flag"
+  return "$rc"
 }
 
 run_prune_with_retry() {
-  local attempt=1 status=0
+  local attempt=1 status=0 busy=0
   while :; do
-    if prune_once; then
+    if prune_once status busy; then
       return 0
-    else
-      status=$?
     fi
-    if [[ "$uv_busy" -ne 1 || "$attempt" -ge "$attempts" ]]; then
+    if [[ "$busy" -ne 1 || "$attempt" -ge "$attempts" ]]; then
       return "$status"
     fi
     printf '%s\n' \
@@ -71,8 +78,9 @@ if run_prune_with_retry; then
     printf '%s\n' 'Could not write the uv cache prune success metric.' >&2
   fi
 else
+  prune_status=$?
   if ! emit_metric failure; then
     printf '%s\n' 'Could not write the uv cache prune failure metric.' >&2
   fi
-  exit "$uv_last_status"
+  exit "$prune_status"
 fi

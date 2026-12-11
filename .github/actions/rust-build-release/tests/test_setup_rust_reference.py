@@ -283,10 +283,15 @@ _PRUNE_DELEGATION = re.compile(
     r"(?:^|[;&|]\s*)(?:bash|sh|source|\.)\s+[^\n]*\bprune_uv_cache\.sh\b"
 )
 
+#: The prune command as a word sequence. A line that only prints it, such as
+#: `echo "uv cache prune"`, contains the words but does not run the command.
+_UV_PRUNE_COMMAND = re.compile(r"\buv\s+cache\s+prune\b")
 
-def _delegates_to_prune_script(run: str) -> bool:
-    """Return whether *run* executes the shared prune script."""
-    return any(_PRUNE_DELEGATION.search(line) for line in _executable_lines(run))
+#: Words that can immediately precede a command they run. A match whose
+#: prefix ends in one of these is a call site rather than a mention.
+_COMMAND_KEYWORDS = frozenset(
+    {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "("}
+)
 
 
 def _executable_lines(text: str) -> list[str]:
@@ -298,26 +303,76 @@ def _executable_lines(text: str) -> list[str]:
     ]
 
 
-def _runs_uv_cache_prune(step_script: str) -> bool:
+def _delegates_to_prune_script(run: str) -> bool:
+    """Return whether *run* executes the shared prune script."""
+    return any(_PRUNE_DELEGATION.search(line) for line in _executable_lines(run))
+
+
+def _line_runs_prune_command(line: str) -> bool:
+    """Return whether *line* runs `uv cache prune` at command position.
+
+    A mention in an argument list (`echo "uv cache prune"`) is not a call.
+    A match counts when it starts the line, follows a shell separator or a
+    command substitution opener, or follows a keyword such as `if`.
+    """
+    for match in _UV_PRUNE_COMMAND.finditer(line):
+        prefix = line[: match.start()].rstrip()
+        if not prefix or prefix.endswith((";", "&", "|", "{", "$(")):
+            return True
+        if prefix.split()[-1] in _COMMAND_KEYWORDS:
+            return True
+    return False
+
+
+def _script_runs_prune(script: str) -> bool:
+    """Return whether *script* executes `uv cache prune` somewhere."""
+    return any(_line_runs_prune_command(line) for line in _executable_lines(script))
+
+
+def _prune_script_at_pin() -> str:
+    """Return the shared prune script's content at the pinned revision."""
+    blob = _git("show", f"{_pinned_sha()}:.github/scripts/prune_uv_cache.sh")
+    assert blob.returncode == 0, blob.stderr
+    return blob.stdout
+
+
+def _runs_uv_cache_prune(step_script: str, script: str) -> bool:
     """Return whether a prune step runs `uv cache prune`, inline or via its script.
 
     Later revisions move the command into `.github/scripts/prune_uv_cache.sh`,
-    so a step that only calls that script is judged by the script's content at
-    the pinned revision. Comments and `echo` lines do not count: an executable
-    call site is the evidence.
+    so a step that only calls that script is judged by *script*, the shared
+    script's content at the pinned revision. Comments and `echo` lines do not
+    count: an executable call site is the evidence.
     """
-    if any("uv cache prune" in line for line in _executable_lines(step_script)):
+    if _script_runs_prune(step_script):
         return True
-    if not _delegates_to_prune_script(step_script):
-        return False
-    blob = _git("show", f"{_pinned_sha()}:.github/scripts/prune_uv_cache.sh")
-    assert blob.returncode == 0, blob.stderr
-    return any("uv cache prune" in line for line in _executable_lines(blob.stdout))
+    return _delegates_to_prune_script(step_script) and _script_runs_prune(script)
 
 
 def test_a_run_that_only_echoes_the_prune_script_is_refused() -> None:
     """Printing the script's name must not pass the delegation contract."""
-    assert not _runs_uv_cache_prune("echo prune_uv_cache.sh")
+    assert not _runs_uv_cache_prune("echo prune_uv_cache.sh", "uv cache prune")
+
+
+def test_a_run_that_only_prints_uv_cache_prune_is_refused() -> None:
+    """A printed command is not an inline call site."""
+    assert not _runs_uv_cache_prune('echo "uv cache prune"', "echo 'none'")
+
+
+def test_a_delegated_script_that_only_prints_uv_cache_prune_is_refused() -> None:
+    """A delegated script that only prints the command prunes nothing."""
+    step = 'bash "${{ github.action_path }}/../../scripts/prune_uv_cache.sh"'
+    assert not _runs_uv_cache_prune(step, 'echo "uv cache prune"')
+
+
+def test_inline_and_delegated_prune_commands_are_accepted() -> None:
+    """Genuine inline and delegated call sites still pass."""
+    script = "if uv cache prune; then :; fi"
+    delegated = "bash .github/scripts/prune_uv_cache.sh"
+
+    assert _runs_uv_cache_prune("uv cache prune --ci", "echo 'none'")
+    assert _runs_uv_cache_prune('output="$(uv cache prune 2>&1)"', "echo 'none'")
+    assert _runs_uv_cache_prune(delegated, script)
 
 
 def test_pinned_revision_prunes_before_its_first_script() -> None:
@@ -335,7 +390,7 @@ def test_pinned_revision_prunes_before_its_first_script() -> None:
     prune_index = names.index(UV_PRUNE_STEP)
     prune_script = steps[prune_index].get("run")
     assert isinstance(prune_script, str)
-    assert _runs_uv_cache_prune(prune_script), (
+    assert _runs_uv_cache_prune(prune_script, _prune_script_at_pin()), (
         f"pinned prune step does not run `uv cache prune`: {prune_script!r}"
     )
     first_script = next(

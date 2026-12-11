@@ -251,6 +251,8 @@ def _additional_source(source_text: str) -> Path:
     """Return the validated source path for an additional file."""
     try:
         return ensure_regular_file(Path(source_text), "Additional file source")
+    except ActionError:
+        raise
     except (OSError, RuntimeError) as exc:
         msg = f"Additional file source could not be resolved: {source_text}: {exc}"
         raise ActionError(msg) from exc

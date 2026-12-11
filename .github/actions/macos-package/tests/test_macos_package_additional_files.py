@@ -427,11 +427,17 @@ def test_prepare_payload_rejects_unsafe_additional_destination(
         )
 
 
-@pytest.mark.parametrize("kind", ["missing", "directory"])
+@pytest.mark.parametrize(
+    ("kind", "message"),
+    [
+        ("missing", "Additional file source not found"),
+        ("directory", "Additional file source is a directory"),
+    ],
+)
 def test_prepare_payload_rejects_invalid_additional_source(
-    payload_env: object, kind: str
+    payload_env: object, kind: str, message: str
 ) -> None:
-    """Reject additional sources that are missing or not regular files."""
+    """Reject missing or non-regular sources with their own message."""
     module = payload_env.module
     tmp_path = payload_env.tmp_path
     binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
@@ -441,7 +447,7 @@ def test_prepare_payload_rejects_invalid_additional_source(
         source = tmp_path / "completions"
         source.mkdir(parents=True)
 
-    with pytest.raises(module.ActionError, match="Additional file source"):
+    with pytest.raises(module.ActionError, match=f"^{message}"):
         module.main(
             name="mytool",
             install_prefix="/usr/local",

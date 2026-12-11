@@ -136,25 +136,55 @@ def test_probe_volume_semantics_matches_filesystem_capabilities(
     load_module: cabc.Callable[[str], object],
     write_file: cabc.Callable[..., Path],
 ) -> None:
-    """Match independently observed case and normalization capabilities."""
+    """Match observed case, normalization and expansion capabilities."""
     volumes = load_module("_volume_semantics")
     case_probe = write_file(tmp_path / "MacosPackageCaseProbe", "")
     composed = "MacosPackageCafé"
     normalization_probe = write_file(tmp_path / composed, "")
+    expansion_probe = write_file(tmp_path / "MacosPackageStraße", "")
     try:
         expected_case = _same_file(case_probe, tmp_path / case_probe.name.lower())
         expected_normalization = _same_file(
             normalization_probe,
             tmp_path / unicodedata.normalize("NFD", composed),
         )
+        expected_expansion = _same_file(
+            expansion_probe, tmp_path / "MacosPackageStrasse"
+        )
     finally:
         case_probe.unlink()
         normalization_probe.unlink()
+        expansion_probe.unlink()
 
     semantics = volumes.probe_volume_semantics_in_scratch(tmp_path)
 
     assert semantics.ignore_case is expected_case
     assert semantics.normalize_unicode is expected_normalization
+    assert semantics.fold_expansions is expected_expansion
+
+
+@pytest.mark.parametrize(
+    ("fold_expansions", "same_key"),
+    [(True, True), (False, False)],
+    ids=["full-folding", "simple-folding"],
+)
+def test_comparison_path_handles_case_expansions(
+    volume_module: object,
+    fold_expansions: bool,  # noqa: FBT001 - boolean literals clarify cases.
+    same_key: bool,  # noqa: FBT001 - boolean literals clarify cases.
+) -> None:
+    """Merge or keep expansion pairs according to the probed rule."""
+    module = volume_module
+    semantics = module.VolumeSemantics(
+        ignore_case=True,
+        normalize_unicode=False,
+        fold_expansions=fold_expansions,
+    )
+
+    first = module.comparison_path(Path("share/Straße"), semantics)
+    second = module.comparison_path(Path("share/Strasse"), semantics)
+
+    assert (first == second) is same_key
 
 
 @pytest.mark.parametrize(

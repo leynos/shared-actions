@@ -311,7 +311,19 @@ def _stage_license(license_path: Path, destination_prefix: Path, name: str) -> N
 
 
 def _stage_additional_file(extra: _AdditionalFile) -> None:
-    """Copy an additional file to its destination, preserving its mode."""
+    """Copy an additional file to its destination, preserving its mode.
+
+    Refuse to overwrite an existing payload entry. The comparison keys model
+    the volume's filename rules, but a rule they do not model could otherwise
+    make this copy silently replace the binary, manual page, licence or an
+    earlier extra.
+    """
+    if extra.destination.is_symlink() or extra.destination.exists():
+        msg = (
+            "Additional file destination already exists; refusing to "
+            f"overwrite it: {extra.destination}"
+        )
+        raise ActionError(msg)
     extra.destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(extra.source, extra.destination)
 

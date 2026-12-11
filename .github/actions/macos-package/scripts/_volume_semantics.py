@@ -40,16 +40,21 @@ class VolumeSemantics:
     normalize_unicode : bool
         Whether canonically equivalent Unicode spellings identify the same
         file.
+    fold_expansions : bool
+        Whether case folding expands a character to several characters, as
+        full Unicode case folding does for ``ß``. Filesystems that compare
+        name code points individually report ``False``.
     """
 
     ignore_case: bool
     normalize_unicode: bool
+    fold_expansions: bool = True
 
 
 def probe_volume_semantics_in_scratch(directory: Path) -> VolumeSemantics:
     """Probe ``directory``'s filesystem for its filename comparison rules.
 
-    The probe writes two temporary entries inside an isolated
+    The probe writes temporary entries inside an isolated
     ``TemporaryDirectory`` beneath ``directory`` and removes it before
     returning, leaving existing files untouched.
 
@@ -61,7 +66,8 @@ def probe_volume_semantics_in_scratch(directory: Path) -> VolumeSemantics:
     Returns
     -------
     VolumeSemantics
-        The case and Unicode normalization rules observed on that filesystem.
+        The case, Unicode normalization and case-expansion rules observed on
+        that filesystem.
 
     Raises
     ------
@@ -78,15 +84,27 @@ def probe_volume_semantics_in_scratch(directory: Path) -> VolumeSemantics:
             composed = "MacosPackageCafé"
             normalization_probe = probe_dir / composed
             normalization_probe.write_text("", encoding="utf-8")
+            expansion_probe = probe_dir / "MacosPackageStraße"
+            expansion_probe.write_text("", encoding="utf-8")
             return VolumeSemantics(
                 ignore_case=(probe_dir / case_probe.name.lower()).exists(),
                 normalize_unicode=(
                     probe_dir / unicodedata.normalize("NFD", composed)
                 ).exists(),
+                fold_expansions=(probe_dir / "MacosPackageStrasse").exists(),
             )
     except OSError as exc:
         msg = f"Could not probe volume semantics in {directory}: {exc}"
         raise ActionError(msg) from exc
+
+
+def _simple_fold(text: str) -> str:
+    """Lower each character without expanding it to several characters."""
+    folded: list[str] = []
+    for character in text:
+        lowered = character.lower()
+        folded.append(lowered if len(lowered) == 1 else character)
+    return "".join(folded)
 
 
 def comparison_path(path: Path, semantics: VolumeSemantics) -> Path:
@@ -94,7 +112,10 @@ def comparison_path(path: Path, semantics: VolumeSemantics) -> Path:
 
     Canonical caseless matching normalizes to NFD before case folding and to
     NFC afterwards, so canonically equivalent spellings share a key when the
-    volume reports both rules.
+    volume reports both rules. When the volume compares code points
+    individually, case folding preserves characters that full folding would
+    expand, so distinct names such as ``Straße`` and ``Strasse`` keep separate
+    keys.
 
     Parameters
     ----------
@@ -112,7 +133,7 @@ def comparison_path(path: Path, semantics: VolumeSemantics) -> Path:
     if semantics.normalize_unicode:
         text = unicodedata.normalize("NFD", text)
     if semantics.ignore_case:
-        text = text.casefold()
+        text = text.casefold() if semantics.fold_expansions else _simple_fold(text)
     if semantics.normalize_unicode:
         text = unicodedata.normalize("NFC", text)
     return Path(text)

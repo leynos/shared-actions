@@ -136,7 +136,14 @@ def payload_env(
     load_module: cabc.Callable[[str], object],
     write_file: cabc.Callable[..., Path],
 ) -> _PayloadEnv:
-    """Load prepare_payload in a temporary workspace."""
+    """Load prepare_payload in a temporary workspace.
+
+    Returns
+    -------
+    _PayloadEnv
+        The loaded module together with the temporary workspace, file helper,
+        module loader and monkeypatch instance shared by the payload tests.
+    """
     monkeypatch.chdir(tmp_path)
     return _PayloadEnv(
         module=load_module("prepare_payload"),

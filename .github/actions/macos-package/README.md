@@ -87,8 +87,10 @@ jobs:
   man page, licence, or another extra file. Collision checks follow the payload
   volume's filename semantics, so a case-only alias is rejected on a
   case-insensitive volume and a canonically equivalent Unicode name is rejected
-  on a normalization-insensitive volume. Source permissions are preserved, so
-  executable helpers keep their mode.
+  on a normalization-insensitive volume. Staging refuses to overwrite an
+  existing payload entry even when the comparison model does not recognise the
+  alias. Source permissions are preserved, so executable helpers keep their
+  mode.
 - When `include-license-panel` is `true`, the action renders a Distribution XML
   and copies the licence text into `Resources/` so the installer shows a
   licence acceptance step.

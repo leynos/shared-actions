@@ -296,13 +296,20 @@ Collision comparisons use the payload filesystem's semantics, which
 temporary entries in an isolated temporary directory on the same volume, runs
 only when `additional-files` is non-empty, converts probe `OSError`s into
 `ActionError`, and reports whether the filesystem compares names
-case-insensitively and whether it treats canonically equivalent Unicode names
-as the same file. Its `comparison_path()` applies Normalization Form D (NFD)
-before case folding and Normalization Form C (NFC) afterwards when the probe
-reports those rules, so a case-only or composed/decomposed alias cannot
-overwrite a staged file on APFS. The macOS `rust-toy-app` lane expands the
-built product package with `pkgutil --expand-full` and compares an added
-completion fixture with its source.
+case-insensitively, whether it treats canonically equivalent Unicode names as
+the same file, and whether case folding expands one character into several, as
+full Unicode folding does for `ß`. Its `comparison_path()` applies
+Normalization Form D (NFD) before case folding and Normalization Form C (NFC)
+afterwards when the probe reports those rules, so a case-only or
+composed/decomposed alias cannot overwrite a staged file on APFS. When the
+volume compares code points individually, a character whose lowercase form is
+longer keeps its original spelling, so distinct names such as `Straße` and
+`Strasse` remain distinct. Staging also refuses to copy onto an existing
+payload entry, so a volume rule that the comparison keys do not model cannot
+silently replace the binary, manual page, licence, or an earlier extra. The
+macOS `rust-toy-app` lane expands the built product package with
+`pkgutil --expand-full` and compares an added completion fixture with its
+source.
 
 ## Makefile Tool Resolution
 

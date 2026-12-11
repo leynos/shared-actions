@@ -78,6 +78,25 @@ def test_prepare_payload_stages_additional_files(
     assert license_dest.read_text(encoding="utf-8") == "license text"
 
 
+def test_prepare_payload_refuses_to_overwrite_existing_destination(
+    payload_env: object,
+) -> None:
+    """Refuse to stage an extra onto a payload entry that already exists."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    source = payload_env.write_file(tmp_path / "completions" / "mytool.bash", "new")
+    destination = payload_env.write_file(
+        tmp_path / "pkgroot" / "usr/local" / "mytool.bash", "existing"
+    )
+
+    extra = module._AdditionalFile(source=source, destination=destination)
+
+    with pytest.raises(module.ActionError, match="already exists"):
+        module._stage_additional_file(extra)
+
+    assert destination.read_text(encoding="utf-8") == "existing"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
 def test_prepare_payload_default_destination_keeps_supplied_filename(
     payload_env: object,

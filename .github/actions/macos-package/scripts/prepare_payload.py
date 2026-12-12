@@ -48,6 +48,7 @@ from _volume_semantics import comparison_path, probe_volume_semantics_in_scratch
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from _filesystem_inspection import Inspection, VolumeProber
     from _volume_semantics import VolumeSemantics
 
 app = configure_app()
@@ -176,8 +177,12 @@ def _resolve_additional_destination(
     resolution, so a source-only mapping keeps its documented name.
     """
     relative_path, display = _relative_additional_path(destination_text, source_name)
-    resolved_prefix = prefix.resolve()
-    destination = (resolved_prefix / relative_path).resolve()
+    try:
+        resolved_prefix = prefix.resolve()
+        destination = (resolved_prefix / relative_path).resolve()
+    except (OSError, RuntimeError) as exc:
+        msg = f"Additional file destination could not be resolved: {display!r}: {exc}"
+        raise ActionError(msg) from exc
     if destination == resolved_prefix or resolved_prefix not in destination.parents:
         msg = f"Additional file destination escapes the install prefix: {display!r}"
         raise ActionError(msg)
@@ -199,7 +204,7 @@ class _ConflictContext:
 
     semantics: VolumeSemantics
     prefix: Path
-    inspection: VolumeInspection
+    inspection: Inspection
 
 
 @dataclasses.dataclass(frozen=True)
@@ -217,6 +222,7 @@ class _ConflictScan:
     entries: cabc.Sequence[_ConflictEntry]
     keys: cabc.Sequence[Path]
     context: _ConflictContext
+    prober: VolumeProber
 
 
 @dataclasses.dataclass(frozen=True)
@@ -240,9 +246,16 @@ def _conflict_entries(
 
 
 def _nested_entries_collide(
-    first: Path, second: Path, context: _ConflictContext
+    first: Path,
+    second: Path,
+    context: _ConflictContext,
+    prober: VolumeProber,
 ) -> bool:
-    """Return whether nested destinations share the same ancestor entry."""
+    """Return whether nested destinations share the same ancestor entry.
+
+    This is a write-capable check: the prober creates and removes temporary
+    entries beneath its scratch directory.
+    """
     first_parts = first.relative_to(context.prefix).parts
     second_parts = second.relative_to(context.prefix).parts
     if len(first_parts) == len(second_parts) or not context.semantics.normalize_unicode:
@@ -254,22 +267,27 @@ def _nested_entries_collide(
     )
     deep_parts = deep.relative_to(context.prefix).parts
     ancestor = context.prefix.joinpath(*deep_parts[: len(shallow_parts)])
-    return context.inspection.probe_paths_equivalent(
-        shallow, ancestor, prefix=context.prefix
-    )
+    return prober.probe_paths_equivalent(shallow, ancestor, prefix=context.prefix)
 
 
 def _confirm_conflicts(
     extras: cabc.Sequence[_AdditionalFile],
     reserved: cabc.Mapping[Path, str],
     context: _ConflictContext,
+    prober: VolumeProber,
 ) -> _ConflictDecisions:
-    """Probe the volume for the destination pairs validation needs."""
+    """Probe the volume for the destination pairs validation needs.
+
+    This is the write-capable phase: the prober creates and removes temporary
+    entries beneath its scratch directory. Validation consumes only the
+    returned decisions.
+    """
     entries = _conflict_entries(extras, reserved)
     scan = _ConflictScan(
         entries=entries,
         keys=[comparison_path(entry.path, context.semantics) for entry in entries],
         context=context,
+        prober=prober,
     )
     equal: set[tuple[int, int]] = set()
     nested: set[tuple[int, int]] = set()
@@ -288,7 +306,7 @@ def _classify_conflict_pair(
     """Classify a destination pair as volume-confirmed equal, nested or clear."""
     if scan.keys[first_index] == scan.keys[second_index]:
         if not scan.context.semantics.normalize_unicode or (
-            scan.context.inspection.probe_paths_equivalent(
+            scan.prober.probe_paths_equivalent(
                 scan.entries[first_index].path,
                 scan.entries[second_index].path,
                 prefix=scan.context.prefix,
@@ -302,6 +320,7 @@ def _classify_conflict_pair(
         scan.entries[first_index].path,
         scan.entries[second_index].path,
         scan.context,
+        scan.prober,
     ):
         return "nested"
     return None
@@ -376,6 +395,7 @@ def _prepare_additional_files(
     specs: cabc.Sequence[tuple[str, str]],
     reserved: cabc.Mapping[Path, str],
     context: _ConflictContext,
+    prober: VolumeProber,
 ) -> list[_AdditionalFile]:
     """Resolve, confirm and validate the parsed additional payload files."""
     extras: list[_AdditionalFile] = []
@@ -386,7 +406,7 @@ def _prepare_additional_files(
             destination_text, source_path.name, context.prefix
         )
         extras.append(_AdditionalFile(source=source, destination=destination))
-    decisions = _confirm_conflicts(extras, reserved, context)
+    decisions = _confirm_conflicts(extras, reserved, context, prober)
     _validate_additional_conflicts(extras, reserved, decisions)
     return extras
 
@@ -534,7 +554,7 @@ def main(
     specs = _split_additional_specs(additional_files)
     semantics = probe_volume_semantics_in_scratch(work_dir) if specs else None
     inspection = VolumeInspection(scratch=work_dir)
-    reject_staging_sources(specs, work_dir.resolve(), inspection)
+    reject_staging_sources(specs, work_dir.resolve(), inspection, inspection)
 
     _reset_staging_dirs(root, build_dir, resources_dir)
     dist_xml = work_dir / "dist.xml"
@@ -551,7 +571,7 @@ def main(
             prefix=destination_prefix,
             inspection=inspection,
         )
-        extras = _prepare_additional_files(specs, reserved, context)
+        extras = _prepare_additional_files(specs, reserved, context, inspection)
 
     _stage_binary(binary_path, destination_prefix, name)
 

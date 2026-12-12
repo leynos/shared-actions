@@ -25,7 +25,7 @@ from pathlib import Path
 from _utils import ActionError
 
 if typ.TYPE_CHECKING:
-    from _filesystem_inspection import Inspection
+    from _filesystem_inspection import Inspection, VolumeProber
 
 __all__ = ["reject_staging_sources"]
 
@@ -45,6 +45,7 @@ def reject_staging_sources(
     specs: typ.Sequence[tuple[str, str]],
     staging_root: Path,
     inspection: Inspection,
+    prober: VolumeProber,
 ) -> None:
     """Reject additional sources that the staging reset would delete.
 
@@ -60,7 +61,10 @@ def reject_staging_sources(
     staging_root : pathlib.Path
         Resolved ``.macos-package`` work directory whose entries are reset.
     inspection : Inspection
-        Filesystem queries and probes for the payload volume.
+        Read-only filesystem queries for the payload volume.
+    prober : VolumeProber
+        Write-capable equivalence prober. It creates and removes temporary
+        entries beneath ``staging_root``.
 
     Raises
     ------
@@ -75,7 +79,7 @@ def reject_staging_sources(
         dist_xml=staging_root / "dist.xml",
     )
     name_probes = _probe_dist_xml_names(
-        [path for _, path in expanded], staging.dist_xml, inspection
+        [path for _, path in expanded], staging.dist_xml, inspection, prober
     )
     for source_text, supplied in expanded:
         if _path_touches_reset(
@@ -95,8 +99,13 @@ def _probe_dist_xml_names(
     supplied_paths: typ.Sequence[Path],
     dist_xml: Path,
     inspection: Inspection,
+    prober: VolumeProber,
 ) -> dict[str, bool]:
-    """Probe each candidate name the dist.xml entry comparison needs."""
+    """Probe each candidate name the dist.xml entry comparison needs.
+
+    This is the write-capable phase: the prober creates and removes temporary
+    entries beneath its scratch directory.
+    """
     names = {
         candidate.name
         for path in supplied_paths
@@ -104,7 +113,7 @@ def _probe_dist_xml_names(
         if _needs_dist_xml_name_probe(candidate, dist_xml, inspection)
     }
     return {
-        name: inspection.probe_names_equivalent(name, dist_xml.name)
+        name: prober.probe_names_equivalent(name, dist_xml.name)
         for name in sorted(names)
     }
 
@@ -238,13 +247,22 @@ def _neighbours(candidate: Path, inspection: Inspection) -> typ.Iterator[Path]:
 
 
 def _iter_candidates(path: Path, inspection: Inspection) -> typ.Iterator[Path]:
-    """Yield ``path``, its ancestors and every symlink hop, without repeats."""
+    """Yield ``path``, its ancestors and every symlink hop.
+
+    A route whose resolved parent and final component were already visited is
+    not yielded again, but its lexical ancestors are still queued: the route's
+    own spelling can pass through a staging symlink that an equivalent entry
+    reached by another spelling would otherwise hide. Symlink hops are only
+    expanded for newly visited routes, so cycle detection and the hop bound
+    still terminate the walk.
+    """
     pending = [path]
     visited: set[tuple[Path, str]] = set()
     while pending:
         candidate = pending.pop()
         key = _candidate_key(candidate, inspection)
         if key in visited:
+            pending.extend(candidate.parents)
             continue
         visited.add(key)
         yield candidate

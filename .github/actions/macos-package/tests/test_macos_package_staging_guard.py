@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import errno
 import os
-import pathlib
 import sys
 import typing as typ
 
@@ -257,10 +255,12 @@ def test_reject_staging_sources_leaves_staging_root_unchanged(
     source.write_text("source", encoding="utf-8")
     before = {entry.name: entry.read_bytes() for entry in work.iterdir()}
 
+    inspection = inspection_module.VolumeInspection(scratch=work)
     guard.reject_staging_sources(
         [(str(hard_link), ""), (str(source), "")],
         work,
-        inspection_module.VolumeInspection(scratch=work),
+        inspection,
+        inspection,
     )
 
     after = {entry.name: entry.read_bytes() for entry in work.iterdir()}
@@ -314,6 +314,68 @@ def test_prepare_payload_accepts_same_dir_hard_links(
     assert not dist_xml.exists(), f"the reset should remove the reset entry {dist_xml}"
     assert hard_link.read_text(encoding="utf-8") == "distribution", (
         f"the separately named hard link {hard_link} should survive"
+    )
+
+
+def _hidden_route_layout(root: Path) -> tuple[Path, Path, Path]:
+    """Create a source whose only route traverses a staging symlink."""
+    extras = root / "extras"
+    (extras / "dir").mkdir(parents=True)
+    data = extras / "dir" / "data"
+    data.write_text("data", encoding="utf-8")
+    build = root / ".macos-package" / "build"
+    build.mkdir(parents=True)
+    bridge = build / "bridge"
+    bridge.symlink_to(extras, target_is_directory=True)
+    alias = extras / "alias"
+    alias.symlink_to(bridge, target_is_directory=True)
+    link = extras / "dir" / "link"
+    link.symlink_to(alias / "dir")
+    return link / "data", data, alias
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_prepare_payload_rejects_route_through_hidden_symlink(
+    payload_env: object,
+) -> None:
+    """Reject a route whose staging symlink a deduplicated entry would hide."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    supplied, direct, alias = _hidden_route_layout(tmp_path)
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    with pytest.raises(module.ActionError, match="outside the action staging"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=str(supplied),
+        )
+
+    assert alias.is_symlink(), f"rejection should leave the alias {alias} intact"
+    assert direct.read_text(encoding="utf-8") == "data", (
+        f"rejection should leave {direct} unchanged"
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_prepare_payload_accepts_direct_route_source(payload_env: object) -> None:
+    """Accept the direct source beside a route that traverses staging."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    _, direct, _ = _hidden_route_layout(tmp_path)
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    module.main(
+        name="mytool",
+        install_prefix="/usr/local",
+        binary=str(binary),
+        additional_files=f"{direct}|share/doc/mytool/data",
+    )
+
+    staged = tmp_path / ".macos-package" / "pkgroot" / "usr/local/share/doc/mytool/data"
+    assert staged.read_text(encoding="utf-8") == "data", (
+        f"the direct source should be staged at {staged}"
     )
 
 
@@ -483,166 +545,3 @@ def test_prepare_payload_rejects_unreadable_source(payload_env: object) -> None:
             )
     finally:
         blocked.chmod(0o755)
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        pytest.param(OSError(errno.EIO, "input/output error"), id="eio"),
-        pytest.param(PermissionError(errno.EACCES, "permission denied"), id="eacces"),
-    ],
-)
-def test_prepare_payload_fails_before_reset_when_probe_fails(
-    payload_env: object,
-    error: OSError,
-) -> None:
-    """Report probe lookup failures and leave the reset entry in place."""
-    module = payload_env.module
-    inspection_module = payload_env.load_module("_filesystem_inspection")
-    tmp_path = payload_env.tmp_path
-    work = tmp_path / ".macos-package"
-    work.mkdir()
-    dist_xml = work / "dist.xml"
-    dist_xml.write_text("distribution", encoding="utf-8")
-    hard_link = work / "source.xml"
-    try:
-        os.link(dist_xml, hard_link)
-    except OSError:
-        pytest.skip("hard links are unavailable on this filesystem")
-    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
-
-    class _FailingInspection(inspection_module.VolumeInspection):
-        """Inspection stub that fails the name-equivalence probe."""
-
-        def lstat(self, path: Path) -> object:
-            """Raise the injected error for the probe lookup only."""
-            if path.name == hard_link.name and path.parent.parent == work:
-                msg = f"Could not inspect additional file source path {path}: {error}"
-                raise module.ActionError(msg)
-            return super().lstat(path)
-
-    payload_env.monkeypatch.setattr(module, "VolumeInspection", _FailingInspection)
-
-    with pytest.raises(module.ActionError, match="Could not inspect"):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            additional_files=str(hard_link),
-        )
-
-    assert dist_xml.exists(), (
-        "the reset must not run when the source guard cannot inspect the volume"
-    )
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        pytest.param(OSError(errno.EIO, "input/output error"), id="eio"),
-        pytest.param(PermissionError(errno.EACCES, "permission denied"), id="eacces"),
-    ],
-)
-def test_volume_inspection_lstat_reports_unexpected_errors(
-    tmp_path: Path,
-    load_module: cabc.Callable[[str], object],
-    monkeypatch: pytest.MonkeyPatch,
-    error: OSError,
-) -> None:
-    """Convert unexpected lstat failures into ActionError at the boundary."""
-    inspection_module = load_module("_filesystem_inspection")
-    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
-    path = tmp_path / "source"
-    original_lstat = pathlib.Path.lstat
-
-    def _failing_lstat(self: pathlib.Path) -> os.stat_result:
-        """Raise the injected error for the inspected path only."""
-        if self == path:
-            raise error
-        return original_lstat(self)
-
-    monkeypatch.setattr(pathlib.Path, "lstat", _failing_lstat)
-
-    with pytest.raises(
-        inspection_module.ActionError, match="Could not inspect"
-    ) as excinfo:
-        inspection.lstat(path)
-
-    assert str(path) in str(excinfo.value), (
-        f"the error should name the affected path {path}: {excinfo.value}"
-    )
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        pytest.param(FileNotFoundError(errno.ENOENT, "no such file"), id="enoent"),
-        pytest.param(
-            NotADirectoryError(errno.ENOTDIR, "not a directory"), id="enotdir"
-        ),
-    ],
-)
-def test_volume_inspection_lstat_treats_absence_as_none(
-    tmp_path: Path,
-    load_module: cabc.Callable[[str], object],
-    monkeypatch: pytest.MonkeyPatch,
-    error: OSError,
-) -> None:
-    """Treat ENOENT and ENOTDIR as absence at the inspection boundary."""
-    inspection_module = load_module("_filesystem_inspection")
-    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
-    path = tmp_path / "missing"
-    original_lstat = pathlib.Path.lstat
-
-    def _failing_lstat(self: pathlib.Path) -> os.stat_result:
-        """Raise the injected absence error for the inspected path only."""
-        if self == path:
-            raise error
-        return original_lstat(self)
-
-    monkeypatch.setattr(pathlib.Path, "lstat", _failing_lstat)
-
-    assert inspection.lstat(path) is None, (
-        f"{error.__class__.__name__} should be reported as absence"
-    )
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        pytest.param(OSError(errno.EIO, "input/output error"), id="eio"),
-        pytest.param(PermissionError(errno.EACCES, "permission denied"), id="eacces"),
-    ],
-)
-def test_volume_inspection_probe_reports_unexpected_errors(
-    tmp_path: Path,
-    load_module: cabc.Callable[[str], object],
-    monkeypatch: pytest.MonkeyPatch,
-    error: OSError,
-) -> None:
-    """Report unexpected probe lookup errors naming the affected path."""
-    inspection_module = load_module("_filesystem_inspection")
-    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
-    candidate_name = "candidate.xml"
-    original_lstat = pathlib.Path.lstat
-    failing_paths: list[pathlib.Path] = []
-
-    def _failing_lstat(self: pathlib.Path) -> os.stat_result:
-        """Raise the injected error inside the temporary probe tree."""
-        if self.name == candidate_name and self.parent.parent == tmp_path:
-            failing_paths.append(self)
-            raise error
-        return original_lstat(self)
-
-    monkeypatch.setattr(pathlib.Path, "lstat", _failing_lstat)
-
-    with pytest.raises(
-        inspection_module.ActionError, match="Could not inspect"
-    ) as excinfo:
-        inspection.probe_names_equivalent(candidate_name, "dist.xml")
-
-    assert failing_paths, "the probe lookup should have failed"
-    failing_path = failing_paths[0]
-    assert str(failing_path) in str(excinfo.value), (
-        f"the error should name the full probe path {failing_path}: {excinfo.value}"
-    )

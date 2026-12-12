@@ -109,10 +109,14 @@ def test_validate_additional_conflicts_honours_volume_semantics(
         semantics=enforcing, prefix=prefix, inspection=inspection
     )
 
-    permissive = module._confirm_conflicts(extras, reserved, permissive_context)
+    permissive = module._confirm_conflicts(
+        extras, reserved, permissive_context, inspection
+    )
     module._validate_additional_conflicts(extras, reserved, permissive)
 
-    enforcing = module._confirm_conflicts(extras, reserved, enforcing_context)
+    enforcing = module._confirm_conflicts(
+        extras, reserved, enforcing_context, inspection
+    )
     with pytest.raises(module.ActionError, match=case.error):
         module._validate_additional_conflicts(extras, reserved, enforcing)
 
@@ -161,7 +165,7 @@ def test_validate_additional_conflicts_confirms_nested_ancestors(
         inspection=_NestedInspection(),
     )
 
-    decisions = module._confirm_conflicts(extras, {}, context)
+    decisions = module._confirm_conflicts(extras, {}, context, context.inspection)
     if rejected:
         with pytest.raises(module.ActionError, match="conflicts with another"):
             module._validate_additional_conflicts(extras, {}, decisions)

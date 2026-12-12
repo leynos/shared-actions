@@ -264,13 +264,16 @@ def test_prepare_payload_ignores_stale_pkgroot_symlinks(
     module = payload_env.module
     tmp_path = payload_env.tmp_path
     pkgroot = tmp_path / ".macos-package" / "pkgroot"
-    external = tmp_path / ("alt" if kind == "prefix" else "external")
-    external.mkdir()
     if kind == "prefix":
-        pkgroot.mkdir(parents=True)
-        (pkgroot / "share").symlink_to(external, target_is_directory=True)
-        stale_target = external / "completions" / "mytool"
+        prefix_dir = pkgroot / "usr/local"
+        prefix_dir.mkdir(parents=True)
+        alt = prefix_dir / "alt"
+        alt.mkdir()
+        (prefix_dir / "share").symlink_to(alt, target_is_directory=True)
+        stale_target = alt / "completions" / "mytool"
     else:
+        external = tmp_path / "external"
+        external.mkdir()
         nested_parent = pkgroot / "usr/local" / "share"
         nested_parent.mkdir(parents=True)
         (nested_parent / "completions").symlink_to(external, target_is_directory=True)

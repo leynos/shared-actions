@@ -308,6 +308,102 @@ def _delegates_to_prune_script(run: str) -> bool:
     return any(_PRUNE_DELEGATION.search(line) for line in _executable_lines(run))
 
 
+#: The lexer mode a quote character enters.
+_QUOTE_MODES = {"'": "single", '"': "double"}
+
+#: Characters after which a `#` starts a comment rather than a word.
+_COMMENT_PRECEDERS = frozenset(" \t;|&(")
+
+#: Each mode is ("code", closing token or None), ("single", "'") or
+#: ("double", '"'). A command substitution inside double quotes pushes a
+#: nested "code" mode so its contents count as code until the closer.
+_ModeStack = list[tuple[str, str | None]]
+
+
+def _starts_comment(line: str, index: int) -> bool:
+    """Return whether the `#` at *index* starts a shell comment."""
+    if line[index] != "#":
+        return False
+    if index == 0:
+        return True
+    return line[index - 1] in _COMMENT_PRECEDERS
+
+
+def _scan_single(
+    line: str, index: int, _terminator: str | None, modes: _ModeStack
+) -> int:
+    """Consume one character of single-quoted text."""
+    if line[index] == "'":
+        modes.pop()
+    return index + 1
+
+
+def _scan_substitution(line: str, index: int, modes: _ModeStack) -> int | None:
+    """Enter a command substitution at *index*, or return None."""
+    if line.startswith("$(", index):
+        modes.append(("code", ")"))
+        return index + 2
+    if line[index] == "`":
+        modes.append(("code", "`"))
+        return index + 1
+    return None
+
+
+def _closes_substitution(char: str, terminator: str | None) -> bool:
+    """Return whether *char* closes the current code mode."""
+    return terminator is not None and char == terminator
+
+
+def _opens_nested_group(char: str, terminator: str | None) -> bool:
+    """Return whether *char* opens a parenthesized group in a substitution."""
+    return terminator == ")" and char == "("
+
+
+def _scan_double(
+    line: str, index: int, _terminator: str | None, modes: _ModeStack
+) -> int:
+    """Consume one token of double-quoted text."""
+    char = line[index]
+    if char == "\\":
+        return index + 2
+    if char == '"':
+        modes.pop()
+        return index + 1
+    entered = _scan_substitution(line, index, modes)
+    if entered is not None:
+        return entered
+    return index + 1
+
+
+def _scan_code(line: str, index: int, terminator: str | None, modes: _ModeStack) -> int:
+    """Consume one token of shell code, or return -1 at a comment."""
+    char = line[index]
+    if _closes_substitution(char, terminator):
+        modes.pop()
+        return index + 1
+    if char in _QUOTE_MODES:
+        modes.append((_QUOTE_MODES[char], char))
+        return index + 1
+    entered = _scan_substitution(line, index, modes)
+    if entered is not None:
+        return entered
+    if _opens_nested_group(char, terminator):
+        modes.append(("code", ")"))
+        return index + 1
+    if char == "\\":
+        return index + 2
+    if _starts_comment(line, index):
+        return -1
+    return index + 1
+
+
+_SCANNERS = {
+    "single": _scan_single,
+    "double": _scan_double,
+    "code": _scan_code,
+}
+
+
 def _is_shell_code(line: str, offset: int) -> bool:
     """Return whether *offset* in *line* is shell code rather than quoted text.
 
@@ -316,59 +412,13 @@ def _is_shell_code(line: str, offset: int) -> bool:
     the surrounding literal is not. A `#` at a word boundary starts a comment,
     so nothing after it is code.
     """
-    # Each entry is ("code", closing token or None), ("single", "'") or
-    # ("double", '"'). A substitution inside double quotes pushes a nested
-    # "code" mode so its contents count as code until the closer.
-    modes: list[tuple[str, str | None]] = [("code", None)]
+    modes: _ModeStack = [("code", None)]
     index = 0
     while index < offset:
         mode, terminator = modes[-1]
-        char = line[index]
-        if mode == "single":
-            if char == "'":
-                modes.pop()
-            index += 1
-        elif mode == "double":
-            if char == "\\":
-                index += 2
-            elif char == '"':
-                modes.pop()
-                index += 1
-            elif line.startswith("$(", index):
-                modes.append(("code", ")"))
-                index += 2
-            elif char == "`":
-                modes.append(("code", "`"))
-                index += 1
-            else:
-                index += 1
-        elif terminator is not None and char == terminator:
-            modes.pop()
-            index += 1
-        elif char == "'":
-            modes.append(("single", "'"))
-            index += 1
-        elif char == '"':
-            modes.append(("double", '"'))
-            index += 1
-        elif line.startswith("$(", index):
-            # The contents are code either way, so the state is unchanged.
-            index += 2
-        elif char == "`":
-            modes.append(("code", "`"))
-            index += 1
-        elif terminator == ")" and char == "(":
-            # A nested parenthesized group inside a substitution.
-            modes.append(("code", ")"))
-            index += 1
-        elif char == "\\":
-            index += 2
-        elif char == "#" and (
-            index == 0 or line[index - 1].isspace() or line[index - 1] in ";|&("
-        ):
+        index = _SCANNERS[mode](line, index, terminator, modes)
+        if index < 0:
             return False
-        else:
-            index += 1
     return modes[-1][0] == "code"
 
 

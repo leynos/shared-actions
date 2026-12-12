@@ -619,3 +619,25 @@ def test_iter_candidates_bounds_deep_route_work(
     assert len(calls) <= 2 * expected, (
         f"traversal work grew to {len(calls)} candidate-key calls"
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_iter_candidates_stops_at_the_hop_bound(
+    tmp_path: Path,
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Terminate a symlink chain longer than the hop bound."""
+    guard = load_module("_staging_guard")
+    inspection_module = load_module("_filesystem_inspection")
+    inspection = inspection_module.VolumeInspector()
+    hops = guard._MAX_LINK_HOPS + 4
+    nodes = [tmp_path / f"bound-{index}" for index in range(hops + 1)]
+    for index in range(hops):
+        nodes[index].symlink_to(nodes[index + 1])
+    nodes[-1].write_text("data", encoding="utf-8")
+
+    candidates = list(guard._iter_candidates(nodes[0], inspection))
+
+    assert len(candidates) < 10 * hops, (
+        f"traversal produced {len(candidates)} candidates for {hops} links"
+    )

@@ -267,6 +267,80 @@ loads `cmd_utils` lazily through `_get_cmd_utils()`. If the loaded module
 lacks that conversion function, the adapter raises `CmdUtilsImportError`, names
 the missing symbol, and chains the original `AttributeError`.
 
+## `macos-package` payload contract
+
+`macos-package` stages a payload root under `.macos-package/pkgroot`, then runs
+`pkgbuild` and `productbuild`. Its built-in inputs place the binary at
+`bin/<name>`, the man page at `share/man/man<section>/<name>.<section>.gz`, and
+the licence at `share/doc/<name>/LICENSE`. `additional-files` adds further
+files beneath `install-prefix` using one `source|relative/destination` mapping
+per line.
+
+`prepare_payload.py` validates before it stages anything:
+
+1. Split non-blank lines at the first `|`. An absent or empty destination falls
+   back to the supplied source basename, taken before symlink resolution.
+2. Require each source to be an existing regular file outside the action
+   staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`). The
+   `_staging_guard` policy module calls an injected `_filesystem_inspection`
+   boundary to resolve every ancestor, symlink hop and hop ancestor; the
+   write-capable `ScratchProber` probes run in an explicit command function
+   called from `main`, and the guard itself makes only read-only decisions.
+   Traversal keys pair each candidate's resolved parent directory with its raw
+   final component, and the link walk is bounded, so relative cycles terminate
+   without letting a differently spelled hop skip examination. Reset
+   directories are compared by directory-entry identity without following a
+   final symlink, and `dist.xml` is matched by its resolved parent directory
+   plus the volume's filename-equivalence probe, so a spelling the volume
+   treats as the same entry is rejected while a separately named hard link is
+   not. A case or directory alias therefore cannot hide the source, while a
+   reset that unlinks a staging symlink does not condemn the link's target.
+   Inspection errors other than simple absence become `ActionError`s naming the
+   path, so an unreadable source is never silently accepted.
+3. Resolve each destination lexically beneath the fresh prefix, rejecting
+   absolute paths, paths that escape the prefix, and destinations that end in a
+   directory separator, `.` or `..`. The previous pkgroot is reset before
+   staging, so following a stale symlink from it would stage the file somewhere
+   other than the requested path.
+4. Reject duplicate destinations and collisions with the binary, man page,
+   licence, or another additional file, including parent/child nesting.
+5. Copy each file with `shutil.copy2`, preserving its mode.
+
+`main` validates sources and destinations before it resets the staging
+directories or removes `dist.xml`, and creates the fresh prefix directory only
+when staging begins. A rejected run therefore leaves the previous staging tree
+untouched.
+
+The property suite in `test_macos_package_properties.py` records the invariants
+these checks must keep: an accepted destination is strictly beneath the
+resolved prefix; the conflict decisions reject exactly the equal or nested
+destination pairs; and candidate traversal over generated symlink chains and
+cycles terminates within the hop bound. The example tables remain as named
+regressions for the concrete cases.
+
+Collision comparisons use the payload filesystem's semantics, which
+`_volume_semantics` owns. Its `probe_volume_semantics_in_scratch()` creates
+temporary entries in an isolated temporary directory on the same volume, runs
+only when `additional-files` is non-empty, converts probe `OSError`s into
+`ActionError`, and reports whether the filesystem compares names
+case-insensitively, whether it treats canonically equivalent Unicode names as
+the same file, and whether case folding expands one character into several, as
+full Unicode folding does for `ß`. Its `comparison_path()` applies
+Normalization Form D (NFD) before case folding and Normalization Form C (NFC)
+afterwards when the probe reports those rules, so a case-only or
+composed/decomposed alias cannot overwrite a staged file on APFS. When the
+volume compares code points individually, a character whose lowercase form is
+longer keeps its original spelling, so distinct names such as `Straße` and
+`Strasse` remain distinct. A key match under `normalize_unicode` is only a
+candidate duplicate: `probe_paths_equivalent()` recreates one destination in a
+scratch directory on the payload volume and confirms the other names the same
+entry before rejecting the mapping. Staging also refuses to copy onto an
+existing payload entry, so a volume rule that the comparison keys do not model
+cannot silently replace the binary, manual page, licence, or an earlier extra.
+The macOS `rust-toy-app` lane expands the built product package with
+`pkgutil --expand-full` and compares an added completion fixture with its
+source.
+
 ## Makefile Tool Resolution
 
 The `Makefile` resolves optional local tool installations before falling back

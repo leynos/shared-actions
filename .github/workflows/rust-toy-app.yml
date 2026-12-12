@@ -184,3 +184,25 @@ jobs:
           manpage: ${{ steps.verify-artefacts.outputs.manpage }}
           license-file: rust-toy-app/LICENSE
           version: ${{ steps.crate-version.outputs.version }}
+          # Exercise additional-files with a fixture that already exists in
+          # the workspace, installed at a completion destination.
+          additional-files: |
+            rust-toy-app/LICENSE|share/bash-completion/completions/rust-toy-app
+      - name: Inspect macOS package payload
+        if: contains(matrix.target, 'apple-darwin')
+        shell: bash
+        env:
+          PKG_PATH: ${{ steps.package-macos.outputs.pkg-path }}
+        run: |
+          set -euo pipefail
+          work_dir="$(mktemp -d)"
+          trap 'rm -rf "${work_dir}"' EXIT
+          pkgutil --expand-full "${PKG_PATH}" "${work_dir}/expanded"
+          staged="$(find "${work_dir}/expanded" \
+            -path '*/Payload/usr/local/share/bash-completion/completions/rust-toy-app' \
+            -print -quit)"
+          if [[ -z "${staged}" ]]; then
+            echo "::error::Additional completion file is missing from the package payload"
+            exit 1
+          fi
+          cmp rust-toy-app/LICENSE "${staged}"

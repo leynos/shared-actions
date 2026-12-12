@@ -4,6 +4,9 @@ All notable changes to the `macos-package` action are documented in this file.
 
 ## [Unreleased]
 
+- Add an `additional-files` input so callers can install extra payload files,
+  such as generated shell completions, at chosen destinations beneath
+  `install-prefix`.
 - Never archive or reuse an interpreter-bound uv script environment. `uv run`
   builds each PEP 723 script environment under `environments-v2`, bound to the
   interpreter that built it. A cache restored on a runner whose Python patch

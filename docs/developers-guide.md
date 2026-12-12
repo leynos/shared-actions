@@ -283,24 +283,38 @@ per line.
 2. Require each source to be an existing regular file outside the action
    staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`). The
    `_staging_guard` policy module calls an injected `_filesystem_inspection`
-   boundary to resolve every ancestor, symlink hop and hop ancestor. Traversal
-   keys pair each candidate's resolved parent directory with its raw final
-   component, and the link walk is bounded, so relative cycles terminate
+   boundary to resolve every ancestor, symlink hop and hop ancestor; the
+   write-capable `ScratchProber` probes run in an explicit command function
+   called from `main`, and the guard itself makes only read-only decisions.
+   Traversal keys pair each candidate's resolved parent directory with its raw
+   final component, and the link walk is bounded, so relative cycles terminate
    without letting a differently spelled hop skip examination. Reset
    directories are compared by directory-entry identity without following a
    final symlink, and `dist.xml` is matched by its resolved parent directory
-   plus the directory's own entry list, so a spelling the volume treats as the
-   same entry is rejected while a separately named hard link is not. A case or
-   directory alias therefore cannot hide the source, while a reset that unlinks
-   a staging symlink does not condemn the link's target. Inspection errors
-   other than simple absence become `ActionError`s naming the path, so an
-   unreadable source is never silently accepted.
+   plus the volume's filename-equivalence probe, so a spelling the volume
+   treats as the same entry is rejected while a separately named hard link is
+   not. A case or directory alias therefore cannot hide the source, while a
+   reset that unlinks a staging symlink does not condemn the link's target.
+   Inspection errors other than simple absence become `ActionError`s naming the
+   path, so an unreadable source is never silently accepted.
 3. Resolve each destination beneath the normalized prefix, rejecting absolute
    paths, paths that escape the prefix, and destinations that end in a
    directory separator, `.` or `..`.
 4. Reject duplicate destinations and collisions with the binary, man page,
    licence, or another additional file, including parent/child nesting.
 5. Copy each file with `shutil.copy2`, preserving its mode.
+
+`main` validates sources and destinations before it resets the staging
+directories or removes `dist.xml`, and creates the fresh prefix directory only
+when staging begins. A rejected run therefore leaves the previous staging tree
+untouched.
+
+The property suite in `test_macos_package_properties.py` records the invariants
+these checks must keep: an accepted destination is strictly beneath the
+resolved prefix; the conflict decisions reject exactly the equal or nested
+destination pairs; and candidate traversal over generated symlink chains and
+cycles terminates within the hop bound. The example tables remain as named
+regressions for the concrete cases.
 
 Collision comparisons use the payload filesystem's semantics, which
 `_volume_semantics` owns. Its `probe_volume_semantics_in_scratch()` creates

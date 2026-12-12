@@ -41,18 +41,50 @@ class _StagingPaths:
     dist_xml: Path
 
 
-def reject_staging_sources(
+def probe_dist_xml_name_equivalence(
     specs: typ.Sequence[tuple[str, str]],
     staging_root: Path,
     inspection: Inspection,
     prober: VolumeProber,
+) -> dict[str, bool]:
+    """Probe the dist.xml name comparisons the guard will need.
+
+    This is the write-capable command phase: the prober creates and removes
+    temporary entries beneath ``staging_root``. Pass the returned mapping to
+    :func:`reject_staging_sources`, which then decides without writing.
+
+    Parameters
+    ----------
+    specs : sequence of tuple[str, str]
+        Source and destination text pairs; only the source is used.
+    staging_root : pathlib.Path
+        Resolved ``.macos-package`` work directory.
+    inspection : Inspection
+        Read-only filesystem queries.
+    prober : VolumeProber
+        Write-capable equivalence prober.
+
+    Returns
+    -------
+    dict[str, bool]
+        Candidate filename to the volume's name-equivalence answer.
+    """
+    expanded = [_expanded_source(source_text) for source_text, _ in specs]
+    dist_xml = staging_root / "dist.xml"
+    return _probe_dist_xml_names(expanded, dist_xml, inspection, prober)
+
+
+def reject_staging_sources(
+    specs: typ.Sequence[tuple[str, str]],
+    staging_root: Path,
+    inspection: Inspection,
+    name_probes: typ.Mapping[str, bool],
 ) -> None:
     """Reject additional sources that the staging reset would delete.
 
-    Candidate names are discovered first, then the volume is probed once per
-    distinct name that needs confirmation, and only then are the decisions
-    made. Name-equivalence probes may create and remove temporary entries
-    beneath ``staging_root``; the decision phase performs no writes.
+    This is the read-only decision phase. The name-equivalence probes are
+    computed beforehand by :func:`probe_dist_xml_name_equivalence` and passed
+    in as ``name_probes``; this function performs no writes.
 
     Parameters
     ----------
@@ -62,26 +94,20 @@ def reject_staging_sources(
         Resolved ``.macos-package`` work directory whose entries are reset.
     inspection : Inspection
         Read-only filesystem queries for the payload volume.
-    prober : VolumeProber
-        Write-capable equivalence prober. It creates and removes temporary
-        entries beneath ``staging_root``.
+    name_probes : mapping of str to bool
+        Precomputed dist.xml name-equivalence answers.
 
     Raises
     ------
     ActionError
         When a source is inside a staging path or cannot be inspected.
     """
-    expanded = [
-        (source_text, _expanded_source(source_text)) for source_text, _ in specs
-    ]
     staging = _StagingPaths(
         reset_dirs=tuple(staging_root / name for name in _RESET_DIRECTORY_NAMES),
         dist_xml=staging_root / "dist.xml",
     )
-    name_probes = _probe_dist_xml_names(
-        [path for _, path in expanded], staging.dist_xml, inspection, prober
-    )
-    for source_text, supplied in expanded:
+    for source_text in (text for text, _ in specs):
+        supplied = _expanded_source(source_text)
         if _path_touches_reset(
             supplied,
             staging,

@@ -102,7 +102,7 @@ def test_man_section_handles_multi_digit_sections(
     assert module._man_section(Path("mytool")) == "1"
 
 
-def test_normalize_prefix_rejects_escape(
+def test_destination_prefix_rejects_escape(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:
     """Prevent the install prefix from escaping the pkgroot."""
@@ -111,7 +111,7 @@ def test_normalize_prefix_rejects_escape(
     root.mkdir(parents=True, exist_ok=True)
 
     with pytest.raises(module.ActionError):
-        module._normalize_prefix(root, "../../etc")
+        module._destination_prefix(root, "../../etc")
 
 
 def test_action_manifest_wires_additional_files() -> None:

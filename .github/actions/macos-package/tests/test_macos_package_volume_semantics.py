@@ -179,7 +179,9 @@ def test_probe_paths_equivalent_confirms_entries(
 ) -> None:
     """Confirm a duplicate only when the volume equates the destinations."""
     inspection_module = load_module("_filesystem_inspection")
-    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+    inspection = inspection_module.ScratchProber(
+        scratch=tmp_path, inspector=inspection_module.VolumeInspector()
+    )
     prefix = tmp_path / "pkgroot"
     first = prefix / "share" / "first"
     second = prefix / "share" / "second"

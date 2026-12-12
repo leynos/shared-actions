@@ -28,12 +28,16 @@ from __future__ import annotations
 import dataclasses
 import gzip
 import itertools
+import os
 import shutil
 import typing as typ
 from pathlib import Path, PurePosixPath
 
-from _filesystem_inspection import VolumeInspection
-from _staging_guard import reject_staging_sources
+from _filesystem_inspection import ScratchProber, VolumeInspector
+from _staging_guard import (
+    probe_dist_xml_name_equivalence,
+    reject_staging_sources,
+)
 from _utils import (
     ActionError,
     Parameter,
@@ -79,16 +83,25 @@ def _reset_staging_dirs(*paths: Path) -> None:
         path.mkdir(parents=True, exist_ok=True)
 
 
-def _normalize_prefix(root: Path, install_prefix: str) -> Path:
-    """Ensure the install prefix remains within the package root."""
+def _destination_prefix(root: Path, install_prefix: str) -> Path:
+    """Return the validated install prefix beneath ``root``.
+
+    Validation is lexical and read-only. ``root`` is the staging entry the
+    reset replaces, so resolving a stale ``pkgroot`` symlink here would point
+    later staging at its old target; the caller creates the fresh directory
+    after the reset.
+    """
     prefix = install_prefix.strip()
     relative_prefix = Path(prefix.lstrip("/")) if prefix else Path()
-    destination = (root / relative_prefix).resolve()
-    root_resolved = root.resolve()
-    if destination != root_resolved and root_resolved not in destination.parents:
+    lexical_root = Path(os.path.normpath(root))
+    destination = (
+        Path(os.path.normpath(lexical_root / relative_prefix))
+        if str(relative_prefix)
+        else lexical_root
+    )
+    if destination != lexical_root and lexical_root not in destination.parents:
         msg = f"install_prefix escapes pkgroot: {install_prefix!r}"
         raise ActionError(msg)
-    destination.mkdir(parents=True, exist_ok=True)
     return destination
 
 
@@ -170,6 +183,7 @@ def _resolve_additional_destination(
     destination_text: str,
     source_name: str,
     prefix: Path,
+    inspection: Inspection,
 ) -> Path:
     """Resolve an additional destination and keep it beneath ``prefix``.
 
@@ -177,13 +191,11 @@ def _resolve_additional_destination(
     resolution, so a source-only mapping keeps its documented name.
     """
     relative_path, display = _relative_additional_path(destination_text, source_name)
-    try:
-        resolved_prefix = prefix.resolve()
-        destination = (resolved_prefix / relative_path).resolve()
-    except (OSError, RuntimeError) as exc:
-        msg = f"Additional file destination could not be resolved: {display!r}: {exc}"
-        raise ActionError(msg) from exc
-    if destination == resolved_prefix or resolved_prefix not in destination.parents:
+    destination = inspection.resolve(prefix / relative_path)
+    if destination is None:
+        msg = f"Additional file destination could not be resolved: {display!r}"
+        raise ActionError(msg)
+    if destination == prefix or prefix not in destination.parents:
         msg = f"Additional file destination escapes the install prefix: {display!r}"
         raise ActionError(msg)
     return destination
@@ -245,7 +257,7 @@ def _conflict_entries(
     return entries
 
 
-def _nested_entries_collide(
+def _probe_nested_collision(
     first: Path,
     second: Path,
     context: _ConflictContext,
@@ -316,7 +328,7 @@ def _classify_conflict_pair(
         return None
     if _paths_overlap(
         scan.keys[first_index], scan.keys[second_index]
-    ) and _nested_entries_collide(
+    ) and _probe_nested_collision(
         scan.entries[first_index].path,
         scan.entries[second_index].path,
         scan.context,
@@ -403,7 +415,10 @@ def _prepare_additional_files(
         source_path = Path(source_text)
         source = _additional_source(source_text)
         destination = _resolve_additional_destination(
-            destination_text, source_path.name, context.prefix
+            destination_text,
+            source_path.name,
+            context.prefix,
+            context.inspection,
         )
         extras.append(_AdditionalFile(source=source, destination=destination))
     decisions = _confirm_conflicts(extras, reserved, context, prober)
@@ -546,21 +561,20 @@ def main(
     """
     binary_path = ensure_regular_file(Path(binary), "Binary")
 
-    work_dir = action_work_dir()
+    work_dir = action_work_dir().resolve()
     root = work_dir / "pkgroot"
     build_dir = work_dir / "build"
     resources_dir = work_dir / "Resources"
+    dist_xml = work_dir / "dist.xml"
 
     specs = _split_additional_specs(additional_files)
     semantics = probe_volume_semantics_in_scratch(work_dir) if specs else None
-    inspection = VolumeInspection(scratch=work_dir)
-    reject_staging_sources(specs, work_dir.resolve(), inspection, inspection)
+    inspection = VolumeInspector()
+    prober = ScratchProber(scratch=work_dir, inspector=inspection)
+    name_probes = probe_dist_xml_name_equivalence(specs, work_dir, inspection, prober)
+    reject_staging_sources(specs, work_dir, inspection, name_probes)
 
-    _reset_staging_dirs(root, build_dir, resources_dir)
-    dist_xml = work_dir / "dist.xml"
-    remove_file(dist_xml, context=f"Distribution XML '{dist_xml}'")
-
-    destination_prefix = _normalize_prefix(root, install_prefix)
+    destination_prefix = _destination_prefix(root, install_prefix)
     optional = _resolve_optional_files(manpage, license_file)
     reserved = _reserved_destinations(destination_prefix, name, optional)
 
@@ -571,7 +585,11 @@ def main(
             prefix=destination_prefix,
             inspection=inspection,
         )
-        extras = _prepare_additional_files(specs, reserved, context, inspection)
+        extras = _prepare_additional_files(specs, reserved, context, prober)
+
+    _reset_staging_dirs(root, build_dir, resources_dir)
+    remove_file(dist_xml, context=f"Distribution XML '{dist_xml}'")
+    destination_prefix.mkdir(parents=True, exist_ok=True)
 
     _stage_binary(binary_path, destination_prefix, name)
 

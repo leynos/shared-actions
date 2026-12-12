@@ -5,12 +5,12 @@ exist, resolve, share a directory, or have equivalent names; they do not touch
 the filesystem themselves. Two protocols keep read-only and write-capable
 operations apart:
 
-- :class:`Inspection` holds read-only queries (``lstat``, ``resolve``,
-  ``readlink``, ``same_directory``). It never creates or removes entries.
-- :class:`VolumeProber` holds the equivalence probes, which create and remove
-  temporary entries beneath a configured scratch directory.
+- :class:`Inspection` holds read-only queries. :class:`VolumeInspector`
+  implements it for the payload volume and never creates or removes entries.
+- :class:`VolumeProber` holds the equivalence probes.
+  :class:`ScratchProber` implements it by creating and removing temporary
+  entries beneath a configured scratch directory.
 
-:class:`VolumeInspection` implements both protocols for the payload volume.
 Tests can pass a small stub for either protocol instead of mutating
 ``pathlib``.
 
@@ -33,17 +33,19 @@ from _utils import ActionError
 if typ.TYPE_CHECKING:
     import os
 
-__all__ = ["Inspection", "VolumeInspection", "VolumeProber"]
+__all__ = [
+    "Inspection",
+    "ScratchProber",
+    "VolumeInspector",
+    "VolumeProber",
+]
 
 _ABSENT_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR})
 _UNRESOLVABLE_ERRNOS = frozenset({errno.ELOOP, errno.ENAMETOOLONG})
 
 
 class Inspection(typ.Protocol):
-    """Read-only filesystem queries used by the staging guard.
-
-    Implementations must not create, modify or remove filesystem entries.
-    """
+    """Read-only filesystem queries used by the staging guard."""
 
     def lstat(self, path: Path) -> os.stat_result | None:
         """Return the entry's status without following it.
@@ -120,7 +122,7 @@ class Inspection(typ.Protocol):
         -------
         bool
             ``True`` when both paths name the same directory; ``False`` when
-            either is absent (``ENOENT``/``ENOTDIR``).
+            either is absent.
 
         Raises
         ------
@@ -190,19 +192,11 @@ def _raise_inspection_error(path: Path, exc: OSError) -> typ.NoReturn:
     raise ActionError(msg) from exc
 
 
-class VolumeInspection:
-    """Inspect and probe the payload volume.
+class VolumeInspector:
+    """Read-only inspection of the payload volume.
 
-    Parameters
-    ----------
-    scratch : pathlib.Path
-        Existing directory on the payload volume. Equivalence probes create a
-        temporary tree beneath it and remove it before returning.
+    This class never creates, modifies or removes entries.
     """
-
-    def __init__(self, scratch: Path) -> None:
-        """Store the scratch directory used by equivalence probes."""
-        self.scratch = scratch
 
     def lstat(self, path: Path) -> os.stat_result | None:
         """Return the entry's status without following it.
@@ -306,6 +300,24 @@ class VolumeInspection:
                 return False
             _raise_inspection_error(first, exc)
 
+
+class ScratchProber:
+    """Probe equivalence by writing a temporary tree beneath ``scratch``.
+
+    Parameters
+    ----------
+    scratch : pathlib.Path
+        Existing directory on the payload volume. Each probe creates and
+        removes a temporary tree beneath it.
+    inspector : Inspection
+        Read-only inspection used to look up the probed entries.
+    """
+
+    def __init__(self, scratch: Path, inspector: Inspection) -> None:
+        """Store the scratch directory and read-only inspector."""
+        self.scratch = scratch
+        self.inspector = inspector
+
     def probe_names_equivalent(self, first_text: str, second_text: str) -> bool:
         """Return whether the volume equates two filenames.
 
@@ -331,7 +343,7 @@ class VolumeInspection:
             with tempfile.TemporaryDirectory(dir=self.scratch) as probe_text:
                 probe_dir = Path(probe_text)
                 (probe_dir / second_text).write_text("", encoding="utf-8")
-                return self.lstat(probe_dir / first_text) is not None
+                return self.inspector.lstat(probe_dir / first_text) is not None
         except (OSError, ValueError) as exc:
             msg = (
                 "Could not compare additional file source names "
@@ -373,7 +385,7 @@ class VolumeInspection:
                 candidate = probe_dir / first_relative
                 candidate.parent.mkdir(parents=True, exist_ok=True)
                 candidate.write_text("", encoding="utf-8")
-                return self.lstat(probe_dir / second_relative) is not None
+                return self.inspector.lstat(probe_dir / second_relative) is not None
         except (OSError, ValueError) as exc:
             msg = (
                 f"Could not compare {first} with {second} on the payload volume: {exc}"

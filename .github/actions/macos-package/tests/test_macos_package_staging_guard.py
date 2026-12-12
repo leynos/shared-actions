@@ -222,9 +222,10 @@ def test_names_dist_xml_entry_accepts_separate_entry(
         os.link(dist_xml, hard_link)
     except OSError:
         pytest.skip("hard links are unavailable on this filesystem")
-    inspection = inspection_module.VolumeInspection(scratch=work)
+    inspection = inspection_module.VolumeInspector()
+    prober = inspection_module.ScratchProber(scratch=work, inspector=inspection)
     name_probes = {
-        hard_link.name: inspection.probe_names_equivalent(hard_link.name, dist_xml.name)
+        hard_link.name: prober.probe_names_equivalent(hard_link.name, dist_xml.name)
     }
 
     assert guard._names_dist_xml_entry(dist_xml, dist_xml, name_probes, inspection), (
@@ -255,13 +256,11 @@ def test_reject_staging_sources_leaves_staging_root_unchanged(
     source.write_text("source", encoding="utf-8")
     before = {entry.name: entry.read_bytes() for entry in work.iterdir()}
 
-    inspection = inspection_module.VolumeInspection(scratch=work)
-    guard.reject_staging_sources(
-        [(str(hard_link), ""), (str(source), "")],
-        work,
-        inspection,
-        inspection,
-    )
+    inspection = inspection_module.VolumeInspector()
+    prober = inspection_module.ScratchProber(scratch=work, inspector=inspection)
+    specs = [(str(hard_link), ""), (str(source), "")]
+    name_probes = guard.probe_dist_xml_name_equivalence(specs, work, inspection, prober)
+    guard.reject_staging_sources(specs, work, inspection, name_probes)
 
     after = {entry.name: entry.read_bytes() for entry in work.iterdir()}
     assert after == before, f"the guard changed the staging root: {before} -> {after}"
@@ -599,7 +598,7 @@ def test_iter_candidates_bounds_deep_route_work(
     current.mkdir(parents=True)
     source = current / "data"
     source.write_text("data", encoding="utf-8")
-    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+    inspection = inspection_module.VolumeInspector()
 
     calls: list[Path] = []
     original_key = guard._candidate_key

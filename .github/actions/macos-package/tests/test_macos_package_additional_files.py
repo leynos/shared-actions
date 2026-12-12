@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import errno
-import pathlib
 import sys
 import typing as typ
 
@@ -256,27 +254,24 @@ def test_prepare_payload_rejects_unsafe_additional_destination(
 
 def test_resolve_additional_destination_reports_resolution_errors(
     payload_env: object,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Report a destination resolution failure as an action error."""
     module = payload_env.module
     tmp_path = payload_env.tmp_path
     prefix = tmp_path / "pkgroot"
     prefix.mkdir()
-    blocked = prefix / "blocked"
-    blocked.mkdir()
-    original_resolve = pathlib.Path.resolve
 
-    def _failing_resolve(self: pathlib.Path, *args: object, **kwargs: object) -> Path:
-        """Raise an access error for destinations beneath blocked."""
-        if blocked in self.parents:
-            raise PermissionError(errno.EACCES, "permission denied", str(self))
-        return original_resolve(self, *args, **kwargs)
+    class _UnresolvableInspection:
+        """Inspection stub that cannot resolve any path."""
 
-    monkeypatch.setattr(pathlib.Path, "resolve", _failing_resolve)
+        def resolve(self, path: Path) -> None:
+            """Report the path as unresolvable."""
+            return
 
     with pytest.raises(module.ActionError, match="could not be resolved"):
-        module._resolve_additional_destination("blocked/child", "child", prefix)
+        module._resolve_additional_destination(
+            "blocked/child", "child", prefix, _UnresolvableInspection()
+        )
 
 
 @pytest.mark.parametrize(

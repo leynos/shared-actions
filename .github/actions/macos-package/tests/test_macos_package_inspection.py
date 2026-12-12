@@ -20,7 +20,7 @@ def test_read_only_inspection_queries_leave_entries_unchanged(
 ) -> None:
     """Confirm the read-only inspection protocol performs no writes."""
     inspection_module = load_module("_filesystem_inspection")
-    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+    inspection = inspection_module.VolumeInspector()
     work = tmp_path / ".macos-package"
     work.mkdir()
     dist_xml = work / "dist.xml"
@@ -85,7 +85,7 @@ def test_prepare_payload_fails_before_reset_when_probe_fails(
         pytest.skip("hard links are unavailable on this filesystem")
     binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
 
-    class _FailingInspection(inspection_module.VolumeInspection):
+    class _FailingInspector(inspection_module.VolumeInspector):
         """Inspection stub that fails the name-equivalence probe."""
 
         def lstat(self, path: Path) -> object:
@@ -95,7 +95,13 @@ def test_prepare_payload_fails_before_reset_when_probe_fails(
                 raise module.ActionError(msg)
             return super().lstat(path)
 
-    payload_env.monkeypatch.setattr(module, "VolumeInspection", _FailingInspection)
+    def _failing_prober(scratch: Path, inspector: object) -> object:
+        """Return a prober backed by the failing inspector."""
+        return inspection_module.ScratchProber(
+            scratch=scratch, inspector=_FailingInspector()
+        )
+
+    payload_env.monkeypatch.setattr(module, "ScratchProber", _failing_prober)
 
     with pytest.raises(module.ActionError, match="Could not inspect"):
         module.main(
@@ -125,7 +131,7 @@ def test_volume_inspection_lstat_reports_unexpected_errors(
 ) -> None:
     """Convert unexpected lstat failures into ActionError at the boundary."""
     inspection_module = load_module("_filesystem_inspection")
-    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+    inspection = inspection_module.VolumeInspector()
     path = tmp_path / "source"
     original_lstat = pathlib.Path.lstat
 
@@ -164,7 +170,7 @@ def test_volume_inspection_lstat_treats_absence_as_none(
 ) -> None:
     """Treat ENOENT and ENOTDIR as absence at the inspection boundary."""
     inspection_module = load_module("_filesystem_inspection")
-    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+    inspection = inspection_module.VolumeInspector()
     path = tmp_path / "missing"
     original_lstat = pathlib.Path.lstat
 
@@ -196,7 +202,9 @@ def test_volume_inspection_probe_reports_unexpected_errors(
 ) -> None:
     """Report unexpected probe lookup errors naming the affected path."""
     inspection_module = load_module("_filesystem_inspection")
-    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+    inspection = inspection_module.ScratchProber(
+        scratch=tmp_path, inspector=inspection_module.VolumeInspector()
+    )
     candidate_name = "candidate.xml"
     original_lstat = pathlib.Path.lstat
     failing_paths: list[pathlib.Path] = []

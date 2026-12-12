@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import os
+import pathlib
 import sys
 import typing as typ
 
@@ -533,3 +534,34 @@ def test_prepare_payload_fails_before_reset_when_probe_fails(
     assert dist_xml.exists(), (
         "the reset must not run when the source guard cannot inspect the volume"
     )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(OSError(errno.EIO, "input/output error"), id="eio"),
+        pytest.param(PermissionError(errno.EACCES, "permission denied"), id="eacces"),
+    ],
+)
+def test_volume_inspection_lstat_reports_unexpected_errors(
+    tmp_path: Path,
+    load_module: cabc.Callable[[str], object],
+    monkeypatch: pytest.MonkeyPatch,
+    error: OSError,
+) -> None:
+    """Convert unexpected lstat failures into ActionError at the boundary."""
+    inspection_module = load_module("_filesystem_inspection")
+    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+    path = tmp_path / "source"
+    original_lstat = pathlib.Path.lstat
+
+    def _failing_lstat(self: pathlib.Path) -> os.stat_result:
+        """Raise the injected error for the inspected path only."""
+        if self == path:
+            raise error
+        return original_lstat(self)
+
+    monkeypatch.setattr(pathlib.Path, "lstat", _failing_lstat)
+
+    with pytest.raises(inspection_module.ActionError, match="Could not inspect"):
+        inspection.lstat(path)

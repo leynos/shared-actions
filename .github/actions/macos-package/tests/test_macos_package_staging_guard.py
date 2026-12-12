@@ -563,5 +563,82 @@ def test_volume_inspection_lstat_reports_unexpected_errors(
 
     monkeypatch.setattr(pathlib.Path, "lstat", _failing_lstat)
 
-    with pytest.raises(inspection_module.ActionError, match="Could not inspect"):
+    with pytest.raises(
+        inspection_module.ActionError, match="Could not inspect"
+    ) as excinfo:
         inspection.lstat(path)
+
+    assert str(path) in str(excinfo.value), (
+        f"the error should name the affected path {path}: {excinfo.value}"
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(FileNotFoundError(errno.ENOENT, "no such file"), id="enoent"),
+        pytest.param(
+            NotADirectoryError(errno.ENOTDIR, "not a directory"), id="enotdir"
+        ),
+    ],
+)
+def test_volume_inspection_lstat_treats_absence_as_none(
+    tmp_path: Path,
+    load_module: cabc.Callable[[str], object],
+    monkeypatch: pytest.MonkeyPatch,
+    error: OSError,
+) -> None:
+    """Treat ENOENT and ENOTDIR as absence at the inspection boundary."""
+    inspection_module = load_module("_filesystem_inspection")
+    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+    path = tmp_path / "missing"
+    original_lstat = pathlib.Path.lstat
+
+    def _failing_lstat(self: pathlib.Path) -> os.stat_result:
+        """Raise the injected absence error for the inspected path only."""
+        if self == path:
+            raise error
+        return original_lstat(self)
+
+    monkeypatch.setattr(pathlib.Path, "lstat", _failing_lstat)
+
+    assert inspection.lstat(path) is None, (
+        f"{error.__class__.__name__} should be reported as absence"
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(OSError(errno.EIO, "input/output error"), id="eio"),
+        pytest.param(PermissionError(errno.EACCES, "permission denied"), id="eacces"),
+    ],
+)
+def test_volume_inspection_probe_reports_unexpected_errors(
+    tmp_path: Path,
+    load_module: cabc.Callable[[str], object],
+    monkeypatch: pytest.MonkeyPatch,
+    error: OSError,
+) -> None:
+    """Report unexpected probe lookup errors naming the affected path."""
+    inspection_module = load_module("_filesystem_inspection")
+    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+    candidate_name = "candidate.xml"
+    original_lstat = pathlib.Path.lstat
+
+    def _failing_lstat(self: pathlib.Path) -> os.stat_result:
+        """Raise the injected error inside the temporary probe tree."""
+        if self.name == candidate_name and self.parent.parent == tmp_path:
+            raise error
+        return original_lstat(self)
+
+    monkeypatch.setattr(pathlib.Path, "lstat", _failing_lstat)
+
+    with pytest.raises(
+        inspection_module.ActionError, match="Could not inspect"
+    ) as excinfo:
+        inspection.probe_names_equivalent(candidate_name, "dist.xml")
+
+    assert candidate_name in str(excinfo.value), (
+        f"the error should name the probe path: {excinfo.value}"
+    )

@@ -422,6 +422,31 @@ def _is_shell_code(line: str, offset: int) -> bool:
     return modes[-1][0] == "code"
 
 
+def _separator_ends(prefix: str) -> bool:
+    """Return whether *prefix* ends where a command may begin."""
+    return not prefix or prefix.endswith((";", "&", "|", "{", "$(", "`"))
+
+
+def _trailing_keyword_begins_command(prefix: str) -> bool:
+    """Return whether the words ending *prefix* put a command after them.
+
+    A keyword such as `if` only introduces a command when it is itself in
+    command position. `echo then` ends with a keyword, but that keyword is an
+    argument, so the following word is an argument too. Walk back over the
+    trailing keyword chain until a separator or a non-keyword word decides it.
+    """
+    words = prefix.split()
+    end = len(prefix)
+    for word in reversed(words):
+        index = prefix.rfind(word, 0, end)
+        if word not in _COMMAND_KEYWORDS:
+            return False
+        if _separator_ends(prefix[:index].rstrip()):
+            return True
+        end = index
+    return False
+
+
 def _line_runs_prune_command(line: str) -> bool:
     """Return whether *line* runs `uv cache prune` at command position.
 
@@ -429,15 +454,16 @@ def _line_runs_prune_command(line: str) -> bool:
     (`echo uv cache prune`), double-quoted (`echo "uv cache prune"`) or
     single-quoted. A match that is shell code counts when it starts the line,
     follows a shell separator or a command substitution opener, or follows a
-    keyword such as `if`; a separator inside quotes does not count.
+    keyword that is itself in command position; a separator inside quotes does
+    not count.
     """
     for match in _UV_PRUNE_COMMAND.finditer(line):
         if not _is_shell_code(line, match.start()):
             continue
         prefix = line[: match.start()].rstrip()
-        if not prefix or prefix.endswith((";", "&", "|", "{", "$(")):
+        if _separator_ends(prefix):
             return True
-        if prefix.split()[-1] in _COMMAND_KEYWORDS:
+        if _trailing_keyword_begins_command(prefix):
             return True
     return False
 
@@ -486,11 +512,18 @@ def test_a_quoted_separator_does_not_make_a_printed_command_a_call() -> None:
     assert not _runs_uv_cache_prune(printed, "echo 'none'")
 
 
+def test_a_keyword_argument_does_not_make_a_printed_command_a_call() -> None:
+    """A keyword used as an argument does not introduce a command."""
+    assert not _runs_uv_cache_prune("echo then uv cache prune", "echo 'none'")
+    assert not _runs_uv_cache_prune("echo if uv cache prune", "echo 'none'")
+
+
 def test_a_delegated_script_that_only_prints_uv_cache_prune_is_refused() -> None:
     """A delegated script that only prints the command prunes nothing."""
     step = 'bash "${{ github.action_path }}/../../scripts/prune_uv_cache.sh"'
     assert not _runs_uv_cache_prune(step, 'echo "uv cache prune"')
     assert not _runs_uv_cache_prune(step, 'echo "Pruning; uv cache prune"')
+    assert not _runs_uv_cache_prune(step, "echo then uv cache prune")
 
 
 def test_a_commented_out_prune_command_is_refused() -> None:
@@ -507,6 +540,7 @@ def test_inline_and_delegated_prune_commands_are_accepted() -> None:
     assert _runs_uv_cache_prune('output="$(uv cache prune 2>&1)"', "echo 'none'")
     assert _runs_uv_cache_prune('echo "$(uv cache prune)"', "echo 'none'")
     assert _runs_uv_cache_prune('echo "done"; uv cache prune', "echo 'none'")
+    assert _runs_uv_cache_prune("if ! uv cache prune; then :; fi", "echo 'none'")
     assert _runs_uv_cache_prune(delegated, script)
 
 

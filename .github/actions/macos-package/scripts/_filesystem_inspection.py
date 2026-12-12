@@ -205,7 +205,23 @@ class VolumeInspection:
         self.scratch = scratch
 
     def lstat(self, path: Path) -> os.stat_result | None:
-        """Return the entry's status without following it, or ``None``."""
+        """Return the entry's status without following it.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Entry to inspect.
+
+        Returns
+        -------
+        os.stat_result | None
+            The entry's status, or ``None`` when it is absent.
+
+        Raises
+        ------
+        ActionError
+            When the entry exists but cannot be inspected.
+        """
         try:
             return path.lstat()
         except OSError as exc:
@@ -214,7 +230,24 @@ class VolumeInspection:
             _raise_inspection_error(path, exc)
 
     def resolve(self, path: Path) -> Path | None:
-        """Return ``path`` with symlinks resolved, or ``None`` if unresolvable."""
+        """Return ``path`` with symlinks resolved.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Path to resolve.
+
+        Returns
+        -------
+        pathlib.Path | None
+            The resolved path, or ``None`` for a link cycle or over-long link
+            chain.
+
+        Raises
+        ------
+        ActionError
+            When resolution fails for any other filesystem reason.
+        """
         try:
             return path.resolve()
         except RuntimeError:
@@ -225,14 +258,47 @@ class VolumeInspection:
             _raise_inspection_error(path, exc)
 
     def readlink(self, path: Path) -> Path:
-        """Return the symlink target of ``path``."""
+        """Read the target stored in a symbolic link.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            The link to read; a non-link or unreadable path raises.
+
+        Returns
+        -------
+        pathlib.Path
+            The stored target. It is not resolved.
+
+        Raises
+        ------
+        ActionError
+            If the link cannot be read.
+        """
         try:
             return path.readlink()
         except OSError as exc:
             _raise_inspection_error(path, exc)
 
     def same_directory(self, first: Path, second: Path) -> bool:
-        """Return whether two paths resolve to the same directory."""
+        """Return whether two paths resolve to the same directory.
+
+        Parameters
+        ----------
+        first, second : pathlib.Path
+            Directories to compare.
+
+        Returns
+        -------
+        bool
+            ``True`` when both name the same directory; ``False`` when either
+            is absent.
+
+        Raises
+        ------
+        ActionError
+            When an existing path cannot be inspected.
+        """
         try:
             return first.samefile(second)
         except OSError as exc:
@@ -241,7 +307,26 @@ class VolumeInspection:
             _raise_inspection_error(first, exc)
 
     def probe_names_equivalent(self, first_text: str, second_text: str) -> bool:
-        """Return whether the volume equates two filenames."""
+        """Return whether the volume equates two filenames.
+
+        Creates a temporary tree beneath the scratch directory and removes it
+        before returning.
+
+        Parameters
+        ----------
+        first_text, second_text : str
+            Filenames to compare under the volume's rules.
+
+        Returns
+        -------
+        bool
+            ``True`` when the volume treats the names as the same entry.
+
+        Raises
+        ------
+        ActionError
+            When the temporary probe tree cannot be created or inspected.
+        """
         try:
             with tempfile.TemporaryDirectory(dir=self.scratch) as probe_text:
                 probe_dir = Path(probe_text)
@@ -257,7 +342,29 @@ class VolumeInspection:
     def probe_paths_equivalent(
         self, first: Path, second: Path, *, prefix: Path
     ) -> bool:
-        """Return whether two destinations beneath ``prefix`` are one entry."""
+        """Return whether two destinations beneath ``prefix`` are one entry.
+
+        Creates a temporary tree beneath the scratch directory and removes it
+        before returning.
+
+        Parameters
+        ----------
+        first, second : pathlib.Path
+            Absolute destinations beneath ``prefix``.
+        prefix : pathlib.Path
+            Install prefix shared by both destinations.
+
+        Returns
+        -------
+        bool
+            ``True`` when the volume treats the destinations as one entry.
+
+        Raises
+        ------
+        ActionError
+            When a path is outside ``prefix`` or the temporary probe tree
+            cannot be created or inspected.
+        """
         try:
             first_relative = first.relative_to(prefix)
             second_relative = second.relative_to(prefix)

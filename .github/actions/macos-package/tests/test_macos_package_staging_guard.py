@@ -545,3 +545,41 @@ def test_prepare_payload_rejects_unreadable_source(payload_env: object) -> None:
             )
     finally:
         blocked.chmod(0o755)
+
+
+def test_iter_candidates_bounds_deep_route_work(
+    tmp_path: Path,
+    load_module: cabc.Callable[[str], object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep candidate traversal linear for a deep, symlink-free source."""
+    guard = load_module("_staging_guard")
+    inspection_module = load_module("_filesystem_inspection")
+    depth = 20
+    current = tmp_path
+    for index in range(depth):
+        current = current / f"level-{index}"
+    current.mkdir(parents=True)
+    source = current / "data"
+    source.write_text("data", encoding="utf-8")
+    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
+
+    calls: list[Path] = []
+    original_key = guard._candidate_key
+
+    def _counting_key(path: Path, inner_inspection: object) -> object:
+        """Count candidate-key evaluations during traversal."""
+        calls.append(path)
+        return original_key(path, inner_inspection)
+
+    monkeypatch.setattr(guard, "_candidate_key", _counting_key)
+    candidates = list(guard._iter_candidates(source, inspection))
+
+    expected = depth + 1 + len(tmp_path.parts)
+    assert len(candidates) == expected, (
+        f"the source and its {depth + 1} ancestors should each appear once: "
+        f"{len(candidates)}"
+    )
+    assert len(calls) <= 2 * expected, (
+        f"traversal work grew to {len(calls)} candidate-key calls"
+    )

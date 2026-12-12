@@ -240,10 +240,16 @@ def _candidate_touches_reset(
     )
 
 
-def _neighbours(candidate: Path, inspection: Inspection) -> typ.Iterator[Path]:
-    """Yield the ancestors and symlink targets of ``candidate``."""
-    yield from candidate.parents
-    yield from _symlink_targets(candidate, inspection)
+def _new_parents(candidate: Path, expanded: set[Path]) -> list[Path]:
+    """Return lexical parents not yet queued for inspection."""
+    parents: list[Path] = []
+    for parent in candidate.parents:
+        key = _link_key(parent)
+        if key in expanded:
+            continue
+        expanded.add(key)
+        parents.append(parent)
+    return parents
 
 
 def _iter_candidates(path: Path, inspection: Inspection) -> typ.Iterator[Path]:
@@ -258,15 +264,17 @@ def _iter_candidates(path: Path, inspection: Inspection) -> typ.Iterator[Path]:
     """
     pending = [path]
     visited: set[tuple[Path, str]] = set()
+    expanded_parents: set[Path] = set()
     while pending:
         candidate = pending.pop()
         key = _candidate_key(candidate, inspection)
         if key in visited:
-            pending.extend(candidate.parents)
+            pending.extend(_new_parents(candidate, expanded_parents))
             continue
         visited.add(key)
         yield candidate
-        pending.extend(_neighbours(candidate, inspection))
+        pending.extend(_new_parents(candidate, expanded_parents))
+        pending.extend(_symlink_targets(candidate, inspection))
 
 
 def _path_touches_reset(

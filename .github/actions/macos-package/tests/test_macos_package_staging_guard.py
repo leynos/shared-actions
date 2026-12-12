@@ -625,10 +625,12 @@ def test_volume_inspection_probe_reports_unexpected_errors(
     inspection = inspection_module.VolumeInspection(scratch=tmp_path)
     candidate_name = "candidate.xml"
     original_lstat = pathlib.Path.lstat
+    failing_paths: list[pathlib.Path] = []
 
     def _failing_lstat(self: pathlib.Path) -> os.stat_result:
         """Raise the injected error inside the temporary probe tree."""
         if self.name == candidate_name and self.parent.parent == tmp_path:
+            failing_paths.append(self)
             raise error
         return original_lstat(self)
 
@@ -639,6 +641,8 @@ def test_volume_inspection_probe_reports_unexpected_errors(
     ) as excinfo:
         inspection.probe_names_equivalent(candidate_name, "dist.xml")
 
-    assert candidate_name in str(excinfo.value), (
-        f"the error should name the probe path: {excinfo.value}"
+    assert failing_paths, "the probe lookup should have failed"
+    failing_path = failing_paths[0]
+    assert str(failing_path) in str(excinfo.value), (
+        f"the error should name the full probe path {failing_path}: {excinfo.value}"
     )

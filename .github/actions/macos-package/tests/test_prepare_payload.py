@@ -7,6 +7,7 @@ import typing as typ
 from pathlib import Path
 
 import pytest
+import yaml
 
 if typ.TYPE_CHECKING:
     from collections import abc as cabc
@@ -66,50 +67,30 @@ def test_prepare_payload_stages_assets(
     assert not (work_dir / "dist.xml").exists()
 
 
-def test_prepare_payload_rejects_manpage_directory(
+@pytest.mark.parametrize(
+    "keyword", ["manpage", "license_file"], ids=["manpage", "licence"]
+)
+def test_prepare_payload_rejects_optional_file_directory(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     load_module: cabc.Callable[[str], object],
+    write_file: cabc.Callable[..., Path],
+    keyword: str,
 ) -> None:
-    """Reject directories passed as the manpage path."""
+    """Reject directories supplied as the manpage or licence path."""
     module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
+    binary = write_file(tmp_path / "bin", "bin")
+    directory = tmp_path / "docs" / keyword
+    directory.mkdir(parents=True)
 
-    binary = tmp_path / "bin"
-    binary.write_text("bin", encoding="utf-8")
-    man_dir = tmp_path / "docs" / "man"
-    man_dir.mkdir(parents=True, exist_ok=True)
-
-    with pytest.raises(module.ActionError):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            manpage=str(man_dir),
-        )
-
-
-def test_prepare_payload_rejects_license_directory(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    load_module: cabc.Callable[[str], object],
-) -> None:
-    """Reject directories supplied as the licence path."""
-    module = load_module("prepare_payload")
-    monkeypatch.chdir(tmp_path)
-
-    binary = tmp_path / "bin"
-    binary.write_text("bin", encoding="utf-8")
-    license_dir = tmp_path / "docs" / "lic"
-    license_dir.mkdir(parents=True, exist_ok=True)
-
-    with pytest.raises(module.ActionError):
-        module.main(
-            name="mytool",
-            install_prefix="/usr/local",
-            binary=str(binary),
-            license_file=str(license_dir),
-        )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(tmp_path)
+        with pytest.raises(module.ActionError):
+            module.main(
+                name="mytool",
+                install_prefix="/usr/local",
+                binary=str(binary),
+                **{keyword: str(directory)},
+            )
 
 
 def test_man_section_handles_multi_digit_sections(
@@ -121,7 +102,7 @@ def test_man_section_handles_multi_digit_sections(
     assert module._man_section(Path("mytool")) == "1"
 
 
-def test_normalize_prefix_rejects_escape(
+def test_destination_prefix_rejects_escape(
     tmp_path: Path, load_module: cabc.Callable[[str], object]
 ) -> None:
     """Prevent the install prefix from escaping the pkgroot."""
@@ -130,4 +111,20 @@ def test_normalize_prefix_rejects_escape(
     root.mkdir(parents=True, exist_ok=True)
 
     with pytest.raises(module.ActionError):
-        module._normalize_prefix(root, "../../etc")
+        module._destination_prefix(root, "../../etc")
+
+
+def test_action_manifest_wires_additional_files() -> None:
+    """Expose additional-files and pass it to payload preparation."""
+    action_path = Path(__file__).resolve().parents[1] / "action.yml"
+    manifest = yaml.safe_load(action_path.read_text(encoding="utf-8"))
+
+    assert manifest["inputs"]["additional-files"]["required"] is False
+    step = next(
+        item
+        for item in manifest["runs"]["steps"]
+        if item.get("name") == "Prepare payload root"
+    )
+    assert step["env"]["INPUT_ADDITIONAL_FILES"] == (
+        "${{ inputs['additional-files'] }}"
+    )

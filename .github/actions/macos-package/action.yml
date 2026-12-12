@@ -22,6 +22,13 @@ inputs:
     description: Path to the license file to embed in the package
     required: false
     default: LICENSE
+  additional-files:
+    description: >-
+      Additional files to install beneath the install prefix, as one
+      `source|relative/destination` mapping per line. A source without a
+      destination is installed beneath the prefix under its own filename.
+    required: false
+    default: ""
   include-license-panel:
     description: Show the license panel in the macOS installer UI
     required: false
@@ -79,6 +86,7 @@ runs:
         INPUT_BINARY: ${{ inputs.binary }}
         INPUT_MANPAGE: ${{ inputs.manpage }}
         INPUT_LICENSE_FILE: ${{ inputs['license-file'] }}
+        INPUT_ADDITIONAL_FILES: ${{ inputs['additional-files'] }}
       run: uv run "${{ github.action_path }}/scripts/prepare_payload.py"
     - name: Build component package
       shell: bash

@@ -43,6 +43,8 @@ documents how to use the `install-nixie` action.
   – package inputs and the `additional-files` mapping format.
 - [Migrating to `additional-files` in `linux-packages`](./migrating-to-linux-packages-additional-files.md)
   – add extra package payload such as shell completions.
+- [Migrating to `macos-package` `additional-files`](./migrating-to-macos-package-additional-files.md)
+  – shipping shell completions and other extra payload files in the package.
 - [Migrating to `extra-cargo-args` in `generate-coverage`](./migrating-to-generate-coverage-extra-cargo-args.md)
   – scope Rust coverage to the crate set a workspace's CI actually tests.
 - [`validate-linux-packages` README](../.github/actions/validate-linux-packages/README.md)
@@ -1426,6 +1428,34 @@ The action runs the `polythene` executable it finds on `PATH`, unless
 the executable must already be present on the runner. `polythene-isolate` is
 the distribution name used by this repository's local tooling and tests; the
 Python import package and console script remain `polythene`.
+
+## `macos-package` action
+
+The `macos-package` action builds a macOS installer package from a compiled
+binary and, optionally, a man page and licence. It must run on a macOS runner.
+
+The binary, man page, and licence keep their existing `binary`, `manpage`, and
+`license-file` inputs. Use `additional-files` to install further regular files
+beneath `install-prefix`, such as generated shell completions. Each source must
+be an existing regular file outside the action's `.macos-package` staging paths
+(`pkgroot`, `build`, `Resources`, and `dist.xml`). Supply one mapping per line
+in the form `source|relative/destination`, for example
+`dist/completions/mytool.bash|share/bash-completion/completions/mytool` for a
+Bash completion or `dist/completions/_mytool|share/zsh/site-functions/_mytool`
+for Zsh.
+
+A source with no destination, or an empty destination, is installed beneath the
+prefix under the supplied filename. Destinations are relative to the prefix,
+must name a file rather than a directory, and must not collide with the binary,
+man page, licence, or another additional file. Collision checks follow the
+payload volume's filename rules: a case-only alias is rejected on a
+case-insensitive volume, and a canonically equivalent Unicode name is rejected
+on a normalization-insensitive volume. Staging refuses to overwrite an existing
+payload entry even when those checks do not recognize the alias. Source
+permissions are preserved.
+
+See the [action README](../.github/actions/macos-package/README.md) for the
+full input and output tables.
 
 ## Test timeouts: four tiers, outermost last
 

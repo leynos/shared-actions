@@ -13,6 +13,13 @@ on:
           - install
           - invalid-digest
         default: skip
+      act-submodules-mode:
+        description: Exercise the submodules checkout input under act.
+        type: choice
+        options:
+          - 'false'
+          - recursive
+        default: 'false'
 
 # Default the token to no scopes; jobs opt in explicitly.
 permissions: {}
@@ -29,6 +36,7 @@ jobs:
       paths: "act-test-no-such-dir/"
       base-ref: HEAD
       shard-count: 1
+      submodules: ${{ inputs.act-submodules-mode }}
       install-mdtablefix: >-
         ${{ (inputs.act-mdtablefix-mode == 'install' ||
             inputs.act-mdtablefix-mode == 'invalid-digest') && 'true' || 'false' }}

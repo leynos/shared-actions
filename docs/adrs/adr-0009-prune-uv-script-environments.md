@@ -45,3 +45,13 @@ cache paths or interpreter details.
 - [Developer guide](../developers-guide.md#interpreter-bound-uv-script-environments)
 - [Workflow contract](../../tests/workflows/test_uv_cache_prune.py)
 - [PR #637](https://github.com/leynos/shared-actions/pull/637)
+
+## Addendum: bounded busy retry (2026-12-10)
+
+Setup-uv can still be settling its toolcache `uv` copy when the prune starts,
+so the kernel refuses to execute it with `Text file busy`. The script retries
+only that diagnostic, bounded by `PRUNE_UV_ATTEMPTS` (default 3) and
+`PRUNE_UV_RETRY_DELAY` (default 2), and returns uv's real exit status when the
+budget is exhausted. Any other uv failure returns immediately.
+`workflow_scripts/tests/test_prune_uv_cache_script.py` covers those cases. This
+addendum records the change; the accepted decision above is unchanged.

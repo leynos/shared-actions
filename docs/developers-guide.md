@@ -1060,10 +1060,18 @@ restored earlier by its caller also runs
 [`prune_uv_cache.sh`](../.github/scripts/prune_uv_cache.sh) after setup-uv and
 before its first uv command. Direct workflow lanes use the same script. It
 emits one bounded `uv-cache-prune.outcome=success|failure` metric to the job
-log and summary; a prune failure keeps uv's exit status. The repository
-contract and the script's success and failure behaviour are covered by
-[`test_uv_cache_prune.py`](../tests/workflows/test_uv_cache_prune.py). See
-[ADR 0009](adrs/adr-0009-prune-uv-script-environments.md) for the cache policy.
+log and summary; a prune failure keeps uv's exit status. The script retries
+only the transient `Text file busy` case, which appears when setup-uv's
+toolcache copy is still settling: `PRUNE_UV_ATTEMPTS` (default 3) and
+`PRUNE_UV_RETRY_DELAY` (default 2) bound the retries, any other uv failure
+returns immediately, and an exhausted budget exits with uv's real status. The
+repository contract and the script's success and failure behaviour are covered
+by [`test_uv_cache_prune.py`](../tests/workflows/test_uv_cache_prune.py), and
+[`test_prune_uv_cache_script.py`](../workflow_scripts/tests/test_prune_uv_cache_script.py)
+covers the retry, the immediate failure, the exhausted budget and a uv exit 75
+that is not a retry signal. See
+[ADR 0009](adrs/adr-0009-prune-uv-script-environments.md) for the cache policy
+and its dated retry addendum.
 
 The compiler cache is a separate boundary. `cache-provider` governs the Cargo
 and uv archives only; which service sccache writes to is selected by runner, as
@@ -3035,6 +3043,30 @@ Internals for maintainers:
   `test_mutation_cargo_install_mdtablefix.py` contract checks the inputs and
   ordering, while `tests/workflows/test_mutation_workflows.py` exercises the
   opt-in, opt-out and input-failure paths under `act`.
+- `submodules` is a string defaulting to `'false'`, because
+  `actions/checkout` accepts `true`, `false` or `recursive`; the `detect` and
+  `mutants` caller checkouts forward it verbatim. It lets a caller whose build
+  graph includes a git submodule populate it before the unmutated baseline
+  builds. Submodules remain bound to the caller's `github.token`; a private
+  secondary repository needs its own checkout and credentials.
+  `workflow_scripts/tests/test_mutation_workflow_submodules.py` pins the input
+  declaration and both caller checkouts (job set, `actions/checkout` identity,
+  forwarded expression); that shape contract, not the act case, is the
+  forwarding evidence. `tests/workflows/test_mutation_workflows.py` exercises
+  only the workflow-call boundary under `act`. Act bind-mounts the checkout, so
+  it cannot clone a real submodule; the populated submodule and the baseline
+  build remain a caller-canary check. `test_mutation_workflow_shape.py` keeps
+  only the workflow-source relocation contract.
+- The workflow shape contracts are split by responsibility over the shared
+  `workflow_scripts/tests/_mutation_workflow_test_support.py` parser:
+  `test_mutation_workflow_shape.py` covers workflow-source relocation,
+  `test_mutation_workflow_preflight.py` the environment preflight wiring and
+  `allow-no-mutants`, `test_mutation_workflow_setup_rust_pin.py` the Setup Rust
+  pin, `test_mutation_workflow_submodules.py` the caller checkout input, and
+  `test_mutation_workflow_cargo_mutants_install.py` the `--locked` install
+  contract. New workflow contracts parse through
+  `tests/workflows/workflow_yaml.py` (`load_workflow`), which refuses duplicate
+  keys, rather than `yaml.safe_load`.
 - All non-trivial logic lives in `workflow_scripts/` helper scripts
   (Cyclopts, `INPUT_*` environment configuration, plumbum):
   `mutation_detect_changes.py` (change-detection guard and shard-matrix
@@ -3111,6 +3143,10 @@ Internals for maintainers:
   (`tests/workflows/test_mutation_workflows.py`) exercise the change-detection
   skip path end-to-end; the mutation-run path cannot be act-tested because stub
   binaries cannot be injected onto a `workflow_call` job's `PATH`.
+  `test-mutation-cargo.yml` also declares `act-submodules-mode` and forwards it
+  to the reusable workflow's `submodules` input. That case exercises only the
+  workflow-call boundary: act bind-mounts the checkout, so it cannot clone a
+  real submodule.
 - Workflow-source resolution lives in the
   `.github/actions/resolve-workflow-source` composite action (see its README).
   Because that action performs the SHA resolution itself, the reusable
@@ -3924,11 +3960,17 @@ install. When the accepted provider names change, update both manifests and
 their guards together.
 
 The nested pin is a `main` revision rather than the `setup-rust-v1` tag,
-because that tag predates the two inputs. When bumping it, confirm the target
-revision still declares them, update `EXPECTED_SETUP_RUST_SHA` in
+because that tag predates the cache inputs. When bumping it, confirm the target
+revision still declares `cache-provider` and `use-sccache`, update
+`EXPECTED_SETUP_RUST_SHA` in
 [`test_setup_rust_reference.py`](../.github/actions/rust-build-release/tests/test_setup_rust_reference.py)
 in the same change, and prefer the tagged commit once `setup-rust-v1` moves
 past the current pin.
+
+The current pin is a bootstrap: it names the head of the pull request that adds
+the shared `unzip` fallback to `install_binstall.sh`, because the Windows
+gnullvm job installs cargo-binstall through this reference and fails without
+it. A follow-up repins to that pull request's merge commit once it lands.
 
 The current `rust-build-release` pin also carries two uv-cache prune controls:
 its `setup-uv` step sets `prune-cache: true`, and it runs restore-time

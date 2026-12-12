@@ -276,20 +276,298 @@ def test_pinned_revision_never_saves_a_script_environment() -> None:
     )
 
 
-def _runs_uv_cache_prune(step_script: str) -> bool:
+#: A shell command that executes the shared prune script. The command word
+#: must start the line or follow a shell separator, so merely printing the
+#: script's name (`echo prune_uv_cache.sh`) is not evidence of delegation.
+_PRUNE_DELEGATION = re.compile(
+    r"(?:^|[;&|]\s*)(?:bash|sh|source|\.)\s+[^\n]*\bprune_uv_cache\.sh\b"
+)
+
+#: The prune command as a word sequence. A line that only prints it, such as
+#: `echo "uv cache prune"`, contains the words but does not run the command.
+_UV_PRUNE_COMMAND = re.compile(r"\buv\s+cache\s+prune\b")
+
+#: Words that can immediately precede a command they run. A match whose
+#: prefix ends in one of these is a call site rather than a mention.
+_COMMAND_KEYWORDS = frozenset(
+    {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "("}
+)
+
+
+def _executable_lines(text: str) -> list[str]:
+    """Return non-blank lines of *text* that are not comments."""
+    return [
+        stripped
+        for line in text.splitlines()
+        if (stripped := line.strip()) and not stripped.startswith("#")
+    ]
+
+
+def _delegates_to_prune_script(run: str) -> bool:
+    """Return whether *run* executes the shared prune script."""
+    return any(_PRUNE_DELEGATION.search(line) for line in _executable_lines(run))
+
+
+#: The lexer mode a quote character enters.
+_QUOTE_MODES = {"'": "single", '"': "double"}
+
+#: Characters after which a `#` starts a comment rather than a word.
+_COMMENT_PRECEDERS = frozenset(" \t;|&(")
+
+#: Each mode is ("code", closing token or None), ("single", "'") or
+#: ("double", '"'). A command substitution inside double quotes pushes a
+#: nested "code" mode so its contents count as code until the closer.
+_ModeStack = list[tuple[str, str | None]]
+
+
+def _starts_comment(line: str, index: int) -> bool:
+    """Return whether the `#` at *index* starts a shell comment."""
+    if line[index] != "#":
+        return False
+    if index == 0:
+        return True
+    return line[index - 1] in _COMMENT_PRECEDERS
+
+
+def _scan_single(
+    line: str, index: int, _terminator: str | None, modes: _ModeStack
+) -> int:
+    """Consume one character of single-quoted text."""
+    if line[index] == "'":
+        modes.pop()
+    return index + 1
+
+
+def _scan_substitution(line: str, index: int, modes: _ModeStack) -> int | None:
+    """Enter a command substitution at *index*, or return None."""
+    if line.startswith("$(", index):
+        modes.append(("code", ")"))
+        return index + 2
+    if line[index] == "`":
+        modes.append(("code", "`"))
+        return index + 1
+    return None
+
+
+def _closes_substitution(char: str, terminator: str | None) -> bool:
+    """Return whether *char* closes the current code mode."""
+    return terminator is not None and char == terminator
+
+
+def _opens_nested_group(char: str, terminator: str | None) -> bool:
+    """Return whether *char* opens a parenthesized group in a substitution."""
+    return terminator == ")" and char == "("
+
+
+def _scan_double(
+    line: str, index: int, _terminator: str | None, modes: _ModeStack
+) -> int:
+    """Consume one token of double-quoted text."""
+    char = line[index]
+    if char == "\\":
+        return index + 2
+    if char == '"':
+        modes.pop()
+        return index + 1
+    entered = _scan_substitution(line, index, modes)
+    if entered is not None:
+        return entered
+    return index + 1
+
+
+def _scan_code(line: str, index: int, terminator: str | None, modes: _ModeStack) -> int:
+    """Consume one token of shell code, or return -1 at a comment."""
+    char = line[index]
+    if _closes_substitution(char, terminator):
+        modes.pop()
+        return index + 1
+    if char in _QUOTE_MODES:
+        modes.append((_QUOTE_MODES[char], char))
+        return index + 1
+    entered = _scan_substitution(line, index, modes)
+    if entered is not None:
+        return entered
+    if _opens_nested_group(char, terminator):
+        modes.append(("code", ")"))
+        return index + 1
+    if char == "\\":
+        return index + 2
+    if _starts_comment(line, index):
+        return -1
+    return index + 1
+
+
+_SCANNERS = {
+    "single": _scan_single,
+    "double": _scan_double,
+    "code": _scan_code,
+}
+
+
+def _is_shell_code(line: str, offset: int) -> bool:
+    """Return whether *offset* in *line* is shell code rather than quoted text.
+
+    Single-quoted text is never code. Inside double quotes only a command
+    substitution still runs, so `$(...)` and backticks there are code while
+    the surrounding literal is not. A `#` at a word boundary starts a comment,
+    so nothing after it is code.
+    """
+    modes: _ModeStack = [("code", None)]
+    index = 0
+    while index < offset:
+        mode, terminator = modes[-1]
+        index = _SCANNERS[mode](line, index, terminator, modes)
+        if index < 0:
+            return False
+    return modes[-1][0] == "code"
+
+
+#: Characters that end a command and begin the next one.
+_SEPARATOR_ENDINGS = (";", "&", "|", "{", "$(", "`")
+
+
+def _is_escaped(line: str, index: int) -> bool:
+    """Return whether the character at *index* is escaped by a backslash."""
+    backslashes = 0
+    probe = index - 1
+    while probe >= 0 and line[probe] == "\\":
+        backslashes += 1
+        probe -= 1
+    return backslashes % 2 == 1
+
+
+def _separator_ends(prefix: str) -> bool:
+    """Return whether *prefix* ends where a command may begin."""
+    if not prefix:
+        return True
+    if not prefix.endswith(_SEPARATOR_ENDINGS):
+        return False
+    return not _is_escaped(prefix, len(prefix) - 1)
+
+
+def _trailing_keyword_begins_command(prefix: str) -> bool:
+    """Return whether the words ending *prefix* put a command after them.
+
+    A keyword such as `if` only introduces a command when it is itself in
+    command position. `echo then` ends with a keyword, but that keyword is an
+    argument, so the following word is an argument too. Walk back over the
+    trailing keyword chain until a separator or a non-keyword word decides it.
+    """
+    words = prefix.split()
+    end = len(prefix)
+    for word in reversed(words):
+        index = prefix.rfind(word, 0, end)
+        if word not in _COMMAND_KEYWORDS:
+            return False
+        if _separator_ends(prefix[:index].rstrip()):
+            return True
+        end = index
+    return False
+
+
+def _line_runs_prune_command(line: str) -> bool:
+    """Return whether *line* runs `uv cache prune` at command position.
+
+    A mention in an argument list is not a call, whether unquoted
+    (`echo uv cache prune`), double-quoted (`echo "uv cache prune"`) or
+    single-quoted. A match that is shell code counts when it starts the line,
+    follows a shell separator or a command substitution opener, or follows a
+    keyword that is itself in command position; a separator inside quotes does
+    not count.
+    """
+    for match in _UV_PRUNE_COMMAND.finditer(line):
+        if not _is_shell_code(line, match.start()):
+            continue
+        prefix = line[: match.start()].rstrip()
+        if _separator_ends(prefix):
+            return True
+        if _trailing_keyword_begins_command(prefix):
+            return True
+    return False
+
+
+def _script_runs_prune(script: str) -> bool:
+    """Return whether *script* executes `uv cache prune` somewhere."""
+    return any(_line_runs_prune_command(line) for line in _executable_lines(script))
+
+
+def _prune_script_at_pin() -> str:
+    """Return the shared prune script's content at the pinned revision."""
+    blob = _git("show", f"{_pinned_sha()}:.github/scripts/prune_uv_cache.sh")
+    assert blob.returncode == 0, blob.stderr
+    return blob.stdout
+
+
+def _runs_uv_cache_prune(step_script: str, script: str) -> bool:
     """Return whether a prune step runs `uv cache prune`, inline or via its script.
 
     Later revisions move the command into `.github/scripts/prune_uv_cache.sh`,
-    so a step that only calls that script is judged by the script's content at
-    the pinned revision.
+    so a step that only calls that script is judged by *script*, the shared
+    script's content at the pinned revision. Comments and `echo` lines do not
+    count: an executable call site is the evidence.
     """
-    if any(line.strip() == "uv cache prune" for line in step_script.splitlines()):
+    if _script_runs_prune(step_script):
         return True
-    if "prune_uv_cache.sh" not in step_script:
-        return False
-    blob = _git("show", f"{_pinned_sha()}:.github/scripts/prune_uv_cache.sh")
-    assert blob.returncode == 0, blob.stderr
-    return "uv cache prune" in blob.stdout
+    return _delegates_to_prune_script(step_script) and _script_runs_prune(script)
+
+
+def test_a_run_that_only_echoes_the_prune_script_is_refused() -> None:
+    """Printing the script's name must not pass the delegation contract."""
+    assert not _runs_uv_cache_prune("echo prune_uv_cache.sh", "uv cache prune")
+
+
+def test_a_run_that_only_prints_uv_cache_prune_is_refused() -> None:
+    """A printed command is not an inline call site."""
+    assert not _runs_uv_cache_prune('echo "uv cache prune"', "echo 'none'")
+    assert not _runs_uv_cache_prune("echo 'uv cache prune'", "echo 'none'")
+    assert not _runs_uv_cache_prune("echo uv cache prune", "echo 'none'")
+
+
+def test_a_quoted_separator_does_not_make_a_printed_command_a_call() -> None:
+    """A separator inside quotes is literal text, not a command boundary."""
+    printed = 'echo "Pruning; uv cache prune"'
+
+    assert not _runs_uv_cache_prune(printed, "echo 'none'")
+
+
+def test_a_keyword_argument_does_not_make_a_printed_command_a_call() -> None:
+    """A keyword used as an argument does not introduce a command."""
+    assert not _runs_uv_cache_prune("echo then uv cache prune", "echo 'none'")
+    assert not _runs_uv_cache_prune("echo if uv cache prune", "echo 'none'")
+
+
+def test_an_escaped_separator_does_not_make_a_printed_command_a_call() -> None:
+    """An escaped separator is literal text, not a command boundary."""
+    assert not _runs_uv_cache_prune(r"echo \; uv cache prune", "echo 'none'")
+    assert not _runs_uv_cache_prune(r"echo \; then uv cache prune", "echo 'none'")
+
+
+def test_a_delegated_script_that_only_prints_uv_cache_prune_is_refused() -> None:
+    """A delegated script that only prints the command prunes nothing."""
+    step = 'bash "${{ github.action_path }}/../../scripts/prune_uv_cache.sh"'
+    assert not _runs_uv_cache_prune(step, 'echo "uv cache prune"')
+    assert not _runs_uv_cache_prune(step, 'echo "Pruning; uv cache prune"')
+    assert not _runs_uv_cache_prune(step, "echo then uv cache prune")
+    assert not _runs_uv_cache_prune(step, r"echo \; uv cache prune")
+
+
+def test_a_commented_out_prune_command_is_refused() -> None:
+    """Text after a word-boundary `#` is a comment, not a call."""
+    assert not _runs_uv_cache_prune("echo done # uv cache prune", "echo 'none'")
+
+
+def test_inline_and_delegated_prune_commands_are_accepted() -> None:
+    """Genuine inline and delegated call sites still pass."""
+    script = "if uv cache prune; then :; fi"
+    delegated = "bash .github/scripts/prune_uv_cache.sh"
+
+    assert _runs_uv_cache_prune("uv cache prune --ci", "echo 'none'")
+    assert _runs_uv_cache_prune('output="$(uv cache prune 2>&1)"', "echo 'none'")
+    assert _runs_uv_cache_prune('echo "$(uv cache prune)"', "echo 'none'")
+    assert _runs_uv_cache_prune('echo "done"; uv cache prune', "echo 'none'")
+    assert _runs_uv_cache_prune(r"echo \;; uv cache prune", "echo 'none'")
+    assert _runs_uv_cache_prune("if ! uv cache prune; then :; fi", "echo 'none'")
+    assert _runs_uv_cache_prune(delegated, script)
 
 
 def test_pinned_revision_prunes_before_its_first_script() -> None:
@@ -307,7 +585,7 @@ def test_pinned_revision_prunes_before_its_first_script() -> None:
     prune_index = names.index(UV_PRUNE_STEP)
     prune_script = steps[prune_index].get("run")
     assert isinstance(prune_script, str)
-    assert _runs_uv_cache_prune(prune_script), (
+    assert _runs_uv_cache_prune(prune_script, _prune_script_at_pin()), (
         f"pinned prune step does not run `uv cache prune`: {prune_script!r}"
     )
     first_script = next(

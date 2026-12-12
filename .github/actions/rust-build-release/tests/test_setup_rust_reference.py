@@ -308,14 +308,82 @@ def _delegates_to_prune_script(run: str) -> bool:
     return any(_PRUNE_DELEGATION.search(line) for line in _executable_lines(run))
 
 
+def _is_shell_code(line: str, offset: int) -> bool:
+    """Return whether *offset* in *line* is shell code rather than quoted text.
+
+    Single-quoted text is never code. Inside double quotes only a command
+    substitution still runs, so `$(...)` and backticks there are code while
+    the surrounding literal is not. A `#` at a word boundary starts a comment,
+    so nothing after it is code.
+    """
+    # Each entry is ("code", closing token or None), ("single", "'") or
+    # ("double", '"'). A substitution inside double quotes pushes a nested
+    # "code" mode so its contents count as code until the closer.
+    modes: list[tuple[str, str | None]] = [("code", None)]
+    index = 0
+    while index < offset:
+        mode, terminator = modes[-1]
+        char = line[index]
+        if mode == "single":
+            if char == "'":
+                modes.pop()
+            index += 1
+        elif mode == "double":
+            if char == "\\":
+                index += 2
+            elif char == '"':
+                modes.pop()
+                index += 1
+            elif line.startswith("$(", index):
+                modes.append(("code", ")"))
+                index += 2
+            elif char == "`":
+                modes.append(("code", "`"))
+                index += 1
+            else:
+                index += 1
+        elif terminator is not None and char == terminator:
+            modes.pop()
+            index += 1
+        elif char == "'":
+            modes.append(("single", "'"))
+            index += 1
+        elif char == '"':
+            modes.append(("double", '"'))
+            index += 1
+        elif line.startswith("$(", index):
+            # The contents are code either way, so the state is unchanged.
+            index += 2
+        elif char == "`":
+            modes.append(("code", "`"))
+            index += 1
+        elif terminator == ")" and char == "(":
+            # A nested parenthesized group inside a substitution.
+            modes.append(("code", ")"))
+            index += 1
+        elif char == "\\":
+            index += 2
+        elif char == "#" and (
+            index == 0 or line[index - 1].isspace() or line[index - 1] in ";|&("
+        ):
+            return False
+        else:
+            index += 1
+    return modes[-1][0] == "code"
+
+
 def _line_runs_prune_command(line: str) -> bool:
     """Return whether *line* runs `uv cache prune` at command position.
 
-    A mention in an argument list (`echo "uv cache prune"`) is not a call.
-    A match counts when it starts the line, follows a shell separator or a
-    command substitution opener, or follows a keyword such as `if`.
+    A mention in an argument list is not a call, whether unquoted
+    (`echo uv cache prune`), double-quoted (`echo "uv cache prune"`) or
+    single-quoted. A match that is shell code counts when it starts the line,
+    follows a shell separator or a command substitution opener, or follows a
+    keyword such as `if`; a separator inside quotes does not count.
     """
     for match in _UV_PRUNE_COMMAND.finditer(line):
+        if not _is_shell_code(line, match.start()):
+            continue
         prefix = line[: match.start()].rstrip()
         if not prefix or prefix.endswith((";", "&", "|", "{", "$(")):
             return True
@@ -357,12 +425,27 @@ def test_a_run_that_only_echoes_the_prune_script_is_refused() -> None:
 def test_a_run_that_only_prints_uv_cache_prune_is_refused() -> None:
     """A printed command is not an inline call site."""
     assert not _runs_uv_cache_prune('echo "uv cache prune"', "echo 'none'")
+    assert not _runs_uv_cache_prune("echo 'uv cache prune'", "echo 'none'")
+    assert not _runs_uv_cache_prune("echo uv cache prune", "echo 'none'")
+
+
+def test_a_quoted_separator_does_not_make_a_printed_command_a_call() -> None:
+    """A separator inside quotes is literal text, not a command boundary."""
+    printed = 'echo "Pruning; uv cache prune"'
+
+    assert not _runs_uv_cache_prune(printed, "echo 'none'")
 
 
 def test_a_delegated_script_that_only_prints_uv_cache_prune_is_refused() -> None:
     """A delegated script that only prints the command prunes nothing."""
     step = 'bash "${{ github.action_path }}/../../scripts/prune_uv_cache.sh"'
     assert not _runs_uv_cache_prune(step, 'echo "uv cache prune"')
+    assert not _runs_uv_cache_prune(step, 'echo "Pruning; uv cache prune"')
+
+
+def test_a_commented_out_prune_command_is_refused() -> None:
+    """Text after a word-boundary `#` is a comment, not a call."""
+    assert not _runs_uv_cache_prune("echo done # uv cache prune", "echo 'none'")
 
 
 def test_inline_and_delegated_prune_commands_are_accepted() -> None:
@@ -372,6 +455,8 @@ def test_inline_and_delegated_prune_commands_are_accepted() -> None:
 
     assert _runs_uv_cache_prune("uv cache prune --ci", "echo 'none'")
     assert _runs_uv_cache_prune('output="$(uv cache prune 2>&1)"', "echo 'none'")
+    assert _runs_uv_cache_prune('echo "$(uv cache prune)"', "echo 'none'")
+    assert _runs_uv_cache_prune('echo "done"; uv cache prune', "echo 'none'")
     assert _runs_uv_cache_prune(delegated, script)
 
 

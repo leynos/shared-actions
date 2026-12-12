@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import errno
 import os
-import pathlib
 import sys
 import typing as typ
 
@@ -214,6 +213,7 @@ def test_names_dist_xml_entry_accepts_separate_entry(
 ) -> None:
     """Treat a separately listed hard link as its own directory entry."""
     guard = load_module("_staging_guard")
+    inspection_module = load_module("_filesystem_inspection")
     work = tmp_path / ".macos-package"
     work.mkdir()
     dist_xml = work / "dist.xml"
@@ -223,13 +223,44 @@ def test_names_dist_xml_entry_accepts_separate_entry(
         os.link(dist_xml, hard_link)
     except OSError:
         pytest.skip("hard links are unavailable on this filesystem")
+    inspection = inspection_module.VolumeInspection(scratch=work)
 
-    assert guard._names_dist_xml_entry(dist_xml, dist_xml, scratch=work), (
+    assert guard._names_dist_xml_entry(dist_xml, dist_xml, inspection), (
         f"{dist_xml} should name the dist.xml entry"
     )
-    assert not guard._names_dist_xml_entry(hard_link, dist_xml, scratch=work), (
+    assert not guard._names_dist_xml_entry(hard_link, dist_xml, inspection), (
         f"{hard_link} is a separate directory entry and should be accepted"
     )
+
+
+def test_reject_staging_sources_leaves_staging_root_unchanged(
+    tmp_path: Path,
+    load_module: cabc.Callable[[str], object],
+) -> None:
+    """Leave the staging root unchanged when the guard accepts a source."""
+    guard = load_module("_staging_guard")
+    inspection_module = load_module("_filesystem_inspection")
+    work = tmp_path / ".macos-package"
+    work.mkdir()
+    dist_xml = work / "dist.xml"
+    dist_xml.write_text("distribution", encoding="utf-8")
+    hard_link = work / "hard.xml"
+    try:
+        os.link(dist_xml, hard_link)
+    except OSError:
+        pytest.skip("hard links are unavailable on this filesystem")
+    source = tmp_path / "source"
+    source.write_text("source", encoding="utf-8")
+    before = sorted(entry.name for entry in work.iterdir())
+
+    guard.reject_staging_sources(
+        [(str(hard_link), ""), (str(source), "")],
+        work,
+        inspection_module.VolumeInspection(scratch=work),
+    )
+
+    after = sorted(entry.name for entry in work.iterdir())
+    assert after == before, f"the guard changed the staging root: {before} -> {after}"
 
 
 @pytest.mark.parametrize(
@@ -463,6 +494,7 @@ def test_prepare_payload_fails_before_reset_when_probe_fails(
 ) -> None:
     """Report probe lookup failures and leave the reset entry in place."""
     module = payload_env.module
+    inspection_module = payload_env.load_module("_filesystem_inspection")
     tmp_path = payload_env.tmp_path
     work = tmp_path / ".macos-package"
     work.mkdir()
@@ -475,15 +507,17 @@ def test_prepare_payload_fails_before_reset_when_probe_fails(
         pytest.skip("hard links are unavailable on this filesystem")
     binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
 
-    original_lstat = pathlib.Path.lstat
+    class _FailingInspection(inspection_module.VolumeInspection):
+        """Inspection stub that fails the name-equivalence probe."""
 
-    def _failing_lstat(self: pathlib.Path) -> os.stat_result:
-        """Raise the injected error for the probe lookup only."""
-        if self.name == hard_link.name and self.parent.parent == work:
-            raise error
-        return original_lstat(self)
+        def lstat(self, path: Path) -> object:
+            """Raise the injected error for the probe lookup only."""
+            if path.name == hard_link.name and path.parent.parent == work:
+                msg = f"Could not inspect additional file source path {path}: {error}"
+                raise module.ActionError(msg)
+            return super().lstat(path)
 
-    payload_env.monkeypatch.setattr(pathlib.Path, "lstat", _failing_lstat)
+    payload_env.monkeypatch.setattr(module, "VolumeInspection", _FailingInspection)
 
     with pytest.raises(module.ActionError, match="Could not inspect"):
         module.main(

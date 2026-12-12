@@ -282,12 +282,13 @@ per line.
    back to the supplied source basename, taken before symlink resolution.
 2. Require each source to be an existing regular file outside the action
    staging paths (`pkgroot`, `build`, `Resources`, and `dist.xml`). The
-   `_staging_guard` module resolves every ancestor, symlink hop and hop
-   ancestor. Traversal keys pair each candidate's resolved parent directory
-   with its raw final component, and the link walk is bounded, so relative
-   cycles terminate without letting a differently spelled hop skip examination.
-   Reset directories are compared by directory-entry identity without following
-   a final symlink, and `dist.xml` is matched by its resolved parent directory
+   `_staging_guard` policy module calls an injected `_filesystem_inspection`
+   boundary to resolve every ancestor, symlink hop and hop ancestor. Traversal
+   keys pair each candidate's resolved parent directory with its raw final
+   component, and the link walk is bounded, so relative cycles terminate
+   without letting a differently spelled hop skip examination. Reset
+   directories are compared by directory-entry identity without following a
+   final symlink, and `dist.xml` is matched by its resolved parent directory
    plus the directory's own entry list, so a spelling the volume treats as the
    same entry is rejected while a separately named hard link is not. A case or
    directory alias therefore cannot hide the source, while a reset that unlinks
@@ -315,9 +316,9 @@ composed/decomposed alias cannot overwrite a staged file on APFS. When the
 volume compares code points individually, a character whose lowercase form is
 longer keeps its original spelling, so distinct names such as `Straße` and
 `Strasse` remain distinct. A key match under `normalize_unicode` is only a
-candidate duplicate: `paths_equivalent_on_volume()` recreates one destination
-in a scratch directory on the payload volume and confirms the other names the
-same entry before rejecting the mapping. Staging also refuses to copy onto an
+candidate duplicate: `probe_paths_equivalent()` recreates one destination in a
+scratch directory on the payload volume and confirms the other names the same
+entry before rejecting the mapping. Staging also refuses to copy onto an
 existing payload entry, so a volume rule that the comparison keys do not model
 cannot silently replace the binary, manual page, licence, or an earlier extra.
 The macOS `rust-toy-app` lane expands the built product package with

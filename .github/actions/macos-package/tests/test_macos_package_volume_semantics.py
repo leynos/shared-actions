@@ -30,6 +30,16 @@ class _VolumeCollisionCase:
     case_sensitive_only: bool
 
 
+class _EquatingInspection:
+    """Inspection stub that reports every destination pair as equivalent."""
+
+    def probe_paths_equivalent(
+        self, first: Path, second: Path, *, prefix: Path
+    ) -> bool:
+        """Return whether the pair is equivalent; always true here."""
+        return True
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -71,7 +81,6 @@ class _VolumeCollisionCase:
 def test_validate_additional_conflicts_honours_volume_semantics(
     tmp_path: Path,
     load_module: cabc.Callable[[str], object],
-    monkeypatch: pytest.MonkeyPatch,
     case: _VolumeCollisionCase,
 ) -> None:
     """Compare aliases only when the volume treats them as the same file."""
@@ -88,16 +97,16 @@ def test_validate_additional_conflicts_honours_volume_semantics(
         for index, destination in enumerate(case.destinations)
     ]
     reserved = {prefix / path: "binary" for path in case.reserved}
-    monkeypatch.setattr(module, "paths_equivalent_on_volume", lambda *_, **__: True)
     permissive = volumes.VolumeSemantics(ignore_case=False, normalize_unicode=False)
     enforcing = volumes.VolumeSemantics(
         ignore_case=case.ignore_case, normalize_unicode=case.normalize_unicode
     )
+    inspection = _EquatingInspection()
     permissive_context = module._ConflictContext(
-        semantics=permissive, prefix=prefix, scratch=tmp_path
+        semantics=permissive, prefix=prefix, inspection=inspection
     )
     enforcing_context = module._ConflictContext(
-        semantics=enforcing, prefix=prefix, scratch=tmp_path
+        semantics=enforcing, prefix=prefix, inspection=inspection
     )
 
     module._validate_additional_conflicts(extras, reserved, permissive_context)
@@ -106,22 +115,74 @@ def test_validate_additional_conflicts_honours_volume_semantics(
         module._validate_additional_conflicts(extras, reserved, enforcing_context)
 
 
-def test_paths_equivalent_on_volume_confirms_entries(
+@pytest.mark.parametrize(
+    ("equivalent", "rejected"),
+    [
+        pytest.param(True, True, id="same-ancestor"),
+        pytest.param(False, False, id="distinct-ancestor"),
+    ],
+)
+def test_validate_additional_conflicts_confirms_nested_ancestors(
     tmp_path: Path,
-    volume_module: object,
+    load_module: cabc.Callable[[str], object],
+    equivalent: bool,  # noqa: FBT001 - parametrized flag.
+    rejected: bool,  # noqa: FBT001 - parametrized flag.
+) -> None:
+    """Reject a nested pair only when the volume equates the ancestor."""
+    module = load_module("prepare_payload")
+    volumes = load_module("_volume_semantics")
+    prefix = tmp_path / "pkgroot"
+
+    class _NestedInspection:
+        """Inspection stub reporting one ancestor-equivalence answer."""
+
+        def probe_paths_equivalent(
+            self, first: Path, second: Path, *, prefix: Path
+        ) -> bool:
+            """Return the parametrized ancestor-equivalence answer."""
+            return equivalent
+
+    extras = [
+        module._AdditionalFile(
+            source=tmp_path / "first",
+            destination=prefix / "share" / "Foo",
+        ),
+        module._AdditionalFile(
+            source=tmp_path / "second",
+            destination=prefix / "share" / "foo" / "file",
+        ),
+    ]
+    semantics = volumes.VolumeSemantics(ignore_case=True, normalize_unicode=True)
+    context = module._ConflictContext(
+        semantics=semantics,
+        prefix=prefix,
+        inspection=_NestedInspection(),
+    )
+
+    if rejected:
+        with pytest.raises(module.ActionError, match="conflicts with another"):
+            module._validate_additional_conflicts(extras, {}, context)
+    else:
+        module._validate_additional_conflicts(extras, {}, context)
+
+
+def test_probe_paths_equivalent_confirms_entries(
+    tmp_path: Path,
+    load_module: cabc.Callable[[str], object],
 ) -> None:
     """Confirm a duplicate only when the volume equates the destinations."""
-    module = volume_module
+    inspection_module = load_module("_filesystem_inspection")
+    inspection = inspection_module.VolumeInspection(scratch=tmp_path)
     prefix = tmp_path / "pkgroot"
     first = prefix / "share" / "first"
     second = prefix / "share" / "second"
 
-    assert module.paths_equivalent_on_volume(
-        first, first, prefix=prefix, scratch=tmp_path
-    ), "a destination should be equivalent to itself"
-    assert not module.paths_equivalent_on_volume(
-        first, second, prefix=prefix, scratch=tmp_path
-    ), "distinct destinations should not be equivalent on this volume"
+    assert inspection.probe_paths_equivalent(first, first, prefix=prefix), (
+        "a destination should be equivalent to itself"
+    )
+    assert not inspection.probe_paths_equivalent(first, second, prefix=prefix), (
+        "distinct destinations should not be equivalent on this volume"
+    )
 
 
 def test_volume_semantics_probe_leaves_no_probe_file(

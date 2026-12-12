@@ -50,6 +50,7 @@ def load_module(monkeypatch: pytest.MonkeyPatch) -> cabc.Callable[[str], object]
             module_name,
             name,
             "_utils",
+            "_filesystem_inspection",
             "_staging_guard",
             "_volume_semantics",
         ):

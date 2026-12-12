@@ -31,6 +31,7 @@ import shutil
 import typing as typ
 from pathlib import Path, PurePosixPath
 
+from _filesystem_inspection import VolumeInspection
 from _staging_guard import reject_staging_sources
 from _utils import (
     ActionError,
@@ -41,11 +42,7 @@ from _utils import (
     remove_file,
     run_app,
 )
-from _volume_semantics import (
-    comparison_path,
-    paths_equivalent_on_volume,
-    probe_volume_semantics_in_scratch,
-)
+from _volume_semantics import comparison_path, probe_volume_semantics_in_scratch
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -201,15 +198,33 @@ class _ConflictContext:
 
     semantics: VolumeSemantics
     prefix: Path
-    scratch: Path
+    inspection: VolumeInspection
 
     def equivalent(self, first: Path, second: Path) -> bool:
         """Return whether the volume treats two destinations as one file."""
         if not self.semantics.normalize_unicode:
             return True
-        return paths_equivalent_on_volume(
-            first, second, prefix=self.prefix, scratch=self.scratch
-        )
+        return self.inspection.probe_paths_equivalent(first, second, prefix=self.prefix)
+
+
+def _nested_entries_collide(
+    first: Path, second: Path, context: _ConflictContext
+) -> bool:
+    """Return whether nested destinations share the same ancestor entry."""
+    first_parts = first.relative_to(context.prefix).parts
+    second_parts = second.relative_to(context.prefix).parts
+    if len(first_parts) == len(second_parts) or not context.semantics.normalize_unicode:
+        return True
+    shallow, shallow_parts, deep = (
+        (first, first_parts, second)
+        if len(first_parts) < len(second_parts)
+        else (second, second_parts, first)
+    )
+    deep_parts = deep.relative_to(context.prefix).parts
+    ancestor = context.prefix.joinpath(*deep_parts[: len(shallow_parts)])
+    return context.inspection.probe_paths_equivalent(
+        shallow, ancestor, prefix=context.prefix
+    )
 
 
 def _reject_staged_destination(
@@ -221,7 +236,9 @@ def _reject_staged_destination(
     """Reject a destination that aliases or nests with a staged extra."""
     for other_key, other in staged:
         if destination != other_key:
-            if _paths_overlap(destination, other_key):
+            if _paths_overlap(destination, other_key) and _nested_entries_collide(
+                extra.destination, other.destination, context
+            ):
                 msg = (
                     "Additional file destination conflicts with another "
                     f"additional file: {extra.destination} and "
@@ -247,8 +264,12 @@ def _reject_reserved_destination(
     for reserved_key, (reserved_path, description) in reserved_lookup.items():
         if destination == reserved_key:
             collision = context.equivalent(extra.destination, reserved_path)
+        elif _paths_overlap(destination, reserved_key):
+            collision = _nested_entries_collide(
+                extra.destination, reserved_path, context
+            )
         else:
-            collision = _paths_overlap(destination, reserved_key)
+            collision = False
         if collision:
             msg = (
                 f"Additional file destination {extra.destination} collides "
@@ -446,7 +467,8 @@ def main(
 
     specs = _split_additional_specs(additional_files)
     semantics = probe_volume_semantics_in_scratch(work_dir) if specs else None
-    reject_staging_sources(specs, work_dir.resolve())
+    inspection = VolumeInspection(scratch=work_dir)
+    reject_staging_sources(specs, work_dir.resolve(), inspection)
 
     _reset_staging_dirs(root, build_dir, resources_dir)
     dist_xml = work_dir / "dist.xml"
@@ -461,7 +483,7 @@ def main(
         context = _ConflictContext(
             semantics=semantics,
             prefix=destination_prefix,
-            scratch=work_dir,
+            inspection=inspection,
         )
         extras = _prepare_additional_files(specs, reserved, context)
 

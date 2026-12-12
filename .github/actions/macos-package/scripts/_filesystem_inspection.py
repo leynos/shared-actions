@@ -1,0 +1,149 @@
+"""Filesystem inspection used by the staging guard and conflict checks.
+
+Inspection is a boundary concern. The guard and the destination checks ask
+this module whether entries exist, resolve, share a directory, or have
+equivalent names; they do not touch the filesystem themselves. Tests can pass
+a small stub implementing :class:`Inspection` instead of mutating ``pathlib``.
+
+Absence (``ENOENT``/``ENOTDIR``) and unresolvable link chains
+(``ELOOP``/``ENAMETOOLONG``) are ordinary non-matches. Every other inspection
+failure becomes ``ActionError`` naming the path, so the guard fails closed.
+Name and path equivalence probes create temporary entries beneath the
+configured scratch directory and remove them before returning.
+"""
+
+from __future__ import annotations
+
+import errno
+import tempfile
+import typing as typ
+from pathlib import Path
+
+from _utils import ActionError
+
+if typ.TYPE_CHECKING:
+    import os
+
+__all__ = ["Inspection", "VolumeInspection"]
+
+_ABSENT_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR})
+_UNRESOLVABLE_ERRNOS = frozenset({errno.ELOOP, errno.ENAMETOOLONG})
+
+
+class Inspection(typ.Protocol):
+    """Read-only filesystem queries used by the staging guard."""
+
+    def lstat(self, path: Path) -> os.stat_result | None:
+        """Return the entry's status without following it, or ``None``."""
+        ...
+
+    def resolve(self, path: Path) -> Path | None:
+        """Return ``path`` with symlinks resolved, or ``None`` if unresolvable."""
+        ...
+
+    def readlink(self, path: Path) -> Path:
+        """Return the symlink target of ``path``."""
+        ...
+
+    def same_directory(self, first: Path, second: Path) -> bool:
+        """Return whether two paths resolve to the same directory."""
+        ...
+
+    def probe_names_equivalent(self, first_text: str, second_text: str) -> bool:
+        """Return whether the volume equates two filenames."""
+        ...
+
+    def probe_paths_equivalent(
+        self, first: Path, second: Path, *, prefix: Path
+    ) -> bool:
+        """Return whether two destinations beneath ``prefix`` are one entry."""
+        ...
+
+
+def _raise_inspection_error(path: Path, exc: OSError) -> typ.NoReturn:
+    """Report a filesystem failure while inspecting the payload volume."""
+    msg = f"Could not inspect additional file source path {path}: {exc}"
+    raise ActionError(msg) from exc
+
+
+class VolumeInspection:
+    """Inspect the payload volume, probing with temporary entries.
+
+    Parameters
+    ----------
+    scratch : pathlib.Path
+        Existing directory on the payload volume. Equivalence probes create a
+        temporary tree beneath it and remove it before returning.
+    """
+
+    def __init__(self, scratch: Path) -> None:
+        self.scratch = scratch
+
+    def lstat(self, path: Path) -> os.stat_result | None:
+        """Return the entry's status without following it, or ``None``."""
+        try:
+            return path.lstat()
+        except OSError as exc:
+            if exc.errno in _ABSENT_ERRNOS:
+                return None
+            _raise_inspection_error(path, exc)
+
+    def resolve(self, path: Path) -> Path | None:
+        """Return ``path`` with symlinks resolved, or ``None`` if unresolvable."""
+        try:
+            return path.resolve()
+        except RuntimeError:
+            return None
+        except OSError as exc:
+            if exc.errno in _UNRESOLVABLE_ERRNOS:
+                return None
+            _raise_inspection_error(path, exc)
+
+    def readlink(self, path: Path) -> Path:
+        """Return the symlink target of ``path``."""
+        try:
+            return path.readlink()
+        except OSError as exc:
+            _raise_inspection_error(path, exc)
+
+    def same_directory(self, first: Path, second: Path) -> bool:
+        """Return whether two paths resolve to the same directory."""
+        try:
+            return first.samefile(second)
+        except OSError as exc:
+            if exc.errno in _ABSENT_ERRNOS:
+                return False
+            _raise_inspection_error(first, exc)
+
+    def probe_names_equivalent(self, first_text: str, second_text: str) -> bool:
+        """Return whether the volume equates two filenames."""
+        try:
+            with tempfile.TemporaryDirectory(dir=self.scratch) as probe_text:
+                probe_dir = Path(probe_text)
+                (probe_dir / second_text).write_text("", encoding="utf-8")
+                return self.lstat(probe_dir / first_text) is not None
+        except (OSError, ValueError) as exc:
+            msg = (
+                "Could not compare additional file source names "
+                f"{first_text!r} and {second_text!r} on the staging volume: {exc}"
+            )
+            raise ActionError(msg) from exc
+
+    def probe_paths_equivalent(
+        self, first: Path, second: Path, *, prefix: Path
+    ) -> bool:
+        """Return whether two destinations beneath ``prefix`` are one entry."""
+        try:
+            first_relative = first.relative_to(prefix)
+            second_relative = second.relative_to(prefix)
+            with tempfile.TemporaryDirectory(dir=self.scratch) as probe_text:
+                probe_dir = Path(probe_text)
+                candidate = probe_dir / first_relative
+                candidate.parent.mkdir(parents=True, exist_ok=True)
+                candidate.write_text("", encoding="utf-8")
+                return self.lstat(probe_dir / second_relative) is not None
+        except (OSError, ValueError) as exc:
+            msg = (
+                f"Could not compare {first} with {second} on the payload volume: {exc}"
+            )
+            raise ActionError(msg) from exc

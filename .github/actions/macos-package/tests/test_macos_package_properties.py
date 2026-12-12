@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import tempfile
 import typing as typ
 from pathlib import Path
@@ -182,8 +183,10 @@ def test_iter_candidates_terminates_on_generated_chains(
         else:
             nodes[-1].write_text("data", encoding="utf-8")
 
-        candidates = list(guard._iter_candidates(nodes[0], inspection))
-    bound = 8 * (length + 2 + len(nodes[0].parts))
+        bound = 8 * (length + 2 + len(nodes[0].parts))
+    candidates = list(
+        itertools.islice(guard._iter_candidates(nodes[0], inspection), bound + 1)
+    )
 
     assert len(candidates) <= bound, (
         f"traversal produced {len(candidates)} candidates for {length} links"

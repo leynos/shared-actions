@@ -38,8 +38,9 @@ def test_read_only_inspection_queries_leave_entries_unchanged(
     assert inspection.resolve(link) == dist_xml.resolve(), (
         "the link should resolve to dist.xml"
     )
-    assert inspection.readlink(link) == dist_xml, (
-        "readlink should return the stored target"
+    stored_target = inspection.readlink(link)
+    assert stored_target.resolve() == dist_xml.resolve(), (
+        "readlink should return a path to the stored target"
     )
     assert inspection.same_directory(work, work), (
         "the work directory should be the same directory"

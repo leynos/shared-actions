@@ -422,9 +422,27 @@ def _is_shell_code(line: str, offset: int) -> bool:
     return modes[-1][0] == "code"
 
 
+#: Characters that end a command and begin the next one.
+_SEPARATOR_ENDINGS = (";", "&", "|", "{", "$(", "`")
+
+
+def _is_escaped(line: str, index: int) -> bool:
+    """Return whether the character at *index* is escaped by a backslash."""
+    backslashes = 0
+    probe = index - 1
+    while probe >= 0 and line[probe] == "\\":
+        backslashes += 1
+        probe -= 1
+    return backslashes % 2 == 1
+
+
 def _separator_ends(prefix: str) -> bool:
     """Return whether *prefix* ends where a command may begin."""
-    return not prefix or prefix.endswith((";", "&", "|", "{", "$(", "`"))
+    if not prefix:
+        return True
+    if not prefix.endswith(_SEPARATOR_ENDINGS):
+        return False
+    return not _is_escaped(prefix, len(prefix) - 1)
 
 
 def _trailing_keyword_begins_command(prefix: str) -> bool:
@@ -518,12 +536,19 @@ def test_a_keyword_argument_does_not_make_a_printed_command_a_call() -> None:
     assert not _runs_uv_cache_prune("echo if uv cache prune", "echo 'none'")
 
 
+def test_an_escaped_separator_does_not_make_a_printed_command_a_call() -> None:
+    """An escaped separator is literal text, not a command boundary."""
+    assert not _runs_uv_cache_prune(r"echo \; uv cache prune", "echo 'none'")
+    assert not _runs_uv_cache_prune(r"echo \; then uv cache prune", "echo 'none'")
+
+
 def test_a_delegated_script_that_only_prints_uv_cache_prune_is_refused() -> None:
     """A delegated script that only prints the command prunes nothing."""
     step = 'bash "${{ github.action_path }}/../../scripts/prune_uv_cache.sh"'
     assert not _runs_uv_cache_prune(step, 'echo "uv cache prune"')
     assert not _runs_uv_cache_prune(step, 'echo "Pruning; uv cache prune"')
     assert not _runs_uv_cache_prune(step, "echo then uv cache prune")
+    assert not _runs_uv_cache_prune(step, r"echo \; uv cache prune")
 
 
 def test_a_commented_out_prune_command_is_refused() -> None:
@@ -540,6 +565,7 @@ def test_inline_and_delegated_prune_commands_are_accepted() -> None:
     assert _runs_uv_cache_prune('output="$(uv cache prune 2>&1)"', "echo 'none'")
     assert _runs_uv_cache_prune('echo "$(uv cache prune)"', "echo 'none'")
     assert _runs_uv_cache_prune('echo "done"; uv cache prune', "echo 'none'")
+    assert _runs_uv_cache_prune(r"echo \;; uv cache prune", "echo 'none'")
     assert _runs_uv_cache_prune("if ! uv cache prune; then :; fi", "echo 'none'")
     assert _runs_uv_cache_prune(delegated, script)
 

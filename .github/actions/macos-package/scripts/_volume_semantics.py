@@ -25,7 +25,6 @@ from _utils import ActionError
 __all__ = [
     "VolumeSemantics",
     "comparison_path",
-    "paths_equivalent_on_volume",
     "probe_volume_semantics_in_scratch",
 ]
 
@@ -106,55 +105,6 @@ def _simple_fold(text: str) -> str:
         lowered = character.lower()
         folded.append(lowered if len(lowered) == 1 else character)
     return "".join(folded)
-
-
-def paths_equivalent_on_volume(
-    first: Path,
-    second: Path,
-    *,
-    prefix: Path,
-    scratch: Path,
-) -> bool:
-    """Return whether two payload destinations name the same file here.
-
-    Each path must be an absolute destination beneath ``prefix``. The check
-    recreates ``first``'s relative path in a fresh temporary directory on
-    ``scratch``'s volume and asks the filesystem whether ``second``'s relative
-    path is the same entry. This confirms a candidate duplicate against the
-    actual volume rather than trusting a comparison key alone.
-
-    Parameters
-    ----------
-    first, second : pathlib.Path
-        Absolute destinations beneath ``prefix``.
-    prefix : pathlib.Path
-        Install prefix shared by both destinations.
-    scratch : pathlib.Path
-        Existing directory on the payload volume that can host a temporary
-        probe tree.
-
-    Returns
-    -------
-    bool
-        Whether the volume treats the two destinations as the same file.
-
-    Raises
-    ------
-    ActionError
-        If either path is outside ``prefix`` or the probe cannot run.
-    """
-    try:
-        first_relative = first.relative_to(prefix)
-        second_relative = second.relative_to(prefix)
-        with tempfile.TemporaryDirectory(dir=scratch) as probe_text:
-            probe_dir = Path(probe_text)
-            candidate = probe_dir / first_relative
-            candidate.parent.mkdir(parents=True, exist_ok=True)
-            candidate.write_text("", encoding="utf-8")
-            return (probe_dir / second_relative).exists()
-    except (OSError, ValueError) as exc:
-        msg = f"Could not compare {first} with {second} on the payload volume: {exc}"
-        raise ActionError(msg) from exc
 
 
 def comparison_path(path: Path, semantics: VolumeSemantics) -> Path:

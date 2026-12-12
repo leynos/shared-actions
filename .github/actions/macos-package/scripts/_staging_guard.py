@@ -16,6 +16,7 @@ remove temporary entries beneath the staging root.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import stat
 import typing as typ
@@ -32,6 +33,14 @@ _RESET_DIRECTORY_NAMES = ("pkgroot", "build", "Resources")
 _MAX_LINK_HOPS = 64
 
 
+@dataclasses.dataclass(frozen=True)
+class _StagingPaths:
+    """Staging entries the reset removes."""
+
+    reset_dirs: tuple[Path, ...]
+    dist_xml: Path
+
+
 def reject_staging_sources(
     specs: typ.Sequence[tuple[str, str]],
     staging_root: Path,
@@ -39,32 +48,65 @@ def reject_staging_sources(
 ) -> None:
     """Reject additional sources that the staging reset would delete.
 
+    Candidate names are discovered first, then the volume is probed once per
+    distinct name that needs confirmation, and only then are the decisions
+    made. Name-equivalence probes may create and remove temporary entries
+    beneath ``staging_root``; the decision phase performs no writes.
+
     Parameters
     ----------
     specs : sequence of tuple[str, str]
         Source and destination text pairs; only the source is used.
     staging_root : pathlib.Path
         Resolved ``.macos-package`` work directory whose entries are reset.
-        Name-equivalence probes may create and remove temporary entries
-        beneath it.
     inspection : Inspection
-        Filesystem queries for the payload volume.
+        Filesystem queries and probes for the payload volume.
 
     Raises
     ------
     ActionError
         When a source is inside a staging path or cannot be inspected.
     """
-    reset_dirs = [staging_root / name for name in _RESET_DIRECTORY_NAMES]
-    dist_xml = staging_root / "dist.xml"
-    for source_text, _ in specs:
-        supplied = _expanded_source(source_text)
-        if _path_touches_reset(supplied, reset_dirs, dist_xml, inspection=inspection):
+    expanded = [
+        (source_text, _expanded_source(source_text)) for source_text, _ in specs
+    ]
+    staging = _StagingPaths(
+        reset_dirs=tuple(staging_root / name for name in _RESET_DIRECTORY_NAMES),
+        dist_xml=staging_root / "dist.xml",
+    )
+    name_probes = _probe_dist_xml_names(
+        [path for _, path in expanded], staging.dist_xml, inspection
+    )
+    for source_text, supplied in expanded:
+        if _path_touches_reset(
+            supplied,
+            staging,
+            inspection=inspection,
+            name_probes=name_probes,
+        ):
             msg = (
                 "Additional file source must be outside the action staging "
                 f"paths: {source_text}"
             )
             raise ActionError(msg)
+
+
+def _probe_dist_xml_names(
+    supplied_paths: typ.Sequence[Path],
+    dist_xml: Path,
+    inspection: Inspection,
+) -> dict[str, bool]:
+    """Probe each candidate name the dist.xml entry comparison needs."""
+    names = {
+        candidate.name
+        for path in supplied_paths
+        for candidate in _iter_candidates(path, inspection)
+        if _needs_dist_xml_name_probe(candidate, dist_xml, inspection)
+    }
+    return {
+        name: inspection.probe_names_equivalent(name, dist_xml.name)
+        for name in sorted(names)
+    }
 
 
 def _expanded_source(source_text: str) -> Path:
@@ -85,15 +127,13 @@ def _same_entry(first: Path, second: Path, inspection: Inspection) -> bool:
     return os.path.samestat(first_stat, second_stat)
 
 
-def _is_reset_path(
-    candidate: Path, reset_dirs: typ.Sequence[Path], dist_xml: Path
-) -> bool:
+def _is_reset_path(candidate: Path, staging: _StagingPaths) -> bool:
     """Return whether the staging reset removes ``candidate``."""
-    if candidate == dist_xml:
+    if candidate == staging.dist_xml:
         return True
     return any(
         candidate == directory or directory in candidate.parents
-        for directory in reset_dirs
+        for directory in staging.reset_dirs
     )
 
 
@@ -127,23 +167,35 @@ def _symlink_targets(path: Path, inspection: Inspection) -> typ.Iterator[Path]:
         current = target
 
 
-def _names_dist_xml_entry(
+def _needs_dist_xml_name_probe(
     candidate: Path, dist_xml: Path, inspection: Inspection
+) -> bool:
+    """Return whether the candidate needs a dist.xml name-equivalence probe."""
+    if not inspection.same_directory(candidate.parent, dist_xml.parent):
+        return False
+    if candidate.name == dist_xml.name:
+        return False
+    return _same_entry(candidate, dist_xml, inspection)
+
+
+def _names_dist_xml_entry(
+    candidate: Path,
+    dist_xml: Path,
+    name_probes: typ.Mapping[str, bool],
+    inspection: Inspection,
 ) -> bool:
     """Return whether ``candidate`` names the dist.xml entry itself.
 
     The parent directories are compared after resolution, and the final
-    component through the volume's own filename equivalence. A spelling the
-    volume treats as the same entry is rejected; a hard link with its own
-    directory entry, or a symlink target, is not.
+    component through the precomputed volume name-equivalence result. A
+    spelling the volume treats as the same entry is rejected; a hard link with
+    its own directory entry, or a symlink target, is not.
     """
     if not inspection.same_directory(candidate.parent, dist_xml.parent):
         return False
     if candidate.name == dist_xml.name:
         return True
-    if not _same_entry(candidate, dist_xml, inspection):
-        return False
-    return inspection.probe_names_equivalent(candidate.name, dist_xml.name)
+    return name_probes.get(candidate.name, False)
 
 
 def _candidate_key(path: Path, inspection: Inspection) -> tuple[Path, str]:
@@ -161,20 +213,21 @@ def _candidate_key(path: Path, inspection: Inspection) -> tuple[Path, str]:
 
 def _candidate_touches_reset(
     candidate: Path,
-    reset_dirs: typ.Sequence[Path],
-    dist_xml: Path,
+    staging: _StagingPaths,
+    name_probes: typ.Mapping[str, bool],
     inspection: Inspection,
 ) -> bool:
     """Return whether ``candidate`` names a reset entry or an alias of one."""
-    if _is_reset_path(candidate, reset_dirs, dist_xml):
+    if _is_reset_path(candidate, staging):
         return True
-    if _names_dist_xml_entry(candidate, dist_xml, inspection):
+    if _names_dist_xml_entry(candidate, staging.dist_xml, name_probes, inspection):
         return True
     resolved = inspection.resolve(candidate)
-    if resolved is not None and _is_reset_path(resolved, reset_dirs, dist_xml):
+    if resolved is not None and _is_reset_path(resolved, staging):
         return True
     return any(
-        _same_entry(candidate, directory, inspection) for directory in reset_dirs
+        _same_entry(candidate, directory, inspection)
+        for directory in staging.reset_dirs
     )
 
 
@@ -184,14 +237,8 @@ def _neighbours(candidate: Path, inspection: Inspection) -> typ.Iterator[Path]:
     yield from _symlink_targets(candidate, inspection)
 
 
-def _path_touches_reset(
-    path: Path,
-    reset_dirs: typ.Sequence[Path],
-    dist_xml: Path,
-    *,
-    inspection: Inspection,
-) -> bool:
-    """Return whether ``path`` or any link or ancestor touches a reset path."""
+def _iter_candidates(path: Path, inspection: Inspection) -> typ.Iterator[Path]:
+    """Yield ``path``, its ancestors and every symlink hop, without repeats."""
     pending = [path]
     visited: set[tuple[Path, str]] = set()
     while pending:
@@ -200,7 +247,19 @@ def _path_touches_reset(
         if key in visited:
             continue
         visited.add(key)
-        if _candidate_touches_reset(candidate, reset_dirs, dist_xml, inspection):
-            return True
+        yield candidate
         pending.extend(_neighbours(candidate, inspection))
-    return False
+
+
+def _path_touches_reset(
+    path: Path,
+    staging: _StagingPaths,
+    *,
+    inspection: Inspection,
+    name_probes: typ.Mapping[str, bool],
+) -> bool:
+    """Return whether ``path`` or any link or ancestor touches a reset path."""
+    return any(
+        _candidate_touches_reset(candidate, staging, name_probes, inspection)
+        for candidate in _iter_candidates(path, inspection)
+    )

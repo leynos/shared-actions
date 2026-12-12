@@ -77,6 +77,7 @@ class VolumeInspection:
     """
 
     def __init__(self, scratch: Path) -> None:
+        """Store the scratch directory used by equivalence probes."""
         self.scratch = scratch
 
     def lstat(self, path: Path) -> os.stat_result | None:

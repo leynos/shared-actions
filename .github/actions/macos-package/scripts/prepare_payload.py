@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import dataclasses
 import gzip
+import itertools
 import shutil
 import typing as typ
 from pathlib import Path, PurePosixPath
@@ -200,11 +201,42 @@ class _ConflictContext:
     prefix: Path
     inspection: VolumeInspection
 
-    def equivalent(self, first: Path, second: Path) -> bool:
-        """Return whether the volume treats two destinations as one file."""
-        if not self.semantics.normalize_unicode:
-            return True
-        return self.inspection.probe_paths_equivalent(first, second, prefix=self.prefix)
+
+@dataclasses.dataclass(frozen=True)
+class _ConflictEntry:
+    """One destination taking part in conflict confirmation."""
+
+    path: Path
+    description: str | None
+
+
+@dataclasses.dataclass(frozen=True)
+class _ConflictScan:
+    """Destination entries, comparison keys and volume facts being scanned."""
+
+    entries: cabc.Sequence[_ConflictEntry]
+    keys: cabc.Sequence[Path]
+    context: _ConflictContext
+
+
+@dataclasses.dataclass(frozen=True)
+class _ConflictDecisions:
+    """Pairs the payload volume confirms as equal or nesting."""
+
+    equal: frozenset[tuple[int, int]]
+    nested: frozenset[tuple[int, int]]
+
+
+def _conflict_entries(
+    extras: cabc.Sequence[_AdditionalFile],
+    reserved: cabc.Mapping[Path, str],
+) -> list[_ConflictEntry]:
+    """Return extras followed by reserved destinations, with stable indices."""
+    entries = [_ConflictEntry(extra.destination, None) for extra in extras]
+    entries.extend(
+        _ConflictEntry(path, description) for path, description in reserved.items()
+    )
+    return entries
 
 
 def _nested_entries_collide(
@@ -227,73 +259,106 @@ def _nested_entries_collide(
     )
 
 
-def _reject_staged_destination(
-    destination: Path,
-    extra: _AdditionalFile,
-    staged: cabc.Sequence[tuple[Path, _AdditionalFile]],
+def _confirm_conflicts(
+    extras: cabc.Sequence[_AdditionalFile],
+    reserved: cabc.Mapping[Path, str],
     context: _ConflictContext,
-) -> None:
-    """Reject a destination that aliases or nests with a staged extra."""
-    for other_key, other in staged:
-        if destination != other_key:
-            if _paths_overlap(destination, other_key) and _nested_entries_collide(
-                extra.destination, other.destination, context
-            ):
-                msg = (
-                    "Additional file destination conflicts with another "
-                    f"additional file: {extra.destination} and "
-                    f"{other.destination}"
-                )
-                raise ActionError(msg)
-            continue
-        if context.equivalent(extra.destination, other.destination):
-            msg = (
-                "Duplicate additional file destination "
-                f"{other.destination} and {extra.destination}"
-            )
-            raise ActionError(msg)
+) -> _ConflictDecisions:
+    """Probe the volume for the destination pairs validation needs."""
+    entries = _conflict_entries(extras, reserved)
+    scan = _ConflictScan(
+        entries=entries,
+        keys=[comparison_path(entry.path, context.semantics) for entry in entries],
+        context=context,
+    )
+    equal: set[tuple[int, int]] = set()
+    nested: set[tuple[int, int]] = set()
+    for first_index, second_index in itertools.combinations(range(len(entries)), 2):
+        pair = _classify_conflict_pair(first_index, second_index, scan)
+        if pair == "equal":
+            equal.add((first_index, second_index))
+        elif pair == "nested":
+            nested.add((first_index, second_index))
+    return _ConflictDecisions(equal=frozenset(equal), nested=frozenset(nested))
 
 
-def _reject_reserved_destination(
-    destination: Path,
-    extra: _AdditionalFile,
-    reserved_lookup: cabc.Mapping[Path, tuple[Path, str]],
-    context: _ConflictContext,
+def _classify_conflict_pair(
+    first_index: int, second_index: int, scan: _ConflictScan
+) -> str | None:
+    """Classify a destination pair as volume-confirmed equal, nested or clear."""
+    if scan.keys[first_index] == scan.keys[second_index]:
+        if not scan.context.semantics.normalize_unicode or (
+            scan.context.inspection.probe_paths_equivalent(
+                scan.entries[first_index].path,
+                scan.entries[second_index].path,
+                prefix=scan.context.prefix,
+            )
+        ):
+            return "equal"
+        return None
+    if _paths_overlap(
+        scan.keys[first_index], scan.keys[second_index]
+    ) and _nested_entries_collide(
+        scan.entries[first_index].path,
+        scan.entries[second_index].path,
+        scan.context,
+    ):
+        return "nested"
+    return None
+
+
+def _split_extra_reserved(
+    first: _ConflictEntry, second: _ConflictEntry
+) -> tuple[_ConflictEntry, _ConflictEntry]:
+    """Return the extra and reserved entries of a mixed conflict pair."""
+    if first.description is None:
+        return first, second
+    return second, first
+
+
+def _conflict_message(
+    first: _ConflictEntry, second: _ConflictEntry, *, duplicate: bool
+) -> str:
+    """Return the error message for a confirmed conflict pair."""
+    if first.description is None and second.description is None:
+        if duplicate:
+            return (
+                f"Duplicate additional file destination {first.path} and {second.path}"
+            )
+        return (
+            "Additional file destination conflicts with another "
+            f"additional file: {first.path} and {second.path}"
+        )
+    extra, reserved_entry = _split_extra_reserved(first, second)
+    return (
+        f"Additional file destination {extra.path} collides with the "
+        f"{reserved_entry.description} at {reserved_entry.path}"
+    )
+
+
+def _raise_first_conflict(
+    entries: cabc.Sequence[_ConflictEntry],
+    pairs: cabc.Iterable[tuple[int, int]],
+    *,
+    duplicate: bool,
 ) -> None:
-    """Reject a destination that aliases or nests with a reserved file."""
-    for reserved_key, (reserved_path, description) in reserved_lookup.items():
-        if destination == reserved_key:
-            collision = context.equivalent(extra.destination, reserved_path)
-        elif _paths_overlap(destination, reserved_key):
-            collision = _nested_entries_collide(
-                extra.destination, reserved_path, context
-            )
-        else:
-            collision = False
-        if collision:
-            msg = (
-                f"Additional file destination {extra.destination} collides "
-                f"with the {description} at {reserved_path}"
-            )
-            raise ActionError(msg)
+    """Raise for the first confirmed conflict pair, if any."""
+    for first_index, second_index in sorted(pairs):
+        msg = _conflict_message(
+            entries[first_index], entries[second_index], duplicate=duplicate
+        )
+        raise ActionError(msg)
 
 
 def _validate_additional_conflicts(
     extras: cabc.Sequence[_AdditionalFile],
     reserved: cabc.Mapping[Path, str],
-    context: _ConflictContext,
+    decisions: _ConflictDecisions,
 ) -> None:
-    """Reject conflicting additional destinations before staging begins."""
-    reserved_lookup = {
-        comparison_path(path, context.semantics): (path, description)
-        for path, description in reserved.items()
-    }
-    staged: list[tuple[Path, _AdditionalFile]] = []
-    for extra in extras:
-        destination = comparison_path(extra.destination, context.semantics)
-        _reject_staged_destination(destination, extra, staged, context)
-        _reject_reserved_destination(destination, extra, reserved_lookup, context)
-        staged.append((destination, extra))
+    """Reject the conflict pairs the volume confirmation established."""
+    entries = _conflict_entries(extras, reserved)
+    _raise_first_conflict(entries, decisions.equal, duplicate=True)
+    _raise_first_conflict(entries, decisions.nested, duplicate=False)
 
 
 def _additional_source(source_text: str) -> Path:
@@ -312,7 +377,7 @@ def _prepare_additional_files(
     reserved: cabc.Mapping[Path, str],
     context: _ConflictContext,
 ) -> list[_AdditionalFile]:
-    """Validate the parsed additional payload files."""
+    """Resolve, confirm and validate the parsed additional payload files."""
     extras: list[_AdditionalFile] = []
     for source_text, destination_text in specs:
         source_path = Path(source_text)
@@ -321,7 +386,8 @@ def _prepare_additional_files(
             destination_text, source_path.name, context.prefix
         )
         extras.append(_AdditionalFile(source=source, destination=destination))
-    _validate_additional_conflicts(extras, reserved, context)
+    decisions = _confirm_conflicts(extras, reserved, context)
+    _validate_additional_conflicts(extras, reserved, decisions)
     return extras
 
 

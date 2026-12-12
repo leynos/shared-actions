@@ -224,13 +224,16 @@ def test_names_dist_xml_entry_accepts_separate_entry(
     except OSError:
         pytest.skip("hard links are unavailable on this filesystem")
     inspection = inspection_module.VolumeInspection(scratch=work)
+    name_probes = {
+        hard_link.name: inspection.probe_names_equivalent(hard_link.name, dist_xml.name)
+    }
 
-    assert guard._names_dist_xml_entry(dist_xml, dist_xml, inspection), (
+    assert guard._names_dist_xml_entry(dist_xml, dist_xml, name_probes, inspection), (
         f"{dist_xml} should name the dist.xml entry"
     )
-    assert not guard._names_dist_xml_entry(hard_link, dist_xml, inspection), (
-        f"{hard_link} is a separate directory entry and should be accepted"
-    )
+    assert not guard._names_dist_xml_entry(
+        hard_link, dist_xml, name_probes, inspection
+    ), f"{hard_link} is a separate directory entry and should be accepted"
 
 
 def test_reject_staging_sources_leaves_staging_root_unchanged(
@@ -251,7 +254,7 @@ def test_reject_staging_sources_leaves_staging_root_unchanged(
         pytest.skip("hard links are unavailable on this filesystem")
     source = tmp_path / "source"
     source.write_text("source", encoding="utf-8")
-    before = sorted(entry.name for entry in work.iterdir())
+    before = {entry.name: entry.read_bytes() for entry in work.iterdir()}
 
     guard.reject_staging_sources(
         [(str(hard_link), ""), (str(source), "")],
@@ -259,7 +262,7 @@ def test_reject_staging_sources_leaves_staging_root_unchanged(
         inspection_module.VolumeInspection(scratch=work),
     )
 
-    after = sorted(entry.name for entry in work.iterdir())
+    after = {entry.name: entry.read_bytes() for entry in work.iterdir()}
     assert after == before, f"the guard changed the staging root: {before} -> {after}"
 
 

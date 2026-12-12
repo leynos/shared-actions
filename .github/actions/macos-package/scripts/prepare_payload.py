@@ -183,18 +183,19 @@ def _resolve_additional_destination(
     destination_text: str,
     source_name: str,
     prefix: Path,
-    inspection: Inspection,
 ) -> Path:
-    """Resolve an additional destination and keep it beneath ``prefix``.
+    """Return the lexical destination beneath ``prefix``.
+
+    Destinations are validated against the fresh post-reset layout, where the
+    prefix contains no symlinks. Following a stale symlink from the previous
+    pkgroot would stage an additional file outside the requested path (or
+    reject a valid mapping), so the path is normalized lexically instead.
 
     ``source_name`` is the filename supplied by the caller, before symlink
     resolution, so a source-only mapping keeps its documented name.
     """
     relative_path, display = _relative_additional_path(destination_text, source_name)
-    destination = inspection.resolve(prefix / relative_path)
-    if destination is None:
-        msg = f"Additional file destination could not be resolved: {display!r}"
-        raise ActionError(msg)
+    destination = Path(os.path.normpath(prefix / relative_path))
     if destination == prefix or prefix not in destination.parents:
         msg = f"Additional file destination escapes the install prefix: {display!r}"
         raise ActionError(msg)
@@ -415,10 +416,7 @@ def _prepare_additional_files(
         source_path = Path(source_text)
         source = _additional_source(source_text)
         destination = _resolve_additional_destination(
-            destination_text,
-            source_path.name,
-            context.prefix,
-            context.inspection,
+            destination_text, source_path.name, context.prefix
         )
         extras.append(_AdditionalFile(source=source, destination=destination))
     decisions = _confirm_conflicts(extras, reserved, context, prober)
@@ -512,12 +510,13 @@ def _reserved_destinations(
     optional: _OptionalFiles,
 ) -> dict[Path, str]:
     """Return the built-in payload paths that additional files must not use."""
-    reserved = {_binary_destination(prefix, name).resolve(): "binary"}
+    reserved = {Path(os.path.normpath(_binary_destination(prefix, name))): "binary"}
     if optional.manpage is not None:
         manpage_destination = _manpage_destination(prefix, name, optional.manpage)
-        reserved[manpage_destination.resolve()] = "manpage"
+        reserved[Path(os.path.normpath(manpage_destination))] = "manpage"
     if optional.license is not None:
-        reserved[_license_destination(prefix, name).resolve()] = "licence"
+        licence_destination = _license_destination(prefix, name)
+        reserved[Path(os.path.normpath(licence_destination))] = "licence"
     return reserved
 
 

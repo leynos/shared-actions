@@ -70,9 +70,6 @@ def test_the_after_example_mappings_resolve_beneath_the_prefix(
         source.write_text("completion", encoding="utf-8")
         resolved_source = module.ensure_regular_file(source, "Additional file source")
         destination = module._resolve_additional_destination(
-            destination_text,
-            resolved_source.name,
-            prefix,
-            module.VolumeInspector(),
+            destination_text, resolved_source.name, prefix
         )
         assert prefix.resolve() in destination.parents

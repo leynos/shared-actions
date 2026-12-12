@@ -252,26 +252,46 @@ def test_prepare_payload_rejects_unsafe_additional_destination(
         )
 
 
-def test_resolve_additional_destination_reports_resolution_errors(
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+@pytest.mark.parametrize(
+    "kind", ["prefix", "nested"], ids=["stale-prefix", "stale-nested"]
+)
+def test_prepare_payload_ignores_stale_pkgroot_symlinks(
     payload_env: object,
+    kind: str,
 ) -> None:
-    """Report a destination resolution failure as an action error."""
+    """Stage under the requested path, not a stale pkgroot symlink."""
     module = payload_env.module
     tmp_path = payload_env.tmp_path
-    prefix = tmp_path / "pkgroot"
-    prefix.mkdir()
+    pkgroot = tmp_path / ".macos-package" / "pkgroot"
+    external = tmp_path / ("alt" if kind == "prefix" else "external")
+    external.mkdir()
+    if kind == "prefix":
+        pkgroot.mkdir(parents=True)
+        (pkgroot / "share").symlink_to(external, target_is_directory=True)
+        stale_target = external / "completions" / "mytool"
+    else:
+        nested_parent = pkgroot / "usr/local" / "share"
+        nested_parent.mkdir(parents=True)
+        (nested_parent / "completions").symlink_to(external, target_is_directory=True)
+        stale_target = external / "mytool"
+    completion = payload_env.write_file(tmp_path / "completions" / "mytool", "bash")
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
 
-    class _UnresolvableInspection:
-        """Inspection stub that cannot resolve any path."""
+    module.main(
+        name="mytool",
+        install_prefix="/usr/local",
+        binary=str(binary),
+        additional_files=f"{completion}|share/completions/mytool",
+    )
 
-        def resolve(self, path: Path) -> None:
-            """Report the path as unresolvable."""
-            return
-
-    with pytest.raises(module.ActionError, match="could not be resolved"):
-        module._resolve_additional_destination(
-            "blocked/child", "child", prefix, _UnresolvableInspection()
-        )
+    staged = pkgroot / "usr/local/share/completions/mytool"
+    assert staged.read_text(encoding="utf-8") == "bash", (
+        f"the completion should be staged at {staged}"
+    )
+    assert not stale_target.exists(), (
+        f"the stale symlink target {stale_target} must not receive payload files"
+    )
 
 
 @pytest.mark.parametrize(

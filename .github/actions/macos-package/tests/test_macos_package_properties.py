@@ -37,16 +37,11 @@ def test_resolve_additional_destination_keeps_entries_beneath_prefix(
 ) -> None:
     """An accepted destination is strictly beneath the resolved prefix."""
     module = load_module("prepare_payload")
-    inspection_module = load_module("_filesystem_inspection")
     with tempfile.TemporaryDirectory(dir=tmp_path) as work:
         prefix = Path(work) / "pkgroot"
         prefix.mkdir()
-        inspection = inspection_module.VolumeInspector()
-
         try:
-            destination = module._resolve_additional_destination(
-                text, "source", prefix, inspection
-            )
+            destination = module._resolve_additional_destination(text, "source", prefix)
         except module.ActionError:
             return
 
@@ -98,10 +93,15 @@ def _assert_conflict_decision(
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
-@given(first=_relative_path_strategy(), second=_relative_path_strategy())
+@given(
+    first=_relative_path_strategy(),
+    second=_relative_path_strategy(),
+    reserved_name=_relative_path_strategy(),
+)
 def test_conflict_decisions_match_volume_keys(
     first: str,
     second: str,
+    reserved_name: str,
     load_module: cabc.Callable[[str], object],
 ) -> None:
     """Reject equal or nested pairs and accept pairs that are neither."""
@@ -113,10 +113,10 @@ def test_conflict_decisions_match_volume_keys(
         module._AdditionalFile(source=Path("/source-one"), destination=prefix / first),
         module._AdditionalFile(source=Path("/source-two"), destination=prefix / second),
     ]
-    reserved = {prefix / "reserved": "binary"}
+    reserved = {prefix / reserved_name: "binary"}
     keys = [
         volumes.comparison_path(extra.destination, semantics) for extra in extras
-    ] + [volumes.comparison_path(prefix / "reserved", semantics)]
+    ] + [volumes.comparison_path(prefix / reserved_name, semantics)]
 
     class _NoProbe:
         """Prober stub that must not be called under these semantics."""

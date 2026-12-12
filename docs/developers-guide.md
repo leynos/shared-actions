@@ -297,9 +297,11 @@ per line.
    reset that unlinks a staging symlink does not condemn the link's target.
    Inspection errors other than simple absence become `ActionError`s naming the
    path, so an unreadable source is never silently accepted.
-3. Resolve each destination beneath the normalized prefix, rejecting absolute
-   paths, paths that escape the prefix, and destinations that end in a
-   directory separator, `.` or `..`.
+3. Resolve each destination lexically beneath the fresh prefix, rejecting
+   absolute paths, paths that escape the prefix, and destinations that end in a
+   directory separator, `.` or `..`. The previous pkgroot is reset before
+   staging, so following a stale symlink from it would stage the file somewhere
+   other than the requested path.
 4. Reject duplicate destinations and collisions with the binary, man page,
    licence, or another additional file, including parent/child nesting.
 5. Copy each file with `shutil.copy2`, preserving its mode.

@@ -2185,6 +2185,35 @@ After the installer runs, the action verifies the installed binary with
 match the pinned release. Keep that runtime check in sync with
 `BINSTALL_VERSION` whenever the pin changes.
 
+### The `unzip` fallback
+
+The pinned upstream installer unpacks its Windows archive with a bare `unzip`,
+which the hosted Windows image's Git Bash lacks. The checksum pins that script,
+so `.github/scripts/install_binstall.sh` supplies the command instead:
+
+- The fallback runs only when `unzip` is absent from `PATH`. A host that has
+  `unzip` runs the installer unchanged.
+- `PATH` is extended for the installer call only, with a temporary directory
+  that holds a copy of `.github/scripts/unzip_shim.sh` named `unzip`.
+- The shim supports one archive unpacked into the current directory, which is
+  the only call the installer makes.
+- It tries Windows bsdtar (`System32\tar.exe`, found through `SYSTEMROOT` and
+  `cygpath`) first, then `python3` or `python` with `zipfile`. GNU tar is never
+  used, because it cannot read a zip.
+- A host with none of `unzip`, bsdtar or Python fails the installer step with a
+  message naming the archive.
+
+The tests in
+[test_install_binstall.py](../.github/actions/install-binstall/tests/test_install_binstall.py)
+cover the shim on a `PATH` without `unzip`, a host that keeps its own `unzip`,
+and the shim driven directly. Route selection is tested with stubs that do not
+depend on the host: a temporary `SYSTEMROOT` with a stub `System32/tar.exe`
+selects bsdtar, a `SYSTEMROOT` without it falls back to Python, and neither
+fails with a message. No lane yet proves that a real Windows runner selects
+`System32\tar.exe`, because the hosted image may already have `unzip`. Keep
+this wording consistent with the `unzip` note for `install-whitaker`, which
+avoids the command altogether.
+
 ## `generate-coverage` whole-workspace test selection
 
 `all-features`, `all-targets`, and `doctests` exist so a repository can make
@@ -3092,6 +3121,24 @@ Internals for maintainers:
   `tests/workflows/test_resolve_workflow_source.py`; the OIDC happy path is
   validated by every real run of the consuming workflows.
 
+### `cargo-mutants` install contract
+
+The `Install cargo-mutants` step in `mutation-cargo.yml` installs cargo-mutants
+with `cargo binstall --no-confirm --locked`. `cargo binstall` falls back to a
+source build when no prebuilt binary matches the runner, and it forwards
+`--locked` to that fallback so the build resolves against cargo-mutants'
+committed `Cargo.lock` instead of the newest permitted versions. Without
+`--locked` the fallback can pull in a transitive crate whose MSRV exceeds the
+pinned nightly toolchain (`cargo-platform 0.3.3` requiring rustc 1.91 broke a
+scheduled run against `nightly-2025-06-26`), failing the install before any
+mutant runs (issue #364).
+
+Keep `--locked` on both binstall invocations — the version-pinned branch and
+the unversioned (latest) branch — and keep the shape-test invariant
+(`test_cargo_mutants_install_is_locked`) in sync. `cargo binstall` documents
+`--locked` as passed through to every `cargo install` invocation it runs, which
+is what makes the pinning effective on the source-build fallback.
+
 ## Mutation environment preflight
 
 Both reusable workflows expose an opt-in `preflight` input. When it is enabled,
@@ -3565,12 +3612,14 @@ The composite action boundary is `.github/actions/install-nixie/action.yml`. It
 requires `uv` and Cargo on `PATH`. It first probes `cargo binstall -V` and
 conditionally bootstraps cargo-binstall 1.24.0 through the shared
 `.github/scripts/install_binstall.sh`, the one installer that `setup-rust`,
-`install-binstall`, `install-nixie` and `install-mdtablefix` all run. The later
-CLI installation step checks for `uv` and Cargo, and fails before installing
-Merman or Nixie if either is absent. The action exposes three pins:
-`nixie-version` defaults to `1.1.0`, `merman-version` defaults to `0.8.0`, and
-`python-version` defaults to `3.14`. Keep those public inputs and their
-defaults synchronized with the action README and users' guide.
+`install-binstall`, `install-nixie` and `install-mdtablefix` all run. Its
+`unzip` fallback for Windows is described under
+[The `unzip` fallback](#the-unzip-fallback). The later CLI installation step
+checks for `uv` and Cargo, and fails before installing Merman or Nixie if
+either is absent. The action exposes three pins: `nixie-version` defaults to
+`1.1.0`, `merman-version` defaults to `0.8.0`, and `python-version` defaults to
+`3.14`. Keep those public inputs and their defaults synchronized with the
+action README and users' guide.
 
 Linux Merman releases link against the runner's glibc: 0.8.0 and 0.12.2 need
 2.38 (Ubuntu 24.04), and 0.7.0, 0.10.0 and 0.11.0 need 2.35 (Ubuntu 22.04). The
@@ -3709,7 +3758,8 @@ conditional on a shell result directly, so the probe writes an
 `install-binstall` step output and the install step carries an `if:` over it.
 The install step runs the shared `.github/scripts/install_binstall.sh`, which
 pins cargo-binstall v1.24.0 and the installer's SHA-256; the `binstall-version`
-input is validated but ignored.
+input is validated but ignored. The script's `unzip` fallback for Windows is
+described under [The `unzip` fallback](#the-unzip-fallback).
 
 That installer step is the only one whose failure the action cannot annotate
 from inside, so a step guarded by `failure()` and the probe's

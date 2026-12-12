@@ -241,13 +241,17 @@ def _candidate_touches_reset(
 
 
 def _new_parents(candidate: Path, expanded: set[Path]) -> list[Path]:
-    """Return lexical parents not yet queued for inspection."""
+    """Return lexical parents not yet queued for inspection.
+
+    The raw spelling is the key: normalizing ``..`` across a symlink can
+    collapse a route that reaches staging into an unrelated parent and hide
+    the symlink that needs inspection.
+    """
     parents: list[Path] = []
     for parent in candidate.parents:
-        key = _link_key(parent)
-        if key in expanded:
+        if parent in expanded:
             continue
-        expanded.add(key)
+        expanded.add(parent)
         parents.append(parent)
     return parents
 

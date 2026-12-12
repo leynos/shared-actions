@@ -359,6 +359,43 @@ def test_prepare_payload_rejects_route_through_hidden_symlink(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
+def test_prepare_payload_rejects_dotdot_route_through_symlink(
+    payload_env: object,
+) -> None:
+    """Reject a route whose normalized parent hides a staging symlink."""
+    module = payload_env.module
+    tmp_path = payload_env.tmp_path
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / "other").write_text("other", encoding="utf-8")
+    build = tmp_path / ".macos-package" / "build"
+    build.mkdir(parents=True)
+    bridge = build / "bridge"
+    bridge.symlink_to(external, target_is_directory=True)
+    deep = tmp_path / "b" / "deep"
+    deep.mkdir(parents=True)
+    (tmp_path / "b" / "X").symlink_to(bridge, target_is_directory=True)
+    (tmp_path / "a" / "X").mkdir(parents=True)
+    (tmp_path / "a" / "U").symlink_to(deep, target_is_directory=True)
+    source = tmp_path / "a" / "X" / "file"
+    source.symlink_to(tmp_path / "a" / "U" / ".." / "X" / "other")
+    binary = payload_env.write_file(tmp_path / "dist" / "mytool", "binary")
+
+    with pytest.raises(module.ActionError, match="outside the action staging"):
+        module.main(
+            name="mytool",
+            install_prefix="/usr/local",
+            binary=str(binary),
+            additional_files=str(source),
+        )
+
+    assert bridge.is_symlink(), f"rejection should leave the bridge {bridge} intact"
+    assert (external / "other").read_text(encoding="utf-8") == "other", (
+        "rejection should leave the external target unchanged"
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need extra privileges")
 def test_prepare_payload_accepts_direct_route_source(payload_env: object) -> None:
     """Accept the direct source beside a route that traverses staging."""
     module = payload_env.module

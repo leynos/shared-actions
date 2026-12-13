@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import stat
 import subprocess
@@ -50,7 +51,13 @@ def _decide(files: list[str], **extra: str) -> tuple[bool, str]:
     ],
 )
 def test_config_only_changes_skip(files: list[str]) -> None:
-    """A pull request touching only config-only files is config-only."""
+    """A pull request touching only config-only files is config-only.
+
+    Parameters
+    ----------
+    files : list[str]
+        Changed paths, all on the default list.
+    """
     assert _decide(files) == (True, "all-config-only")
 
 
@@ -67,7 +74,13 @@ def test_config_only_changes_skip(files: list[str]) -> None:
     ],
 )
 def test_any_other_file_runs_everything(files: list[str]) -> None:
-    """One file outside the list makes the whole pull request run."""
+    """One file outside the list makes the whole pull request run.
+
+    Parameters
+    ----------
+    files : list[str]
+        Changed paths, at least one off the default list.
+    """
     assert _decide(files) == (False, "has-other-changes")
 
 
@@ -78,7 +91,13 @@ def test_a_rename_out_of_a_code_path_counts_its_old_name() -> None:
 
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule", ""])
 def test_only_a_pull_request_can_skip(event: str) -> None:
-    """Pushes and manual runs always run the full pipeline."""
+    """Pushes and manual runs always run the full pipeline.
+
+    Parameters
+    ----------
+    event : str
+        The triggering event name.
+    """
     decision = mod.decide(
         {**PR_ENV, "EVENT_NAME": event},
         fetch=lambda _r, _n: pytest.fail("a non-PR event must not read files"),
@@ -136,22 +155,33 @@ def test_a_repository_can_extend_the_list() -> None:
     ],
 )
 def test_glob_translation(pattern: str, path: str, expected: bool) -> None:  # noqa: FBT001
-    """Globs keep ``*`` inside a segment, let ``**`` cross, and escape dots."""
+    """Globs keep ``*`` inside a segment, let ``**`` cross, and escape dots.
+
+    Parameters
+    ----------
+    pattern : str
+        The glob.
+    path : str
+        The path to match.
+    expected : bool
+        Whether the glob matches the whole path.
+    """
     assert mod.matches_any(path, [pattern]) is expected
 
 
-def _fake_gh(directory: Path, body: str) -> None:
-    """Install a ``gh`` that prints the given text."""
+def _fake_gh(directory: Path, pages: list[list[dict[str, str]]]) -> None:
+    """Install a ``gh`` that prints the given pages as ``--slurp`` JSON."""
     script = directory / "gh"
+    body = json.dumps(pages)
     script.write_text(f"#!/bin/sh\ncat <<'EOF'\n{body}\nEOF\n", encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
 
 
 def _run_script(
-    tmp_path: Path, body: str, event: str = "pull_request"
+    tmp_path: Path, pages: list[list[dict[str, str]]], event: str = "pull_request"
 ) -> dict[str, str]:
     """Run the script as the action does and return what it publishes."""
-    _fake_gh(tmp_path, body)
+    _fake_gh(tmp_path, pages)
     output = tmp_path / "out"
     env = {
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
@@ -170,8 +200,14 @@ def _run_script(
     sys.platform == "win32", reason="the fake gh is a POSIX shell script"
 )
 def test_the_script_publishes_both_outputs(tmp_path: Path) -> None:
-    """The script publishes the output names that ``action.yml`` reads."""
-    published = _run_script(tmp_path, ".github/dependabot.yml")
+    """The script publishes the output names that ``action.yml`` reads.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Holds the fake ``gh`` and the output file.
+    """
+    published = _run_script(tmp_path, [[{"filename": ".github/dependabot.yml"}]])
     assert published == {"config_only": "true", "reason": "all-config-only"}
 
 
@@ -183,7 +219,13 @@ def test_the_action_reads_the_outputs_the_script_writes() -> None:
 
 
 def test_the_script_fails_open_when_gh_is_missing(tmp_path: Path) -> None:
-    """With no readable file list the script still exits 0 and runs everything."""
+    """With no readable file list the script still exits 0 and runs everything.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        An empty ``PATH`` entry, so ``gh`` cannot be found.
+    """
     output = tmp_path / "out"
     env = {
         "PATH": str(tmp_path),
@@ -196,3 +238,57 @@ def test_the_script_fails_open_when_gh_is_missing(tmp_path: Path) -> None:
         [sys.executable, str(SCRIPT)], env=env, check=True, capture_output=True
     )
     assert "config_only=false" in output.read_text()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the fake gh is a POSIX shell script"
+)
+def test_a_rename_reaches_classification_from_the_retrieved_list(
+    tmp_path: Path,
+) -> None:
+    """A file renamed into a config path still counts its old code path.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Holds the fake ``gh`` and the output file.
+    """
+    pages = [[{"filename": ".github/FUNDING.yml", "previous_filename": "src/old.rs"}]]
+    published = _run_script(tmp_path, pages)
+    assert published == {"config_only": "false", "reason": "has-other-changes"}
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the fake gh is a POSIX shell script"
+)
+def test_a_filename_with_a_newline_stays_one_path(tmp_path: Path) -> None:
+    """One filename holding a newline is not read as two matching paths.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Holds the fake ``gh`` and the output file.
+    """
+    pages = [[{"filename": ".github/dependabot.yml\nCODEOWNERS"}]]
+    published = _run_script(tmp_path, pages)
+    assert published["config_only"] == "false"
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        [".github/workflows/ci.yml"],
+        [".github/actions/setup/action.yml"],
+        [".github/dependabot.yml", ".github/workflows/release.yml"],
+    ],
+)
+def test_workflow_and_action_files_are_never_config_only(files: list[str]) -> None:
+    """A broad caller pattern cannot make a workflow change config-only.
+
+    Parameters
+    ----------
+    files : list[str]
+        Changed paths that include a workflow or action file.
+    """
+    broad = {"CONFIG_ONLY_PATHS": ".github/**", "EXTRA_PATHS": ".github/**"}
+    assert _decide(files, **broad) == (False, "has-other-changes")

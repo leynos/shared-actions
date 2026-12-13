@@ -6,16 +6,21 @@ check reporting.
 
 ## Inputs
 
-| Name                | Description                                                                       | Required | Default               |
-| ------------------- | --------------------------------------------------------------------------------- | -------- | --------------------- |
-| `config-only-paths` | Newline-separated globs that count as config-only; empty selects the default list | no       | `""`                  |
-| `extra-paths`       | Newline-separated globs appended to the list                                      | no       | `""`                  |
-| `github-token`      | Token that reads the pull request's files; the job needs `pull-requests: read`    | no       | `${{ github.token }}` |
+| Name                | Type   | Default               | Required | Description                                                                       |
+| ------------------- | ------ | --------------------- | -------- | --------------------------------------------------------------------------------- |
+| `config-only-paths` | string | `""`                  | no       | Newline-separated globs that count as config-only; empty selects the default list |
+| `extra-paths`       | string | `""`                  | no       | Newline-separated globs appended to the list                                      |
+| `github-token`      | string | `${{ github.token }}` | no       | Token that reads the pull request's files; the job needs `pull-requests: read`    |
 
-The default list is `.github/dependabot.yml`, `.github/ISSUE_TEMPLATE/**`,
-`.github/PULL_REQUEST_TEMPLATE*`, `CODEOWNERS` (at the root, `.github/` or
-`docs/`), `.github/FUNDING.yml` and `.coderabbit.yaml`. Workflow files are
-never on it. `*` stays inside one path segment; `**` crosses segments.
+The default list is `.github/dependabot.yml`, `.github/dependabot.yaml`,
+`.github/ISSUE_TEMPLATE/**`, `.github/PULL_REQUEST_TEMPLATE*`,
+`.github/PULL_REQUEST_TEMPLATE/**`, `CODEOWNERS` (at the root, `.github/` or
+`docs/`), `.github/FUNDING.yml` and `.coderabbit.yaml`. `*` stays inside one
+path segment; `**` crosses segments.
+
+Files under `.github/workflows/` and `.github/actions/` are never config-only,
+whatever `config-only-paths` or `extra-paths` say, so a change to the gating
+itself always runs the full pipeline.
 
 ## Outputs
 
@@ -44,9 +49,15 @@ jobs:
 
   build-test:
     needs: changes
-    if: needs.changes.outputs.config-only != 'true'
+    # `!cancelled()` keeps the job running when `changes` itself fails: a job
+    # whose dependency failed would otherwise be skipped, which a required
+    # check reports as passing. The empty output then differs from 'true'.
+    if: ${{ !cancelled() && needs.changes.outputs.config-only != 'true' }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@<commit-sha>
+        with:
+          persist-credentials: false
       - run: make test
 ```
 
@@ -55,8 +66,5 @@ unexpanded name (`build-test (${{ matrix.os }})`), so every expanded required
 context stays pending. Add a shim job with the same `name:` template and matrix
 that runs only when `config-only` is `true`, and give the real job the opposite
 condition; exactly one of the two publishes each context.
-
-A pull request that touches a workflow file is never config-only, so a change
-to this gating always runs the full pipeline.
 
 See [CHANGELOG](CHANGELOG.md).

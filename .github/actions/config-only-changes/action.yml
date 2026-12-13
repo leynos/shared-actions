@@ -31,7 +31,8 @@ outputs:
   config-only:
     description: >-
       `true` only on a pull request whose every changed file, including the
-      previous name of a renamed file, matches the list. `false` on every
+      previous name of a renamed file, matches the list and is not a workflow
+      or action file. `false` on every
       other event, so a push to main runs the full pipeline.
     value: ${{ steps.classify.outputs.config_only }}
   reason:

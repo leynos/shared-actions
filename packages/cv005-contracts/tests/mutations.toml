@@ -675,7 +675,7 @@ expect = "test_lane_coverage_cannot_fail_green_or_write"
 [[mutation]]
 id = "H5 lane conditions not read"
 file = "cv005_contracts/hardening.py"
-old = "            not (\n                _only_guarded(leg.step, extra_terms) and _job_guarded(leg.job, leg.step)\n            ),\n"
+old = "            not (\n                _only_guarded(leg.step, extra_terms)\n                and (\n                    _job_guarded(leg.job, leg.step)\n                    or lane_is_gated_with_a_shim(leg.document, leg.job)\n                )\n            ),\n"
 new = "            False,\n"
 expect = "test_lane_coverage_cannot_fail_green_or_write"
 
@@ -1931,3 +1931,87 @@ file = "cv005_contracts/credential.py"
 old = "        if \"cs_access_token\" in text.casefold()\n"
 new = "        if \"cs_access_token\" in text.casefold() and availability_ids(document)\n"
 expect = "test_a_main_ref_guard_alone_still_keeps_the_token_out_of_env"
+
+[[mutation]]
+id = "G1 config-only lane gate not compared"
+file = "cv005_contracts/config_only_gate.py"
+old = "        _terms(lane.get(\"if\")) == LANE_GATE\n        and "
+new = "        True\n        and "
+expect = "test_a_near_miss_condition_still_fails"
+
+[[mutation]]
+id = "G2 config-only shim gate not compared"
+file = "cv005_contracts/config_only_gate.py"
+old = "    return _terms(job.get(\"if\")) == SHIM_GATE and \"changes\" in _needs(job)\n"
+new = "    return \"changes\" in _needs(job)\n"
+expect = "test_a_shim_that_cannot_replace_the_lane_fails"
+
+[[mutation]]
+id = "G3 config-only shim names not compared"
+file = "cv005_contracts/config_only_gate.py"
+old = "        _is_shim(job) and _check_names(key, job) == wanted\n"
+new = "        _is_shim(job)\n"
+expect = "test_a_shim_that_cannot_replace_the_lane_fails"
+
+[[mutation]]
+id = "G4 config-only shim not required"
+file = "cv005_contracts/config_only_gate.py"
+old = "    return wanted is not None and any(\n"
+new = "    return wanted is not None or any(\n"
+expect = "test_a_gated_lane_without_a_shim_fails"
+
+[[mutation]]
+id = "G5 config-only shim need not depend on changes"
+file = "cv005_contracts/config_only_gate.py"
+old = "    return _terms(job.get(\"if\")) == SHIM_GATE and \"changes\" in _needs(job)\n"
+new = "    return _terms(job.get(\"if\")) == SHIM_GATE\n"
+expect = "test_a_shim_that_cannot_replace_the_lane_fails"
+
+[[mutation]]
+id = "G6 config-only output source not checked"
+file = "cv005_contracts/config_only_gate.py"
+old = "        and _changes_is_the_classifier(every)\n"
+new = ""
+expect = "test_the_output_must_come_from_the_approved_classifier"
+
+[[mutation]]
+id = "G7 matrix axes not expanded"
+file = "cv005_contracts/config_only_gate.py"
+old = "        for combo in itertools.product(*axes.values())\n"
+new = "        for combo in []\n"
+expect = "test_matrix_axes_are_expanded_on_both_sides"
+
+[[mutation]]
+id = "G8 config-only matrix values not substituted into names"
+file = "cv005_contracts/config_only_gate.py"
+old = "            return _text(cell[key]) if key in cell else match.group(0)\n"
+new = "            return match.group(0)\n"
+expect = "test_matrix_axes_are_expanded_on_both_sides"
+
+[[mutation]]
+id = "G9 config-only empty matrix is accepted"
+file = "cv005_contracts/config_only_gate.py"
+old = "    return _included(cells, include, axes) or None\n"
+new = "    return _included(cells, include, axes)\n"
+expect = "test_a_matrix_that_expands_to_no_cell_fails_closed"
+
+[[mutation]]
+id = "G10 config-only a static matrix name is accepted"
+file = "cv005_contracts/config_only_gate.py"
+old = "    if cells is None or (_has_matrix(job) and \"matrix\" not in template):\n"
+new = "    if cells is None:\n"
+expect = "test_a_static_name_on_a_matrix_job_fails_closed"
+
+[[mutation]]
+id = "G11 config-only booleans rendered as Python"
+file = "cv005_contracts/config_only_gate.py"
+old = "        return \"true\" if value else \"false\"\n"
+new = "        return str(value)\n"
+expect = "test_a_boolean_axis_renders_as_github_does"
+
+[[mutation]]
+id = "G12 config-only local classifier matched by prefix"
+file = "cv005_contracts/config_only_gate.py"
+old = "    return uses == LOCAL_CLASSIFIER or uses.startswith(REMOTE_CLASSIFIER)\n"
+new = "    return uses.startswith((LOCAL_CLASSIFIER, REMOTE_CLASSIFIER))\n"
+expect = "test_the_output_must_come_from_the_approved_classifier"

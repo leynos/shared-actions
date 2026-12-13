@@ -66,6 +66,7 @@ SKYLOS = $(UV_ENV) $(UV) tool run --python 3.14 --from \
 # carrying a `>>>` is named here, and fails naming the file when one is not.
 DOCTEST_PATHS ?= bool_utils.py cargo_utils.py cmd_utils.py composite_fragments.py \
 	test_support \
+	.github/actions/config-only-changes/scripts/config_only_changes.py \
 	.github/actions/determine-release-modes/scripts/determine_release_modes.py \
 	.github/actions/generate-coverage/scripts/resolve_python.py \
 	.github/actions/generate-coverage/scripts/run_python.py \

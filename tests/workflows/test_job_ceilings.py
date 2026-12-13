@@ -67,6 +67,7 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     # Restores, compares and saves two small files; it compiles nothing.
     ("coverage-main.yml", "coverage-baseline"): "install",
     ("rust-toy-app.yml", "build-release"): "build",
+    ("test-config-only-changes.yml", "test-config-only-changes"): "assertion",
     ("test-determine-release-modes.yml", "test-determine-modes"): "assertion",
     ("test-export-cargo-metadata.yml", "test-export-metadata"): "assertion",
     (

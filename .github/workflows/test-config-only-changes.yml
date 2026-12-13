@@ -1,0 +1,44 @@
+name: Test config-only-changes
+on:
+  pull_request:
+    paths:
+      - ".github/actions/config-only-changes/**"
+      - ".github/workflows/test-config-only-changes.yml"
+  push:
+    branches: [main]
+    paths:
+      - ".github/actions/config-only-changes/**"
+      - ".github/workflows/test-config-only-changes.yml"
+
+jobs:
+  test-config-only-changes:
+    # The author is tested, not the actor, which changes when someone else
+    # pushes to the branch.
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Classify this pull request
+        id: classify
+        uses: ./.github/actions/config-only-changes
+
+      # This pull request edits the action and its workflow, so neither is
+      # config-only; the real classification is exercised on a live PR.
+      - name: Verify the outputs are well formed
+        env:
+          CONFIG_ONLY: ${{ steps.classify.outputs.config-only }}
+          REASON: ${{ steps.classify.outputs.reason }}
+        run: |
+          set -euo pipefail
+          printf 'config-only=%s reason=%s\n' "$CONFIG_ONLY" "$REASON"
+          [[ "$CONFIG_ONLY" =~ ^(true|false)$ ]]
+          [[ -n "$REASON" ]]

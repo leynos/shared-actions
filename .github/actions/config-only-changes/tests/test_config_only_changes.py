@@ -354,8 +354,18 @@ def test_the_script_fails_open_when_gh_exits_non_zero(tmp_path: Path) -> None:
     assert "reason=file-list-unavailable" in output.read_text()
 
 
-def test_a_path_with_a_newline_cannot_slip_past_the_workflow_rule() -> None:
-    """A newline in a path under ``.github/workflows`` is still a workflow path."""
-    path = ".github/workflows/a\nb.yml"
-    broad = {"CONFIG_ONLY_PATHS": ".github/*/*"}
+@pytest.mark.parametrize(
+    "path",
+    [".github/workflows/a\nb.yml", ".github/actions/x/a\nb.yml"],
+)
+def test_a_path_with_a_newline_cannot_slip_past_the_always_code_rule(path: str) -> None:
+    """A newline in a workflow or action path is still a workflow or action path.
+
+    Parameters
+    ----------
+    path : str
+        A path under ``.github/workflows`` or ``.github/actions`` that holds a
+        newline.
+    """
+    broad = {"CONFIG_ONLY_PATHS": ".github/**"}
     assert _decide([path], **broad) == (False, "has-other-changes")

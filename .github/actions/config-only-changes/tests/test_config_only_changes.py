@@ -1,0 +1,192 @@
+"""Behaviour tests for the ``config-only-changes`` action script."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import stat
+import subprocess
+import sys
+import typing as typ
+from pathlib import Path
+
+import pytest
+
+if typ.TYPE_CHECKING:
+    from types import ModuleType
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "config_only_changes.py"
+
+
+def _load() -> ModuleType:
+    """Import the script as a module."""
+    spec = importlib.util.spec_from_file_location("config_only_changes", SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+mod = _load()
+PR_ENV = {"EVENT_NAME": "pull_request", "REPOSITORY": "o/r", "PR_NUMBER": "7"}
+
+
+def _decide(files: list[str], **extra: str) -> tuple[bool, str]:
+    """Run the decision for a pull request that changes the given files."""
+    decision = mod.decide({**PR_ENV, **extra}, fetch=lambda _repo, _number: files)
+    return decision.config_only, decision.reason
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        [".github/dependabot.yml"],
+        [".github/ISSUE_TEMPLATE/bug.md", ".github/ISSUE_TEMPLATE/config.yml"],
+        [".github/PULL_REQUEST_TEMPLATE.md"],
+        ["CODEOWNERS", ".github/FUNDING.yml", ".coderabbit.yaml"],
+        [".github/dependabot.yml", ".github/CODEOWNERS"],
+    ],
+)
+def test_config_only_changes_skip(files: list[str]) -> None:
+    """A pull request touching only config-only files is config-only."""
+    assert _decide(files) == (True, "all-config-only")
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        ["src/lib.rs"],
+        [".github/dependabot.yml", "Cargo.lock"],
+        [".github/workflows/ci.yml"],
+        [".github/dependabot.yml", ".github/workflows/ci.yml"],
+        ["docs/CODEOWNERS.md"],
+        [".github/ISSUE_TEMPLATE"],
+        ["x/.github/dependabot.yml"],
+    ],
+)
+def test_any_other_file_runs_everything(files: list[str]) -> None:
+    """One file outside the list makes the whole pull request run."""
+    assert _decide(files) == (False, "has-other-changes")
+
+
+def test_a_rename_out_of_a_code_path_counts_its_old_name() -> None:
+    """A file renamed into a config path still reports where it came from."""
+    assert _decide([".github/FUNDING.yml", "src/old_name.rs"])[0] is False
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule", ""])
+def test_only_a_pull_request_can_skip(event: str) -> None:
+    """Pushes and manual runs always run the full pipeline."""
+    decision = mod.decide(
+        {**PR_ENV, "EVENT_NAME": event},
+        fetch=lambda _r, _n: pytest.fail("a non-PR event must not read files"),
+    )
+    assert (decision.config_only, decision.reason) == (False, "not-a-pull-request")
+
+
+def test_an_empty_file_list_fails_open() -> None:
+    """No changed files proves nothing, so the pipeline runs."""
+    assert _decide([]) == (False, "no-changed-files")
+
+
+def test_a_truncated_file_list_fails_open() -> None:
+    """A list at the API's limit may be truncated, so it cannot prove config-only."""
+    files = [".github/dependabot.yml"] * mod.FILE_LIST_LIMIT
+    assert _decide(files) == (False, "too-many-files")
+
+
+def test_a_failed_file_read_fails_open() -> None:
+    """An unreadable file list runs the pipeline instead of skipping it."""
+
+    def broken(_repo: str, _number: str) -> list[str]:
+        """Fail as an unreadable file list does."""
+        message = "boom"
+        raise mod.FileListUnavailableError(message)
+
+    decision = mod.decide(PR_ENV, fetch=broken)
+    assert (decision.config_only, decision.reason) == (False, "file-list-unavailable")
+
+
+def test_a_repository_can_replace_the_list() -> None:
+    """An explicit list replaces the default rather than extending it."""
+    custom = {"CONFIG_ONLY_PATHS": "docs/**\n# a comment\n\n"}
+    assert _decide(["docs/a/b.md"], **custom) == (True, "all-config-only")
+    assert _decide([".github/dependabot.yml"], **custom)[0] is False
+
+
+def test_a_repository_can_extend_the_list() -> None:
+    """Extra patterns add to the default list."""
+    extra = {"EXTRA_PATHS": "renovate.json"}
+    assert _decide(["renovate.json", "CODEOWNERS"], **extra)[0] is True
+    assert _decide(["renovate.json", "src/a.rs"], **extra)[0] is False
+
+
+@pytest.mark.parametrize(
+    ("pattern", "path", "expected"),
+    [
+        ("a/*", "a/b", True),
+        ("a/*", "a/b/c", False),
+        ("a/**", "a/b/c", True),
+        ("a/**/c", "a/b/x/c", True),
+        ("a?c", "abc", True),
+        ("a?c", "a/c", False),
+        ("a.b", "axb", False),
+    ],
+)
+def test_glob_translation(pattern: str, path: str, expected: bool) -> None:  # noqa: FBT001
+    """Globs keep ``*`` inside a segment, let ``**`` cross, and escape dots."""
+    assert mod.matches_any(path, [pattern]) is expected
+
+
+def _fake_gh(directory: Path, body: str) -> None:
+    """Install a ``gh`` that prints the given text."""
+    script = directory / "gh"
+    script.write_text(f"#!/bin/sh\ncat <<'EOF'\n{body}\nEOF\n", encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+
+
+def _run_script(
+    tmp_path: Path, body: str, event: str = "pull_request"
+) -> dict[str, str]:
+    """Run the script as the action does and return what it publishes."""
+    _fake_gh(tmp_path, body)
+    output = tmp_path / "out"
+    env = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "EVENT_NAME": event,
+        "REPOSITORY": "o/r",
+        "PR_NUMBER": "7",
+        "GITHUB_OUTPUT": str(output),
+    }
+    subprocess.run(  # noqa: S603,TID251 - fixed argv, test-only
+        [sys.executable, str(SCRIPT)], env=env, check=True, capture_output=True
+    )
+    return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+
+def test_the_script_publishes_both_outputs(tmp_path: Path) -> None:
+    """The step output names match the ones ``action.yml`` reads."""
+    published = _run_script(tmp_path, ".github/dependabot.yml")
+    assert published == {"config_only": "true", "reason": "all-config-only"}
+    action = SCRIPT.parent.parent / "action.yml"
+    text = action.read_text(encoding="utf-8")
+    for name in published:
+        assert f"steps.classify.outputs.{name}" in text
+
+
+def test_the_script_fails_open_when_gh_is_missing(tmp_path: Path) -> None:
+    """With no readable file list the script still exits 0 and runs everything."""
+    output = tmp_path / "out"
+    env = {
+        "PATH": str(tmp_path),
+        "EVENT_NAME": "pull_request",
+        "REPOSITORY": "o/r",
+        "PR_NUMBER": "7",
+        "GITHUB_OUTPUT": str(output),
+    }
+    subprocess.run(  # noqa: S603,TID251 - fixed argv, test-only
+        [sys.executable, str(SCRIPT)], env=env, check=True, capture_output=True
+    )
+    assert "config_only=false" in output.read_text()

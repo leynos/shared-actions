@@ -1,0 +1,59 @@
+name: Config-only changes
+description: >-
+  Report whether a pull request changes only repository configuration that no
+  CI job reads, so callers can skip paid build jobs without stranding a
+  required check.
+
+inputs:
+  config-only-paths:
+    description: >-
+      Newline-separated glob patterns, relative to the repository root, that
+      count as config-only. `*` stays inside one path segment and `**` crosses
+      segments. Empty selects the default list: Dependabot configuration,
+      issue and pull request templates, CODEOWNERS, funding and CodeRabbit
+      configuration.
+    required: false
+    default: ""
+  extra-paths:
+    description: >-
+      Newline-separated glob patterns appended to the list above, for a
+      repository with a config-only file of its own.
+    required: false
+    default: ""
+  github-token:
+    description: >-
+      Token that reads the pull request's changed files. The calling job needs
+      `pull-requests: read`.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  config-only:
+    description: >-
+      `true` only on a pull request whose every changed file, including the
+      previous name of a renamed file, matches the list. `false` on every
+      other event, so a push to main runs the full pipeline.
+    value: ${{ steps.classify.outputs.config_only }}
+  reason:
+    description: >-
+      Why the decision was made: `all-config-only`, `has-other-changes`,
+      `not-a-pull-request`, `no-changed-files`, `too-many-files` or
+      `file-list-unavailable`. The last three fail open, with `false`.
+    value: ${{ steps.classify.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Classify the changed files
+      id: classify
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        REPOSITORY: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        CONFIG_ONLY_PATHS: ${{ inputs.config-only-paths }}
+        EXTRA_PATHS: ${{ inputs.extra-paths }}
+      run: |
+        set -euo pipefail
+        python3 "${{ github.action_path }}/scripts/config_only_changes.py"

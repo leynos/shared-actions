@@ -11,6 +11,7 @@ GitHub Actions
 | --------------------------------- | ---------------------------------------------------------------------------------- | ------------ |
 | df12 duplication gate             | `.github/actions/df12-duplication`                                                 | unreleased   |
 | df12 Skylos dead-code gate        | `.github/actions/df12-skylos`                                                      | unreleased   |
+| Config-only changes               | `.github/actions/config-only-changes`                                              | unreleased   |
 | Determine release modes           | `.github/actions/determine-release-modes`                                          | v1           |
 | Ensure Cargo version              | `.github/actions/ensure-cargo-version`                                             | v1           |
 | Export Cargo metadata             | `.github/actions/export-cargo-metadata`                                            | v1           |

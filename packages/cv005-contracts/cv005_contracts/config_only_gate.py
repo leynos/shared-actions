@@ -44,10 +44,10 @@ SHIM_GATE: typ.Final[frozenset[str]] = frozenset(
 )
 
 #: Where the approved classifier may be called from.
-CLASSIFIER_PREFIXES: typ.Final[tuple[str, ...]] = (
-    "leynos/shared-actions/.github/actions/config-only-changes@",
-    "./.github/actions/config-only-changes",
+REMOTE_CLASSIFIER: typ.Final[str] = (
+    "leynos/shared-actions/.github/actions/config-only-changes@"
 )
+LOCAL_CLASSIFIER: typ.Final[str] = "./.github/actions/config-only-changes"
 _OUTPUT_REFERENCE: typ.Final[re.Pattern[str]] = re.compile(
     r"^\$\{\{\s*steps\.(?P<step>[A-Za-z0-9_-]+)\.outputs\.config-only\s*\}\}$"
 )
@@ -108,27 +108,41 @@ def _included(
     return cells + extra
 
 
+def _matrix_parts(
+    job: dict[str, object],
+) -> (
+    tuple[dict[str, list[object]], list[dict[str, object]], list[dict[str, object]]]
+    | None
+):
+    """Return a job's axes, include rows and exclude rows, or ``None`` if unreadable."""
+    strategy = job.get("strategy")
+    matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
+    if not isinstance(matrix, dict):
+        return None
+    axes = {k: v for k, v in matrix.items() if k not in {"include", "exclude"}}
+    include = _dict_rows(matrix.get("include"))
+    exclude = _dict_rows(matrix.get("exclude"))
+    if include is None or exclude is None:
+        return None
+    if any(not isinstance(values, list) for values in axes.values()):
+        return None
+    return axes, include, exclude
+
+
 def _cells(job: dict[str, object]) -> list[dict[str, object]] | None:
     """Expand a job's matrix into its cells, or ``None`` when it cannot be known.
 
     Axes form a product, ``exclude`` removes the cells it matches, and each
     ``include`` row extends every cell it does not contradict on an original
-    axis, or becomes a cell of its own. A dynamic or malformed matrix is
-    ``None``, so the gate fails closed.
+    axis, or becomes a cell of its own. A dynamic or malformed matrix, or one
+    that expands to nothing, is ``None``, so the gate fails closed.
     """
-    strategy = job.get("strategy")
-    matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
-    if matrix is None:
+    if not _has_matrix(job):
         return [{}]
-    if not isinstance(matrix, dict):
+    parts = _matrix_parts(job)
+    if parts is None:
         return None
-    axes = {k: v for k, v in matrix.items() if k not in {"include", "exclude"}}
-    exclude = _dict_rows(matrix.get("exclude"))
-    include = _dict_rows(matrix.get("include"))
-    if exclude is None or include is None:
-        return None
-    if any(not isinstance(values, list) for values in axes.values()):
-        return None
+    axes, include, exclude = parts
     cells = [
         cell
         for cell in _product(axes)
@@ -137,23 +151,38 @@ def _cells(job: dict[str, object]) -> list[dict[str, object]] | None:
     return _included(cells, include, axes) or None
 
 
+def _text(value: object) -> str:
+    """Render a matrix value the way GitHub does in an expression."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return "" if value is None else str(value)
+
+
+def _has_matrix(job: dict[str, object]) -> bool:
+    """Return whether a job declares a matrix."""
+    strategy = job.get("strategy")
+    return isinstance(strategy, dict) and "matrix" in strategy
+
+
 def _check_names(job_id: str, job: dict[str, object]) -> list[str] | None:
     """Return the sorted check names a job publishes, one per matrix cell.
 
     ``None`` means a name could not be fully resolved from the expanded matrix,
-    which the caller treats as a mismatch.
+    which the caller treats as a mismatch. A matrix job whose name never
+    mentions the matrix is also ``None``: GitHub decorates such names with the
+    cell's values, and this reader does not guess how.
     """
     cells = _cells(job)
-    if cells is None:
-        return None
     template = str(job.get("name", job_id))
+    if cells is None or (_has_matrix(job) and "matrix" not in template):
+        return None
     names: list[str] = []
     for cell in cells:
 
         def substitute(match: re.Match[str], cell: dict[str, object] = cell) -> str:
             """Replace a matrix reference with the cell's value, if it has one."""
             key = match["dot"] or match["index"]
-            return str(cell[key]) if key in cell else match.group(0)
+            return _text(cell[key]) if key in cell else match.group(0)
 
         rendered = _MATRIX_REFERENCE.sub(substitute, template)
         if "${{" in rendered:
@@ -174,6 +203,11 @@ def _needs(job: dict[str, object]) -> list[str]:
     )
 
 
+def _is_classifier(uses: str) -> bool:
+    """Return whether a ``uses`` reference names the classifier, and nothing else."""
+    return uses == LOCAL_CLASSIFIER or uses.startswith(REMOTE_CLASSIFIER)
+
+
 def _changes_is_the_classifier(every: dict[str, dict[str, object]]) -> bool:
     """Return whether ``changes`` publishes the approved classifier's output."""
     job = every.get("changes")
@@ -185,8 +219,7 @@ def _changes_is_the_classifier(every: dict[str, dict[str, object]]) -> bool:
     if match is None:
         return False
     return any(
-        step.get("id") == match["step"]
-        and str(step.get("uses", "")).startswith(CLASSIFIER_PREFIXES)
+        step.get("id") == match["step"] and _is_classifier(str(step.get("uses", "")))
         for step in steps(job)
     )
 

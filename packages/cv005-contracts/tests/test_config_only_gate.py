@@ -146,8 +146,9 @@ def test_a_shim_that_cannot_replace_the_lane_fails(shim: str) -> None:
         CHANGES_JOB.replace(f"uses: {CLASSIFIER}", "run: echo config-only=true"),
         CHANGES_JOB.replace(CLASSIFIER, "some/other/action@v1"),
         CHANGES_JOB.replace("steps.classify.", "steps.elsewhere."),
+        CHANGES_JOB.replace(CLASSIFIER, "./.github/actions/config-only-changes-legacy"),
     ],
-    ids=["literal", "unrelated-step", "other-action", "wrong-step"],
+    ids=["literal", "unrelated-step", "other-action", "wrong-step", "lookalike-path"],
 )
 def test_the_output_must_come_from_the_approved_classifier(changes: str) -> None:
     """A `changes` job not wired to the classifier does not earn the exception.
@@ -232,3 +233,22 @@ def test_a_matrix_that_expands_to_no_cell_fails_closed() -> None:
     )
     found = _findings(_workflow(lane_header=NAME + empty, shim=_shim_with(empty)))
     assert any("may carry only the pull-request guard" in item for item in found), found
+
+
+def test_a_static_name_on_a_matrix_job_fails_closed() -> None:
+    """GitHub decorates a static name on a matrix job, so it is not compared."""
+    found = _findings(
+        _workflow(
+            lane_header="    name: coverage\n" + AXES,
+            shim=_shim_with(AXES, name="coverage"),
+        )
+    )
+    assert any("may carry only the pull-request guard" in item for item in found), found
+
+
+def test_a_boolean_axis_renders_as_github_does() -> None:
+    """A boolean `true` axis and a string `'true'` axis publish the same name."""
+    lane = "    strategy:\n      matrix:\n        os: [true]\n"
+    shim = "    strategy:\n      matrix:\n        os: ['true']\n"
+    found = _findings(_workflow(lane_header=NAME + lane, shim=_shim_with(shim)))
+    assert found == []

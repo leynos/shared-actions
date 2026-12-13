@@ -54,8 +54,7 @@ def _workflow(
     lane_condition: str = LANE_GATE,
     shim: str | None,
     changes: str = CHANGES_JOB,
-    lane_name: str = "",
-    lane_strategy: str = "",
+    lane_header: str = "",
 ) -> str:
     """Return the fixture lane gated by a condition, with an optional shim."""
     text = PULL_REQUEST_LANE.replace(
@@ -63,8 +62,7 @@ def _workflow(
         "jobs:\n"
         + changes
         + "  build-test:\n"
-        + lane_name
-        + lane_strategy
+        + lane_header
         + "    needs: changes\n"
         + f"    if: ${{{{ {lane_condition} }}}}\n"
         + "    runs-on: ubuntu-latest\n",
@@ -174,9 +172,7 @@ def _shim_with(strategy: str, name: str = "build-test (${{ matrix.os }})") -> st
 
 def test_matrix_axes_are_expanded_on_both_sides() -> None:
     """A lane and a shim with the same axes publish the same names."""
-    found = _findings(
-        _workflow(lane_name=NAME, lane_strategy=AXES, shim=_shim_with(AXES))
-    )
+    found = _findings(_workflow(lane_header=NAME + AXES, shim=_shim_with(AXES)))
     assert found == []
 
 
@@ -201,7 +197,7 @@ def test_a_shim_missing_a_matrix_cell_fails(shim_strategy: str) -> None:
         A shim matrix that expands to fewer cells than the lane's.
     """
     found = _findings(
-        _workflow(lane_name=NAME, lane_strategy=AXES, shim=_shim_with(shim_strategy))
+        _workflow(lane_header=NAME + AXES, shim=_shim_with(shim_strategy))
     )
     assert any("may carry only the pull-request guard" in item for item in found), found
 
@@ -213,7 +209,7 @@ def test_include_rows_and_index_syntax_resolve() -> None:
         "          - os: linux\n          - os: windows\n"
     )
     shim = _shim_with(include, name="build-test (${{ matrix['os'] }})")
-    found = _findings(_workflow(lane_name=NAME, lane_strategy=AXES, shim=shim))
+    found = _findings(_workflow(lane_header=NAME + AXES, shim=shim))
     assert found == []
 
 
@@ -222,9 +218,17 @@ def test_a_name_that_cannot_be_resolved_fails_closed() -> None:
     unresolved = "    name: build-test (${{ matrix.missing }})\n"
     found = _findings(
         _workflow(
-            lane_name=unresolved,
-            lane_strategy=AXES,
+            lane_header=unresolved + AXES,
             shim=_shim_with(AXES, name="build-test (${{ matrix.missing }})"),
         )
     )
+    assert any("may carry only the pull-request guard" in item for item in found), found
+
+
+def test_a_matrix_that_expands_to_no_cell_fails_closed() -> None:
+    """A matrix whose every cell is excluded publishes nothing, so it is refused."""
+    empty = AXES + (
+        "        exclude:\n          - os: linux\n          - os: windows\n"
+    )
+    found = _findings(_workflow(lane_header=NAME + empty, shim=_shim_with(empty)))
     assert any("may carry only the pull-request guard" in item for item in found), found

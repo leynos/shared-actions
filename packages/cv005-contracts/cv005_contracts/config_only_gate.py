@@ -30,6 +30,8 @@ from .expressions import ConditionError, conjuncts
 from .reading import jobs, steps
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
     from .loading import Document
 
 #: The conjuncts a gated lane job may carry besides nothing else.
@@ -72,6 +74,40 @@ def _dict_rows(value: object) -> list[dict[str, object]] | None:
     return None
 
 
+def _matches(
+    cell: dict[str, object], row: dict[str, object], keys: cabc.Container[str]
+) -> bool:
+    """Return whether a cell agrees with a row on every key in ``keys``."""
+    return all(cell.get(k) == v for k, v in row.items() if k in keys)
+
+
+def _product(axes: dict[str, list[object]]) -> list[dict[str, object]]:
+    """Return the cells of the axes' cross product, none when there are no axes."""
+    if not axes:
+        return []
+    return [
+        dict(zip(axes, combo, strict=True))
+        for combo in itertools.product(*axes.values())
+    ]
+
+
+def _included(
+    cells: list[dict[str, object]],
+    include: list[dict[str, object]],
+    axes: dict[str, list[object]],
+) -> list[dict[str, object]]:
+    """Apply ``include`` rows: extend the cells they fit, or add them as cells."""
+    extra: list[dict[str, object]] = []
+    for row in include:
+        fits = [cell for cell in cells if _matches(cell, row, axes)]
+        if not (fits and axes):
+            extra.append(dict(row))
+            continue
+        for cell in fits:
+            cell.update({k: v for k, v in row.items() if k not in axes})
+    return cells + extra
+
+
 def _cells(job: dict[str, object]) -> list[dict[str, object]] | None:
     """Expand a job's matrix into its cells, or ``None`` when it cannot be known.
 
@@ -87,39 +123,18 @@ def _cells(job: dict[str, object]) -> list[dict[str, object]] | None:
     if not isinstance(matrix, dict):
         return None
     axes = {k: v for k, v in matrix.items() if k not in {"include", "exclude"}}
-    if any(not isinstance(values, list) for values in axes.values()):
-        return None
-    cells: list[dict[str, object]] = (
-        [
-            dict(zip(axes, combo, strict=True))
-            for combo in itertools.product(*axes.values())
-        ]
-        if axes
-        else []
-    )
     exclude = _dict_rows(matrix.get("exclude"))
     include = _dict_rows(matrix.get("include"))
     if exclude is None or include is None:
         return None
+    if any(not isinstance(values, list) for values in axes.values()):
+        return None
     cells = [
         cell
-        for cell in cells
-        if not any(all(cell.get(k) == v for k, v in row.items()) for row in exclude)
+        for cell in _product(axes)
+        if not any(_matches(cell, row, row) for row in exclude)
     ]
-    extra: list[dict[str, object]] = []
-    for row in include:
-        fits = [
-            cell
-            for cell in cells
-            if all(cell.get(k) == v for k, v in row.items() if k in axes)
-        ]
-        if fits and axes:
-            for cell in fits:
-                cell.update({k: v for k, v in row.items() if k not in axes})
-        else:
-            extra.append(dict(row))
-    cells += extra
-    return cells or [{}]
+    return _included(cells, include, axes) or None
 
 
 def _check_names(job_id: str, job: dict[str, object]) -> list[str] | None:
@@ -194,19 +209,29 @@ def lane_is_gated_with_a_shim(document: Document, lane: dict[str, object]) -> bo
         that needs ``changes`` runs on the shim gate under exactly the same
         resolved check names.
     """
-    if _terms(lane.get("if")) != LANE_GATE:
-        return False
     every = jobs(document)
     lane_id = next((key for key, job in every.items() if job is lane), None)
-    if lane_id is None or "changes" not in _needs(lane):
-        return False
-    if not _changes_is_the_classifier(every):
+    if lane_id is None or not _lane_is_wired(every, lane):
         return False
     wanted = _check_names(lane_id, lane)
     return wanted is not None and any(
-        _terms(job.get("if")) == SHIM_GATE
-        and "changes" in _needs(job)
-        and _check_names(key, job) == wanted
+        _is_shim(job) and _check_names(key, job) == wanted
         for key, job in every.items()
         if job is not lane
     )
+
+
+def _lane_is_wired(
+    every: dict[str, dict[str, object]], lane: dict[str, object]
+) -> bool:
+    """Return whether a lane carries the gate and needs the approved classifier."""
+    return (
+        _terms(lane.get("if")) == LANE_GATE
+        and "changes" in _needs(lane)
+        and _changes_is_the_classifier(every)
+    )
+
+
+def _is_shim(job: dict[str, object]) -> bool:
+    """Return whether a job runs on the shim gate and needs ``changes``."""
+    return _terms(job.get("if")) == SHIM_GATE and "changes" in _needs(job)

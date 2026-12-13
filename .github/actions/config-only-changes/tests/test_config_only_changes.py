@@ -166,13 +166,19 @@ def _run_script(
     return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the fake gh is a POSIX shell script"
+)
 def test_the_script_publishes_both_outputs(tmp_path: Path) -> None:
-    """The step output names match the ones ``action.yml`` reads."""
+    """The script publishes the output names that ``action.yml`` reads."""
     published = _run_script(tmp_path, ".github/dependabot.yml")
     assert published == {"config_only": "true", "reason": "all-config-only"}
-    action = SCRIPT.parent.parent / "action.yml"
-    text = action.read_text(encoding="utf-8")
-    for name in published:
+
+
+def test_the_action_reads_the_outputs_the_script_writes() -> None:
+    """Every step output the script writes is read back by ``action.yml``."""
+    text = (SCRIPT.parent.parent / "action.yml").read_text(encoding="utf-8")
+    for name in ("config_only", "reason"):
         assert f"steps.classify.outputs.{name}" in text
 
 

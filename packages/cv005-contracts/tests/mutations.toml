@@ -675,7 +675,7 @@ expect = "test_lane_coverage_cannot_fail_green_or_write"
 [[mutation]]
 id = "H5 lane conditions not read"
 file = "cv005_contracts/hardening.py"
-old = "            not (\n                _only_guarded(leg.step, extra_terms) and _job_guarded(leg.job, leg.step)\n            ),\n"
+old = "            not (\n                _only_guarded(leg.step, extra_terms)\n                and (\n                    _job_guarded(leg.job, leg.step)\n                    or lane_is_gated_with_a_shim(leg.document, leg.job)\n                )\n            ),\n"
 new = "            False,\n"
 expect = "test_lane_coverage_cannot_fail_green_or_write"
 
@@ -1931,3 +1931,31 @@ file = "cv005_contracts/credential.py"
 old = "        if \"cs_access_token\" in text.casefold()\n"
 new = "        if \"cs_access_token\" in text.casefold() and availability_ids(document)\n"
 expect = "test_a_main_ref_guard_alone_still_keeps_the_token_out_of_env"
+
+[[mutation]]
+id = "G1 config-only lane gate not compared"
+file = "cv005_contracts/config_only_gate.py"
+old = "    if _terms(lane.get(\"if\")) != LANE_GATE:\n        return False\n"
+new = ""
+expect = "test_a_near_miss_condition_still_fails"
+
+[[mutation]]
+id = "G2 config-only shim gate not compared"
+file = "cv005_contracts/config_only_gate.py"
+old = "        _terms(job.get(\"if\")) == SHIM_GATE and _check_names(key, job) == wanted\n"
+new = "        _check_names(key, job) == wanted\n"
+expect = "test_a_shim_that_cannot_replace_the_lane_fails"
+
+[[mutation]]
+id = "G3 config-only shim names not compared"
+file = "cv005_contracts/config_only_gate.py"
+old = "        _terms(job.get(\"if\")) == SHIM_GATE and _check_names(key, job) == wanted\n"
+new = "        _terms(job.get(\"if\")) == SHIM_GATE\n"
+expect = "test_a_shim_that_cannot_replace_the_lane_fails"
+
+[[mutation]]
+id = "G4 config-only shim not required"
+file = "cv005_contracts/config_only_gate.py"
+old = "    return any(\n"
+new = "    return True or any(\n"
+expect = "test_a_gated_lane_without_a_shim_fails"

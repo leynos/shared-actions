@@ -129,6 +129,16 @@ the retired checksum names.
     `coverage.lane-hardening`. Name the files or the subdirectories to upload
     (`dist/`, `logs/*.txt`) or write them under `/tmp/`. A lane whose uploads
     were already narrow needs nothing beyond bumping `CV005_CONTRACTS_REF`.
+  - A lane's coverage cannot be skipped by a condition, with one exception:
+    the `config-only-changes` classifier. A lane job whose whole condition is
+    `!cancelled() && needs.changes.outputs.config-only != 'true'` passes
+    when another job in the workflow runs on exactly `!cancelled() &&
+    needs.changes.outputs.config-only == 'true'` and publishes the same check
+    names, so no required context is stranded. A pull request that changes
+    only files no CI job reads cannot move the ratchet, which reads main's
+    baseline. Any other condition, a missing shim or a shim whose names
+    differ still fails `coverage.lane-hardening`; the continue-on-error and
+    permissions parts of that clause are unchanged.
   - Each lane leg measures the selection of one publisher leg: the same
     inputs, and the same merged `env` (workflow, then job, then step).
     Inputs that name, ship or save the report are not compared. Nor are

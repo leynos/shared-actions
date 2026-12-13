@@ -12,6 +12,7 @@ import re
 import typing as typ
 
 from .closure import called_actions
+from .config_only_gate import lane_is_gated_with_a_shim
 from .expressions import ConditionError, conjuncts
 from .legs import Leg, generator_legs
 from .publisher import invokes, upload_job
@@ -141,7 +142,11 @@ def _lane_violations(name: str, leg: Leg, extra_terms: frozenset[str]) -> list[s
         (
             "may carry only the pull-request guard as a condition",
             not (
-                _only_guarded(leg.step, extra_terms) and _job_guarded(leg.job, leg.step)
+                _only_guarded(leg.step, extra_terms)
+                and (
+                    _job_guarded(leg.job, leg.step)
+                    or lane_is_gated_with_a_shim(leg.document, leg.job)
+                )
             ),
         ),
         (

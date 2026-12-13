@@ -1,4 +1,14 @@
-"""Behaviour tests for the ``config-only-changes`` action script."""
+"""Behaviour tests for the ``config-only-changes`` action script.
+
+The classifier tests give ``decide`` a changed-file list and check the
+decision: which lists are config-only, which events can skip, and every case
+that must fail open. The glob table checks the translation of ``*``, ``**`` and
+``?``. The subprocess tests run the script as the action's step does, with a
+fake ``gh`` on ``PATH`` that records its arguments and serves a ``--slurp``
+page list, and check the published ``GITHUB_OUTPUT`` names against the ones
+``action.yml`` reads. The fake ``gh`` is a POSIX script, so those tests skip on
+Windows.
+"""
 
 from __future__ import annotations
 
@@ -173,7 +183,10 @@ def _fake_gh(directory: Path, pages: list[list[dict[str, str]]]) -> None:
     """Install a ``gh`` that prints the given pages as ``--slurp`` JSON."""
     script = directory / "gh"
     body = json.dumps(pages)
-    script.write_text(f"#!/bin/sh\ncat <<'EOF'\n{body}\nEOF\n", encoding="utf-8")
+    script.write_text(
+        f"#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$0.args\"\ncat <<'EOF'\n{body}\nEOF\n",
+        encoding="utf-8",
+    )
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
 
 
@@ -292,3 +305,57 @@ def test_workflow_and_action_files_are_never_config_only(files: list[str]) -> No
     """
     broad = {"CONFIG_ONLY_PATHS": ".github/**", "EXTRA_PATHS": ".github/**"}
     assert _decide(files, **broad) == (False, "has-other-changes")
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the fake gh is a POSIX shell script"
+)
+def test_the_script_asks_for_every_page_of_the_pull_requests_files(
+    tmp_path: Path,
+) -> None:
+    """The retrieval requests the paginated, slurped files endpoint.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Holds the fake ``gh`` and the arguments it records.
+    """
+    _run_script(tmp_path, [[{"filename": "CODEOWNERS"}]])
+    arguments = (tmp_path / "gh.args").read_text().split()
+    assert arguments[:3] == ["api", "--paginate", "--slurp"]
+    assert arguments[3] == "repos/o/r/pulls/7/files"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="the fake gh is a POSIX shell script"
+)
+def test_the_script_fails_open_when_gh_exits_non_zero(tmp_path: Path) -> None:
+    """A failing ``gh`` runs the full pipeline instead of skipping it.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Holds the failing fake ``gh``.
+    """
+    failing = tmp_path / "gh"
+    failing.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    failing.chmod(failing.stat().st_mode | stat.S_IEXEC)
+    output = tmp_path / "out"
+    env = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "EVENT_NAME": "pull_request",
+        "REPOSITORY": "o/r",
+        "PR_NUMBER": "7",
+        "GITHUB_OUTPUT": str(output),
+    }
+    subprocess.run(  # noqa: S603,TID251 - fixed argv, test-only
+        [sys.executable, str(SCRIPT)], env=env, check=True, capture_output=True
+    )
+    assert "reason=file-list-unavailable" in output.read_text()
+
+
+def test_a_path_with_a_newline_cannot_slip_past_the_workflow_rule() -> None:
+    """A newline in a path under ``.github/workflows`` is still a workflow path."""
+    path = ".github/workflows/a\nb.yml"
+    broad = {"CONFIG_ONLY_PATHS": ".github/*/*"}
+    assert _decide([path], **broad) == (False, "has-other-changes")

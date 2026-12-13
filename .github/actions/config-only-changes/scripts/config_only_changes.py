@@ -89,12 +89,12 @@ def glob_to_regex(pattern: str) -> re.Pattern[str]:
     while index < len(pattern):
         char = pattern[index]
         if pattern.startswith("**", index):
-            out.append(".*")
+            out.append("(?s:.*)")
             index += 2
             continue
         out.append({"*": "[^/]*", "?": "[^/]"}.get(char, re.escape(char)))
         index += 1
-    return re.compile("".join(out))
+    return re.compile("".join(out), re.DOTALL)
 
 
 def matches_any(path: str, patterns: typ.Iterable[str]) -> bool:

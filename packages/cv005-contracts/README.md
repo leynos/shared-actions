@@ -134,7 +134,9 @@ the retired checksum names.
     `!cancelled() && needs.changes.outputs.config-only != 'true'` passes
     when another job in the workflow runs on exactly `!cancelled() &&
     needs.changes.outputs.config-only == 'true'` and publishes the same check
-    names, so no required context is stranded. A pull request that changes
+    names (matrix cells expanded) and needs the `changes` job, whose
+    `config-only` output must be the output of a step running the
+    `config-only-changes` action, so no required context is stranded. A pull request that changes
     only files no CI job reads cannot move the ratchet, which reads main's
     baseline. Any other condition, a missing shim or a shim whose names
     differ still fails `coverage.lane-hardening`; the continue-on-error and

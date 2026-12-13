@@ -17,6 +17,7 @@ from cv005_contracts.hardening import lane_hardening_violations
 LANE_GATE = "!cancelled() && needs.changes.outputs.config-only != 'true'"
 SHIM_GATE = "!cancelled() && needs.changes.outputs.config-only == 'true'"
 
+CLASSIFIER = "leynos/shared-actions/.github/actions/config-only-changes@" + "a" * 40
 CHANGES_JOB = (
     "  changes:\n"
     "    runs-on: ubuntu-latest\n"
@@ -24,30 +25,46 @@ CHANGES_JOB = (
     "      config-only: ${{ steps.classify.outputs.config-only }}\n"
     "    steps:\n"
     "      - id: classify\n"
-    '        run: echo config-only=false >> "$GITHUB_OUTPUT"\n'
+    f"        uses: {CLASSIFIER}\n"
 )
 
 
-def _shim(*, condition: str = SHIM_GATE, name: str = "build-test") -> str:
+def _shim(
+    *,
+    condition: str = SHIM_GATE,
+    name: str = "build-test",
+    needs: str = "    needs: changes\n",
+    strategy: str = "",
+) -> str:
     """Return a shim job that publishes the lane's check name on a gate."""
     return (
         "  build-test-config-only:\n"
         f"    name: {name}\n"
-        "    needs: changes\n"
+        f"{needs}"
         f"    if: ${{{{ {condition} }}}}\n"
         "    runs-on: ubuntu-latest\n"
+        f"{strategy}"
         "    steps:\n"
         "      - run: echo skipped\n"
     )
 
 
-def _workflow(*, lane_condition: str = LANE_GATE, shim: str | None) -> str:
+def _workflow(
+    *,
+    lane_condition: str = LANE_GATE,
+    shim: str | None,
+    changes: str = CHANGES_JOB,
+    lane_name: str = "",
+    lane_strategy: str = "",
+) -> str:
     """Return the fixture lane gated by a condition, with an optional shim."""
     text = PULL_REQUEST_LANE.replace(
         "jobs:\n  build-test:\n    runs-on: ubuntu-latest\n",
         "jobs:\n"
-        + CHANGES_JOB
+        + changes
         + "  build-test:\n"
+        + lane_name
+        + lane_strategy
         + "    needs: changes\n"
         + f"    if: ${{{{ {lane_condition} }}}}\n"
         + "    runs-on: ubuntu-latest\n",
@@ -78,7 +95,13 @@ def test_a_gated_lane_with_its_shim_is_accepted() -> None:
     ],
 )
 def test_a_near_miss_condition_still_fails(condition: str) -> None:
-    """Only the exact classifier gate is allowed on the lane job."""
+    """Only the exact classifier gate is allowed on the lane job.
+
+    Parameters
+    ----------
+    condition : str
+        A lane condition that is not the classifier gate.
+    """
     found = _findings(_workflow(lane_condition=condition, shim=_shim()))
     assert any("may carry only the pull-request guard" in item for item in found), found
 
@@ -95,10 +118,113 @@ def test_a_gated_lane_without_a_shim_fails() -> None:
         _shim(name="build-test (renamed)"),
         _shim(condition="!cancelled() && needs.changes.outputs.config-only != 'true'"),
         _shim(condition="needs.changes.outputs.config-only == 'true'"),
+        _shim(needs=""),
+        _shim(needs="    needs: other\n"),
     ],
-    ids=["names-drift", "same-side-as-lane", "no-cancelled-guard"],
+    ids=[
+        "names-drift",
+        "same-side-as-lane",
+        "no-cancelled-guard",
+        "no-needs",
+        "needs-something-else",
+    ],
 )
 def test_a_shim_that_cannot_replace_the_lane_fails(shim: str) -> None:
-    """The shim must run in the opposite case and publish the lane's names."""
+    """The shim must run in the opposite case and publish the lane's names.
+
+    Parameters
+    ----------
+    shim : str
+        A shim job that differs from the compliant one in one respect.
+    """
     found = _findings(_workflow(shim=shim))
+    assert any("may carry only the pull-request guard" in item for item in found), found
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        CHANGES_JOB.replace("${{ steps.classify.outputs.config-only }}", "true"),
+        CHANGES_JOB.replace(f"uses: {CLASSIFIER}", "run: echo config-only=true"),
+        CHANGES_JOB.replace(CLASSIFIER, "some/other/action@v1"),
+        CHANGES_JOB.replace("steps.classify.", "steps.elsewhere."),
+    ],
+    ids=["literal", "unrelated-step", "other-action", "wrong-step"],
+)
+def test_the_output_must_come_from_the_approved_classifier(changes: str) -> None:
+    """A `changes` job not wired to the classifier does not earn the exception.
+
+    Parameters
+    ----------
+    changes : str
+        A `changes` job whose output is not the classifier's.
+    """
+    found = _findings(_workflow(shim=_shim(), changes=changes))
+    assert any("may carry only the pull-request guard" in item for item in found), found
+
+
+AXES = "    strategy:\n      matrix:\n        os: [linux, windows]\n"
+NAME = "    name: build-test (${{ matrix.os }})\n"
+
+
+def _shim_with(strategy: str, name: str = "build-test (${{ matrix.os }})") -> str:
+    """Return a shim with a matrix and a templated check name."""
+    return _shim(name=name, strategy=strategy)
+
+
+def test_matrix_axes_are_expanded_on_both_sides() -> None:
+    """A lane and a shim with the same axes publish the same names."""
+    found = _findings(
+        _workflow(lane_name=NAME, lane_strategy=AXES, shim=_shim_with(AXES))
+    )
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    "shim_strategy",
+    [
+        "    strategy:\n      matrix:\n        os: [linux]\n",
+        (
+            "    strategy:\n      matrix:\n        os: [linux, windows]\n"
+            "        exclude:\n          - os: windows\n"
+        ),
+        "    strategy:\n      matrix:\n        include:\n          - os: linux\n",
+    ],
+    ids=["missing-cell", "excluded-cell", "include-only-subset"],
+)
+def test_a_shim_missing_a_matrix_cell_fails(shim_strategy: str) -> None:
+    """A shim that omits one of the lane's cells would strand that context.
+
+    Parameters
+    ----------
+    shim_strategy : str
+        A shim matrix that expands to fewer cells than the lane's.
+    """
+    found = _findings(
+        _workflow(lane_name=NAME, lane_strategy=AXES, shim=_shim_with(shim_strategy))
+    )
+    assert any("may carry only the pull-request guard" in item for item in found), found
+
+
+def test_include_rows_and_index_syntax_resolve() -> None:
+    """Include-only matrices and `matrix['key']` references expand and compare."""
+    include = (
+        "    strategy:\n      matrix:\n        include:\n"
+        "          - os: linux\n          - os: windows\n"
+    )
+    shim = _shim_with(include, name="build-test (${{ matrix['os'] }})")
+    found = _findings(_workflow(lane_name=NAME, lane_strategy=AXES, shim=shim))
+    assert found == []
+
+
+def test_a_name_that_cannot_be_resolved_fails_closed() -> None:
+    """An unresolved expression is not compared as if it were a name."""
+    unresolved = "    name: build-test (${{ matrix.missing }})\n"
+    found = _findings(
+        _workflow(
+            lane_name=unresolved,
+            lane_strategy=AXES,
+            shim=_shim_with(AXES, name="build-test (${{ matrix.missing }})"),
+        )
+    )
     assert any("may carry only the pull-request guard" in item for item in found), found

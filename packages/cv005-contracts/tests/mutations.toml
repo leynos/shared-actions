@@ -1942,20 +1942,41 @@ expect = "test_a_near_miss_condition_still_fails"
 [[mutation]]
 id = "G2 config-only shim gate not compared"
 file = "cv005_contracts/config_only_gate.py"
-old = "        _terms(job.get(\"if\")) == SHIM_GATE and _check_names(key, job) == wanted\n"
-new = "        _check_names(key, job) == wanted\n"
+old = "        _terms(job.get(\"if\")) == SHIM_GATE\n        and \"changes\" in _needs(job)\n"
+new = "        \"changes\" in _needs(job)\n"
 expect = "test_a_shim_that_cannot_replace_the_lane_fails"
 
 [[mutation]]
 id = "G3 config-only shim names not compared"
 file = "cv005_contracts/config_only_gate.py"
-old = "        _terms(job.get(\"if\")) == SHIM_GATE and _check_names(key, job) == wanted\n"
-new = "        _terms(job.get(\"if\")) == SHIM_GATE\n"
+old = "        and _check_names(key, job) == wanted\n"
+new = ""
 expect = "test_a_shim_that_cannot_replace_the_lane_fails"
 
 [[mutation]]
 id = "G4 config-only shim not required"
 file = "cv005_contracts/config_only_gate.py"
-old = "    return any(\n"
-new = "    return True or any(\n"
+old = "    return wanted is not None and any(\n"
+new = "    return wanted is not None or any(\n"
 expect = "test_a_gated_lane_without_a_shim_fails"
+
+[[mutation]]
+id = "G5 config-only shim need not depend on changes"
+file = "cv005_contracts/config_only_gate.py"
+old = "        and \"changes\" in _needs(job)\n"
+new = ""
+expect = "test_a_shim_that_cannot_replace_the_lane_fails"
+
+[[mutation]]
+id = "G6 config-only output source not checked"
+file = "cv005_contracts/config_only_gate.py"
+old = "    if not _changes_is_the_classifier(every):\n        return False\n"
+new = ""
+expect = "test_the_output_must_come_from_the_approved_classifier"
+
+[[mutation]]
+id = "G7 matrix axes not expanded"
+file = "cv005_contracts/config_only_gate.py"
+old = "            for combo in itertools.product(*axes.values())\n"
+new = "            for combo in []\n"
+expect = "test_matrix_axes_are_expanded_on_both_sides"

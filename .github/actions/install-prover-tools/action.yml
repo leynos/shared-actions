@@ -15,7 +15,7 @@ inputs:
       installer and every digest the installer checks, so a tag or branch is
       refused. Defaults to the estate revision.
     required: false
-    default: 592558f7183b554fc749696246984c5d7300d029
+    default: 0576ff63a35f702c727a9db9598b4bddb9926434
   repo-root:
     description: >-
       Consumer repository root. `tools/kani/VERSION` and `tools/verus/VERSION`

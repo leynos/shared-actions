@@ -59,8 +59,8 @@ gigabytes of toolchain, and an untracked copy would be picked up by a later
 `git add -A` or a working-tree cleanliness check in the same job.
 
 `prover-tools-sha` must name a revision that has `kani snapshot`, which is
-`f3ac307ef81b3af63f56c7e4a4191e566314e242` or later (the estate default
-predates it). Before installing, the action probes
+`f3ac307ef81b3af63f56c7e4a4191e566314e242` or later (the estate default,
+`0576ff63…`, is later and has it). Before installing, the action probes
 `prover-tools kani snapshot --help` and, if the command is missing, fails
 saying to raise `prover-tools-sha`. With a pin, the runner's `python3` must be
 3.11 or newer (the no-pin path has no such need). A pin that is unreadable, not

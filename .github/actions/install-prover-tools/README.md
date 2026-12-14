@@ -21,7 +21,7 @@ proves.
 | Input               | Default           | Meaning                                              |
 | ------------------- | ----------------- | ---------------------------------------------------- |
 | `tools`             | required          | Any of `kani`, `verus`, `z3`; `verus` adds `z3`.     |
-| `prover-tools-sha`  | `592558f7…`       | Full 40-character SHA; a tag or branch is refused.   |
+| `prover-tools-sha`  | `0576ff63…`       | Full 40-character SHA; a tag or branch is refused.   |
 | `repo-root`         | `.`               | Where `tools/*/VERSION` are read and `.verus` lives. |
 | `runner-image`      | required          | Image label, carried in the cache key.               |
 | `cache`             | `true`            | `false` restores and saves no cache.                 |

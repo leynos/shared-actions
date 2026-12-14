@@ -9,8 +9,11 @@ this file.
   installs Kani through `prover-tools kani snapshot install` and `check` (inputs
   `kani-snapshot` and `github-token`; outputs `kani-snapshot` and
   `kani-snapshot-pin`). Without a pin the action is unchanged.
+- Repin the default `rust-prover-tools` revision to `0576ff63`, which carries
+  the republished Kani 0.67.0 frontend digest (quickinstall replaced the asset
+  in place on 2026-12-14).
 - Add the action: install Kani, Verus and Z3 through a pinned
-  `rust-prover-tools` revision (default `592558f7`), cache the digest-checked
-  archives, and verify them again on every use.
+  `rust-prover-tools` revision (default `592558f7` at first release), cache the
+  digest-checked archives, and verify them again on every use.
 - Add the `cache` input; `false` skips the archive caches for a job whose cold
   install costs less than moving them.

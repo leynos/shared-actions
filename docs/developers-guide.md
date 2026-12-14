@@ -3117,6 +3117,37 @@ Internals for maintainers:
   `test_mutation_cargo_install_mdtablefix.py` contract checks the inputs and
   ordering, while `tests/workflows/test_mutation_workflows.py` exercises the
   opt-in, opt-out and input-failure paths under `act`.
+- `install-makeutil` is a mutmut-workflow boolean defaulting to `false`. The
+  workflow owns the `mutants` job, so no caller job can put a binary on its
+  `PATH`; when the input is set, `Install makeutil` runs the pinned
+  `install-makeutil` composite action after change detection and before
+  `Validate mutation environment`, whose command phase must resolve the parser
+  the baseline uses, and before `Run mutation testing`. The step is gated on
+  `inputs.install-makeutil && steps.detect.outputs.has_changes == 'true'`, so a
+  caller that did not opt in, or a quiet day, installs nothing. Preflight still
+  only checks prerequisites; this install is what supplies the job's `PATH`.
+- `prepare-environment` is a mutmut-workflow boolean defaulting to `false`. It
+  runs `Prepare mutation library path` after change detection, before
+  `Validate mutation environment` and before the run, with the same
+  `has_changes` gate. The step builds a library under
+  `$RUNNER_TEMP/mutation-libraries`, outside the checkout, because mutmut
+  copies the working tree and a project-relative environment would be copied
+  into `mutants/`. It runs `uv sync --no-install-project`, passing `--locked`
+  only when the caller committed a `uv.lock`, then installs
+  `mutmut==<mutmut-version>` into that directory with `uv pip install` and
+  `--python`, and appends its `site-packages` to `PYTHONPATH` in `GITHUB_ENV`
+  so every later step and every nested process the baseline spawns resolves the
+  pinned mutmut. `--no-install-project` keeps an unmutated copy of the package
+  under test out of the directory, so it cannot shadow the sandbox. It
+  deliberately does not export `UV_PROJECT_ENVIRONMENT`: a caller suite that
+  runs `uv venv --clear` or `uv sync` would honour it and prune the
+  pip-installed mutmut, whereas a `PYTHONPATH` entry is untouched.
+- `workflow_scripts/tests/test_mutation_workflow_prerequisites.py` is the
+  contract for both inputs. It pins each declaration, its default, its ordering
+  and its gate, and executes the `Prepare mutation library path` body under
+  `bash` with a stub `uv` to check the sync argv, the `--locked` choice, the
+  `site-packages` lookup, the `PYTHONPATH` publication and the absence of
+  `UV_PROJECT_ENVIRONMENT`.
 - `submodules` is a string defaulting to `'false'`, because
   `actions/checkout` accepts `true`, `false` or `recursive`; the `detect` and
   `mutants` caller checkouts forward it verbatim. It lets a caller whose build
@@ -3258,6 +3289,12 @@ declaration schema and caller-facing usage are documented in
 [mutation-preflight.md](mutation-preflight.md); the decision to share one
 contract rather than install it per repository is recorded in
 [ADR 0011](adrs/adr-0011-shared-mutation-preflight.md).
+
+The per-release copy-contract table in
+`workflow_scripts/mutationpreflight/constants.py` gained a `3.8` entry that
+keeps the `3.7` copy set, because only the stats hook moved in that release. A
+preflight that assumed one release's set while another ran would certify the
+wrong sandbox.
 
 ### Entry script and interpreter floor
 

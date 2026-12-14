@@ -47,6 +47,21 @@ MUTMUT_COPY_CONTRACTS: typ.Final[dict[str, tuple[tuple[str, ...], tuple[str, ...
         ),
         ("test*.py",),
     ),
+    # 3.8 keeps 3.7's copy set; only the stats hook moved (to
+    # ``runners/harness.py``) and dropped its use of ``item._nodeid``.
+    "3.8": (
+        (
+            "tests",
+            "test",
+            "setup.cfg",
+            "pyproject.toml",
+            "uv.lock",
+            "poetry.lock",
+            "Pipfile.lock",
+            "pdm.lock",
+        ),
+        ("test*.py",),
+    ),
 }
 
 #: The mutmut release the workflow pins unless a caller overrides it.

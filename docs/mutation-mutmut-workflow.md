@@ -125,6 +125,8 @@ jobs:
 | `module-prefix-strip` | `src/`        | Prefix removed before module-glob translation.                                                                                                                                                                 |
 | `extra-args`          | (empty)       | Extra `mutmut run` arguments (shell-lexed).                                                                                                                                                                    |
 | `python-version`      | `3.13`        | Python for uv; must be **3.13 or newer** (the workflow's helper scripts require it — the job fails fast otherwise) and must satisfy the project's `requires-python` (e.g. set `"3.14"` for `>=3.14` projects). |
+| `install-makeutil`    | `false`       | Install the pinned Makefile parser on the mutants job's PATH before preflight, for a baseline suite that parses its Makefile.                                                                                  |
+| `prepare-environment` | `false`       | Install the caller's locked dependencies and the pinned mutmut into a workflow-owned library directory on `PYTHONPATH`, so a nested `uv`/`python` the baseline spawns resolves the pinned mutmut.              |
 | `preflight`           | `false`       | Validate the declared mutation environment before any mutant is enumerated; see [Mutation environment preflight](mutation-preflight.md).                                                                       |
 
 ## Validating the environment first
@@ -142,6 +144,69 @@ The full declaration schema and phase contract are in
 [Mutation environment preflight](mutation-preflight.md). The preflight does not
 replace the baseline: it establishes prerequisites, and the unmodified baseline
 still comes from mutmut, run once from the sandbox the mutants use.
+
+## Installing a caller prerequisite the job owns
+
+The workflow owns the `mutants` job, so some preparation cannot be supplied
+from a caller's own job: another job has no way to put a binary on this job's
+`PATH`, and an environment exported in one job does not reach another. Two
+default-off inputs let the caller ask the `mutants` job to prepare these
+prerequisites itself, before preflight and before the mutation run.
+
+Set `install-makeutil: true` when the baseline suite parses its Makefile. After
+change detection, the mutants job runs the pinned `install-makeutil` composite
+action before preflight, which installs the parser and appends its directory to
+`GITHUB_PATH`. This ordering matters: the preflight checks the environment's
+prerequisites and reports a missing one, while the conditional install is what
+supplies this job's `PATH`.
+
+Set `prepare-environment: true` when the baseline spawns its own `uv` or
+`python`. Under the default contract, mutmut arrives through
+`uv run --with mutmut==<pin>`, an overlay applied only to that command, which a
+nested `uv` or `python` process the baseline starts does not see. Such a
+process therefore resolves an environment without mutmut, and a mutated module's
+`from mutmut... import` fails with
+`ModuleNotFoundError: No module named 'mutmut'` before any mutant is enumerated.
+
+With this input set, the job builds one library directory after change
+detection and before preflight that holds the caller's locked dependencies and
+the pinned mutmut together:
+
+- It lives in `$RUNNER_TEMP/mutation-libraries`, outside the checkout, because
+  mutmut copies the working tree into `mutants/` and a project-relative
+  environment would be copied with it.
+- It syncs the caller's dependencies with `uv sync --no-install-project`,
+  passing `--locked` when the caller has committed a `uv.lock`, so that lock is
+  authoritative when present. `--no-install-project` keeps the directory from
+  carrying an unmutated copy of the package under test that could shadow the
+  sandbox.
+- It then installs `mutmut==<mutmut-version>` with `uv pip install --python`
+  into the same directory.
+- It appends the directory's `site-packages` to `PYTHONPATH` in `GITHUB_ENV`,
+  so every later step, and every nested process the baseline spawns, resolves
+  the pinned mutmut.
+
+The delivery is a `PYTHONPATH` entry rather than an exported
+`UV_PROJECT_ENVIRONMENT`. A caller's suite may run `uv venv --clear` or
+`uv sync`, both of which honour `UV_PROJECT_ENVIRONMENT` and would prune the
+pip-installed mutmut out of the shared environment; a `PYTHONPATH` entry is
+untouched by either. A process started with `python -I` ignores `PYTHONPATH`,
+so a caller whose baseline isolates its children that way still has to make
+mutmut reachable by other means.
+
+`prepare-environment` requires a uv-managed project. Both inputs default to
+`false`, so existing callers are unaffected; with `prepare-environment` unset,
+the run keeps its plain `uv run --with mutmut==<pin>` contract.
+
+```yaml
+jobs:
+  mutation:
+    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@<pinned-sha>
+    with:
+      install-makeutil: true
+      prepare-environment: true
+      preflight: true
+```
 
 ## Notes
 

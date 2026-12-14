@@ -1723,6 +1723,25 @@ before those steps run, and diagnostics are then best-effort. A run with no
 relevant changes remains an intentional skip and produces no failure
 diagnostics.
 
+#### Installing prerequisites the mutation job needs
+
+Two default-off inputs let the mutmut workflow's own `mutants` job install a
+prerequisite that a caller job cannot supply: the workflow owns that job, so
+another job cannot put a binary on its `PATH` or prepare its Python
+environment. Both default to `false`.
+
+- `install-makeutil: true` installs the pinned Makefile parser on the job's
+  `PATH` after change detection and before the preflight. Set it when the
+  baseline suite parses its Makefile.
+- `prepare-environment: true` builds the caller's locked dependencies and the
+  pinned mutmut into `$RUNNER_TEMP/mutation-libraries`, outside the checkout,
+  and adds that directory to `PYTHONPATH`. Set it when the baseline spawns its
+  own `uv` or `python`, which would otherwise not see the pinned mutmut.
+
+See
+[Installing a caller prerequisite the job owns](mutation-mutmut-workflow.md#installing-a-caller-prerequisite-the-job-owns)
+for the full reference.
+
 ### Mutation environment preflight
 
 Mutation testing copies the repository into a sandbox before it exercises a

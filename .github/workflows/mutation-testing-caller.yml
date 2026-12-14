@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC workflow-source resolution
-    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@cb78d02bdaf5dd3b71b746b29a6f78b07a79660b
+    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@3aa4c3c4d16af155b99045c4dcb0c54026f0abc3
     with:
       # Mutable Python source lives in workflow_scripts/, not src/.
       paths: "workflow_scripts/"

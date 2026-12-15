@@ -4,6 +4,14 @@ on:
   schedule:
     - cron: "0 12 31 2 *" # Never fires (31 February); act-only trigger
   workflow_dispatch:
+    inputs:
+      act-setup-mode:
+        description: Exercise the prerequisite installs under act.
+        type: choice
+        options:
+          - skip
+          - install
+        default: skip
 
 # Default the token to no scopes; jobs opt in explicitly.
 permissions: {}
@@ -15,7 +23,19 @@ jobs:
       id-token: write
     uses: ./.github/workflows/mutation-mutmut.yml
     with:
-      # Prefixes that never match: scheduled runs deterministically take
-      # the skip path regardless of recent repository history.
+      # Prefixes that never match: a scheduled run deterministically takes the
+      # skip path. A dispatch (act) run ignores change detection and reaches
+      # the install, preflight and setup steps.
       paths: "act-test-no-such-dir/"
       base-ref: HEAD
+      # In install mode, drive both prerequisite inputs, report what the
+      # installs exposed, and stop the job in the setup hook before any mutant
+      # is enumerated. Default mode confirms the inputs stayed off. The
+      # comparison yields a real boolean; `cond && 'true' || 'false'` would
+      # yield the string "false", which act reads as truthy for a boolean
+      # input.
+      install-makeutil: ${{ inputs.act-setup-mode == 'install' }}
+      prepare-environment: ${{ inputs.act-setup-mode == 'install' }}
+      setup-commands: ${{ inputs.act-setup-mode == 'install'
+        && 'bash "$GITHUB_WORKSPACE/.github/scripts/act-mutmut-sentinel-install.sh"'
+        || 'bash "$GITHUB_WORKSPACE/.github/scripts/act-mutmut-sentinel-defaults.sh"' }}

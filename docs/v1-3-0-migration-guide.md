@@ -5,7 +5,8 @@ mutation environment preflight. The preflight checks, once and before any
 mutant is enumerated, that the environment a mutation run will use satisfies
 the requirements the repository declares. Adopting it is optional: a caller
 that does not set `preflight: true` is unchanged. The release also moves the
-`install-nixie` default Merman release, covered in section 8.
+`install-nixie` default Merman release, covered in section 8. It adds two
+optional default-off inputs to `mutation-mutmut.yml`, covered in section 10.
 
 ## Who should read this
 
@@ -25,6 +26,8 @@ action the caller composes itself.
 | ------------------ | --------------------- | --------------------------------------------------------------------------------------------------------- |
 | Optional           | Preflight input       | Set `preflight: true` in a mutation caller that should check its declared requirements                    |
 | Optional           | Submodules            | Set `submodules: recursive` in a mutation caller that vendors a build-graph dependency as a git submodule |
+| Optional           | Makefile parser       | Set `install-makeutil: true` in a mutmut caller whose baseline parses its Makefile (section 10)           |
+| Optional           | Baseline environment  | Set `prepare-environment: true` when a mutmut baseline spawns its own `uv` or `python` (section 10)       |
 | Required if called | Declaration           | Write the requirements in exactly one of `[tool.mutation-preflight]` or `.github/mutation-preflight.toml` |
 | Required if called | Cargo interpreter     | Supply `project-python` when a mutated crate has Python bindings and the declaration names a native range |
 | Review if enabled  | Sandbox paths         | Add an `also_copy` entry for every declared path mutmut does not copy by default                          |
@@ -261,11 +264,39 @@ jobs:
       submodules: recursive
 ```
 
+## 10. Install prerequisites the mutmut job owns
+
+`mutation-mutmut.yml` gains two optional boolean inputs, both defaulting to
+`false`. They let the workflow's own `mutants` job install a prerequisite that
+a caller job cannot supply: the workflow owns that job, so another job cannot
+put a binary on its `PATH` or prepare its Python environment. A caller that
+sets neither input keeps the existing job, including its plain
+`uv run --with mutmut==<pin>` contract.
+
+- `install-makeutil: true` runs the pinned `install-makeutil` composite action
+  after change detection and before the preflight, so the Makefile parser is on
+  the job's `PATH`. Set it when the baseline suite parses its Makefile;
+  preflight still only checks prerequisites and never installs them.
+- `prepare-environment: true` builds one library directory under
+  `$RUNNER_TEMP/mutation-libraries`, outside the checkout, from the caller's
+  lock (`uv sync --no-install-project`, with `--locked` only when a `uv.lock`
+  exists), installs the pinned mutmut into it, and appends its `site-packages`
+  to `PYTHONPATH` for later steps. Set it when the baseline spawns its own `uv`
+  or `python`, which otherwise resolves an environment without mutmut.
+
+Pass either input in the caller's `with:` block alongside the existing
+`mutation-mutmut.yml` inputs. A caller that opts into neither is unchanged. See
+[Installing a caller prerequisite the job owns](mutation-mutmut-workflow.md#installing-a-caller-prerequisite-the-job-owns)
+for the full behaviour.
+
 ## What does not need to change
 
 A caller that leaves `preflight` at its default keeps the same job. The
 baseline, mutant selection, result parsing and reporting are unchanged: the
-preflight validates prerequisites and is not a replacement baseline.
+preflight validates prerequisites and is not a replacement baseline. The two new
+`mutation-mutmut.yml` inputs, `install-makeutil` and `prepare-environment`,
+also default to `false`, so a caller that sets neither runs the job it ran
+before.
 
 The optional cache backend is also unchanged. A backend that is down keeps
 using the existing `setup-rust` uncached fallback and publishes its status, so
@@ -291,6 +322,8 @@ runner temporary directory is written.
 - [ ] Leave the input enabled on the default branch so a regression blocks.
 - [ ] If the build graph includes a git submodule, set
       `submodules: recursive` on the mutation caller.
+- [ ] If the mutmut baseline parses its Makefile or spawns its own `uv` or
+      `python`, set `install-makeutil: true` or `prepare-environment: true`.
 
 - [ ] List the workflows that call `install-nixie` without `merman-version`, and
       confirm each runs on Ubuntu 24.04 or pin a glibc 2.35 release.

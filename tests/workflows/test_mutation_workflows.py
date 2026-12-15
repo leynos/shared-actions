@@ -52,10 +52,21 @@ def _workflow_dispatch_event(
 
 
 def _run_mutation_workflow(
-    artefact_dir: Path, workflow: str, event_name: str, event_path: Path
+    artefact_dir: Path,
+    workflow: str,
+    event_name: str,
+    event_path: Path,
+    *,
+    timeout: int = 300,
 ) -> tuple[int, str]:
-    """Run a mutation workflow with the supplied event fixture."""
-    config = ActConfig(artefact_dir=artefact_dir, event_path=event_path)
+    """Run a mutation workflow with the supplied event fixture.
+
+    ``timeout`` is raised for the cases whose in-container ``uv sync`` and
+    install run past the harness default.
+    """
+    config = ActConfig(
+        artefact_dir=artefact_dir, event_path=event_path, timeout=timeout
+    )
     return run_act(workflow, event_name, "mutation", config)
 
 
@@ -160,3 +171,76 @@ def test_mutation_cargo_accepts_submodules_input(
     assert code != 0, f"the setup sentinel should stop act before mutation:\n{logs}"
     assert "act-test-mdtablefix-absent" in logs, f"setup did not run:\n{logs}"
     _assert_mutation_did_not_start(logs)
+
+
+def _mutmut_dispatch_event(tmp_path: Path, mode: str) -> Path:
+    """Write a mutmut workflow-dispatch event selecting the setup mode."""
+    event_path = tmp_path / f"mutmut-{mode}.event.json"
+    event_path.write_text(
+        json.dumps({"inputs": {"act-setup-mode": mode}}),
+        encoding="utf-8",
+    )
+    return event_path
+
+
+@skip_unless_act
+@skip_unless_workflow_tests
+def test_mutation_mutmut_installs_prerequisites_before_setup(
+    artefact_dir: Path, tmp_path: Path
+) -> None:
+    """Both opt-in installs expose makeutil and the pinned mutmut to a later step.
+
+    The setup hook runs after ``Install makeutil`` and ``Prepare mutation
+    library path``, so a later step that sees the parser on PATH and can
+    ``import mutmut`` proves both installs reached the environment the baseline
+    uses. The hook then stops act before any mutant is enumerated.
+    """
+    event_path = _mutmut_dispatch_event(tmp_path, "install")
+    code, logs = _run_mutation_workflow(
+        artefact_dir,
+        "test-mutation-mutmut.yml",
+        "workflow_dispatch",
+        event_path,
+        timeout=900,
+    )
+    assert code != 0, f"the setup sentinel should stop act before mutation:\n{logs}"
+    assert re.search(r"makeutil-version:\d+\.\d+\.\d+", logs), (
+        f"the parser did not resolve to a version:\n{logs}"
+    )
+    assert re.search(r"mutmut-import:\d", logs), (
+        f"a nested python did not import the pinned mutmut:\n{logs}"
+    )
+    assert "pythonpath-has-library:yes" in logs, (
+        f"PYTHONPATH did not carry the prepared library:\n{logs}"
+    )
+    assert "act-test-stop-before-mutation" in logs, f"setup did not run:\n{logs}"
+    assert not re.search(r"mutmut run", logs), (
+        f"mutation execution started before the sentinel:\n{logs}"
+    )
+
+
+@skip_unless_act
+@skip_unless_workflow_tests
+def test_mutation_mutmut_defaults_leave_prerequisites_off(
+    artefact_dir: Path, tmp_path: Path
+) -> None:
+    """The default route never runs the prepare step.
+
+    The setup hook confirms the opt-out route ran; because act can reuse a
+    container whose ``GITHUB_ENV`` still carries a prior case's ``PYTHONPATH``,
+    this asserts the structural fact that ``Prepare mutation library path`` did
+    not execute, which is the input's actual effect.
+    """
+    event_path = _mutmut_dispatch_event(tmp_path, "skip")
+    code, logs = _run_mutation_workflow(
+        artefact_dir, "test-mutation-mutmut.yml", "workflow_dispatch", event_path
+    )
+    assert code != 0, f"the setup sentinel should stop act before mutation:\n{logs}"
+    assert "act-test-defaults-unchanged" in logs, f"setup did not run:\n{logs}"
+    assert "Run Main Prepare mutation library path" not in logs, (
+        f"the prepare step ran though prepare-environment defaulted off:\n{logs}"
+    )
+    assert "Run Main Install makeutil" not in logs, (
+        f"the parser install ran though install-makeutil defaulted off:\n{logs}"
+    )
+    assert not re.search(r"mutmut run", logs)

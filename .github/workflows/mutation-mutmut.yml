@@ -39,6 +39,14 @@ on:
         description: Extra `mutmut run` arguments (shell-lexed).
         type: string
         default: ""
+      setup-commands:
+        description: >-
+          Shell commands run in the mutants job after the prerequisite
+          installs and before the preflight (e.g. installing a tool the
+          baseline needs). Executed with bash under `set -euo pipefail`;
+          empty means no extra setup. The cargo lane exposes the same hook.
+        type: string
+        default: ""
       python-version:
         description: >-
           Python version for uv. Must be 3.13 or newer (the workflow's
@@ -50,6 +58,28 @@ on:
           cannot use this workflow.
         type: string
         default: "3.13"
+      install-makeutil:
+        description: >-
+          Install the pinned Makefile parser before preflight and the
+          mutation run ("true" or "false"). A caller whose baseline
+          suite parses its Makefile needs the binary on the job's PATH;
+          this workflow owns that job, so no caller job can supply it.
+          The install runs before preflight, which checks prerequisites
+          rather than installing them. Left false, nothing is installed.
+        type: boolean
+        default: false
+      prepare-environment:
+        description: >-
+          Install the caller's locked dependencies and the pinned mutmut
+          into one workflow-owned library directory, then put it on
+          PYTHONPATH ("true" or "false"). A nested `uv` or Python process
+          the baseline spawns then resolves the pinned mutmut, which the
+          `uv run --with` overlay alone does not reach. A PYTHONPATH entry
+          survives a nested `uv sync`; an exported project environment does
+          not, because `uv sync` prunes it. Left false, the run keeps the
+          plain `uv run --with mutmut==<pin>` contract.
+        type: boolean
+        default: false
       preflight:
         description: >-
           Validate the mutation environment before any mutant is
@@ -185,6 +215,93 @@ jobs:
             export UV_CACHE_DIR="/tmp/uv-cache"
           fi
           uv run --script "${WORKFLOW_DIR}/workflow_scripts/mutation_detect_changes.py"
+
+      - name: Install makeutil
+        # Install before preflight, not from it: preflight checks the
+        # environment's prerequisites and reports a missing one, while the
+        # conditional install is what supplies this job's PATH. Ordered here
+        # so the preflight's command phase resolves the parser the baseline
+        # will use. The action appends its bin directory to GITHUB_PATH.
+        if: ${{ inputs.install-makeutil && steps.detect.outputs.has_changes == 'true' }}
+        uses: leynos/shared-actions/.github/actions/install-makeutil@a9e83dc3b9692e13912aeef001968007f99d232f
+        with:
+          # Outside ``~/.local/bin`` on purpose: the action caches the
+          # executable itself and appends this directory to GITHUB_PATH, and
+          # keeping it under RUNNER_TEMP leaves the runner's home untouched.
+          bin-dir: ${{ runner.temp }}/makeutil/bin
+
+      - name: Prepare mutation library path
+        # Make the pinned mutmut importable from a nested process the baseline
+        # spawns. mutmut arrives through `uv run --with`, an overlay applied to
+        # that one command; a child `uv run` or `python` the baseline starts
+        # does not inherit it, so a mutated module's `from mutmut... import`
+        # fails before any mutant is enumerated.
+        #
+        # The delivery is a PYTHONPATH entry rather than a redirected project
+        # environment. A caller's suite may itself run `uv venv --clear` or
+        # `uv sync`, both of which honour UV_PROJECT_ENVIRONMENT and would
+        # prune the pip-installed mutmut out of the shared environment; a
+        # PYTHONPATH entry is untouched by either. The directory is a
+        # site-packages built from the caller's lock with
+        # `--no-install-project`, so it carries the dependencies mutmut and the
+        # baseline need but never an unmutated copy of the package under test
+        # that could shadow the sandbox's own (mutated) copy.
+        if: ${{ inputs.prepare-environment && steps.detect.outputs.has_changes == 'true' }}
+        shell: bash
+        env:
+          MUTMUT_VERSION: ${{ inputs.mutmut-version }}
+        run: |
+          set -euo pipefail
+          if [[ "${ACT:-}" == "true" ]]; then
+            export UV_CACHE_DIR="/tmp/uv-cache"
+          fi
+          # Outside the checkout: mutmut copies the working tree, so a
+          # project-relative environment would be copied into mutants/.
+          environment="${RUNNER_TEMP}/mutation-libraries"
+          rm -rf "${environment}"
+          # An empty array expanded as "${locked[@]}" under `set -u` is an
+          # "unbound variable" error on bash 3.2 (macOS); `${locked[@]+...}`
+          # expands to nothing when the array is unset or empty on every bash.
+          locked=()
+          if [[ -f uv.lock ]]; then
+            locked=(--locked)
+          fi
+          UV_PROJECT_ENVIRONMENT="${environment}" \
+            uv sync --no-install-project ${locked[@]+"${locked[@]}"}
+          uv pip install --python "${environment}" "mutmut==${MUTMUT_VERSION}"
+          # A glob rather than `compgen -G`: an unmatched `compgen` returns
+          # non-zero, which `set -e` would treat as a silent abort before the
+          # error below could explain it. The literal pattern is filtered by
+          # the `-d` test, so a missing directory still fails with a message.
+          site_packages=""
+          for candidate in "${environment}"/lib/python*/site-packages; do
+            if [[ -d "${candidate}" ]]; then
+              site_packages="${candidate}"
+              break
+            fi
+          done
+          if [[ -z "${site_packages}" ]]; then
+            echo "no site-packages under ${environment}" >&2
+            exit 1
+          fi
+          # Exported for every later step in this job, so the baseline and
+          # every process it starts resolve the pinned mutmut.
+          echo "PYTHONPATH=${site_packages}${PYTHONPATH:+:${PYTHONPATH}}" >> "${GITHUB_ENV}"
+
+      - name: Run setup commands
+        # After the prerequisite installs, so a caller's setup sees the same
+        # PATH and PYTHONPATH the preflight and baseline will. The cargo lane
+        # has the same hook for the same reason; this is also where the act
+        # lane runs a sentinel and stops before mutation.
+        if: ${{ inputs.setup-commands != '' && steps.detect.outputs.has_changes == 'true' }}
+        shell: bash
+        env:
+          SETUP_COMMANDS: ${{ inputs.setup-commands }}
+        run: |
+          set -euo pipefail
+          script="${RUNNER_TEMP}/mutation-setup-commands.sh"
+          printf '%s\n' "${SETUP_COMMANDS}" > "${script}"
+          bash -euo pipefail "${script}"
 
       - name: Validate mutation environment
         id: preflight

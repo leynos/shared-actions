@@ -471,6 +471,30 @@ class TestSandbox:
             "sandbox"
         )
 
+    def test_the_38_release_keeps_the_37_copy_set(
+        self, tmp_path: Path, run_preflight: typ.Callable[..., Outcome]
+    ) -> None:
+        """A caller pinned to 3.8 is judged against a release the table knows.
+
+        The copy table is keyed by release, and 3.8 ships the same set as 3.7,
+        so a caller that moves its pin to 3.8 must not fall back to ``unknown``
+        and lose the sandbox check.
+        """
+        outcome = outcome_for(
+            run_preflight,
+            tmp_path / "repo",
+            Checkout(
+                manifest='sandbox_paths = ["poetry.lock"]\n',
+                extra={"poetry.lock": ""},
+            ),
+            project_python="3.13",
+            mutmut_version="3.8.1",
+        )
+
+        assert outcome.phases["sandbox"]["status"] == "pass", outcome.findings(
+            "sandbox"
+        )
+
     def test_a_copy_entry_that_escapes_the_checkout_is_refused(
         self, tmp_path: Path, run_preflight: typ.Callable[..., Outcome]
     ) -> None:

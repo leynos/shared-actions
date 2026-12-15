@@ -78,9 +78,10 @@ Paths that must survive into mutmut's `mutants/` copy. Each entry is:
 The last rule is the one that matters: the phase compares the declaration
 against what mutmut will **actually copy**, not against what exists. mutmut 3.6
 copies `tests/`, `test/`, `setup.cfg`, `pyproject.toml`, root `test*.py`,
-`source_paths` and `also_copy` — nothing else; 3.7 adds `uv.lock`. A path that
-exists but is not copied fails here, with the reason spelled out, instead of
-failing the baseline inside the sandbox.
+`source_paths` and `also_copy` — nothing else. 3.7 adds the lockfiles it ships
+with — `uv.lock`, `poetry.lock`, `Pipfile.lock` and `pdm.lock` — and 3.8 keeps
+3.7's set. A path that exists but is not copied fails here, with the reason
+spelled out, instead of failing the baseline inside the sandbox.
 
 The contract is chosen by the `mutmut-version` input of the reusable workflow,
 which the preflight reads as `INPUT_MUTMUT_VERSION`. A caller that overrides

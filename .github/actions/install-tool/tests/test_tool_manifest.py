@@ -176,6 +176,61 @@ class TestDigests:
             assert len(digests) == 1, f"{url} has {len(digests)} digests"
 
 
+class TestSccacheVersions:
+    """sccache is pinned at two versions, each read from its own release."""
+
+    def _targets(self, version: str) -> list[dict[str, typ.Any]]:
+        """Return the targets of the sccache entry at *version*."""
+        (entry,) = [
+            entry
+            for entry in manifest_entries()
+            if entry["name"] == "sccache" and entry["version"] == version
+        ]
+        return entry["target"]
+
+    def test_both_pins_are_present(self) -> None:
+        """Removing either would strand a consumer pinned to it."""
+        versions = {
+            entry["version"]
+            for entry in manifest_entries()
+            if entry["name"] == "sccache"
+        }
+
+        assert versions == {"0.12.0", "0.17.0"}
+
+    def test_0_12_0_covers_every_runner_and_is_sidecar_checked(self) -> None:
+        """Six triples, each digest cross-checked against Mozilla's sidecar."""
+        targets = self._targets("0.12.0")
+
+        assert {target["triple"] for target in targets} == TRIPLES
+        assert {target["sidecar-verified"] for target in targets} == {"true"}
+
+    def test_0_17_0_is_unchanged_by_the_second_pin(self) -> None:
+        """The existing five targets stay, with no Windows ARM64 row invented."""
+        triples = {target["triple"] for target in self._targets("0.17.0")}
+
+        assert triples == TRIPLES - {"aarch64-pc-windows-msvc"}
+
+    def test_every_url_names_its_own_version_and_triple(self) -> None:
+        """A 0.12.0 row cannot point at a 0.17.0 asset or another platform."""
+        for version in ("0.12.0", "0.17.0"):
+            for target in self._targets(version):
+                name = target["url"].rsplit("/", 1)[-1]
+                assert f"sccache-v{version}-" in name, target["url"]
+                assert f"/v{version}/" in target["url"], target["url"]
+                assert target["member"].startswith(f"sccache-v{version}-"), target
+
+    def test_the_two_versions_never_share_a_digest(self) -> None:
+        """Equal digests would mean one row was copied rather than downloaded."""
+        digests = [
+            target["sha256"]
+            for version in ("0.12.0", "0.17.0")
+            for target in self._targets(version)
+        ]
+
+        assert len(digests) == len(set(digests))
+
+
 class TestUrls:
     """A URL decides what is downloaded, so it is checked before it is used."""
 

@@ -10,6 +10,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Pin sccache 0.12.0 beside 0.17.0 for Linux and Windows on x86_64 and ARM64,
+  and both macOS targets, each digest computed from an independent download and
+  cross-checked against Mozilla's sidecar. Resolve Windows ARM64
+  (`aarch64-pc-windows-msvc`); 0.17.0 has no such row and fails before any
+  download. Document caller-owned installation, the pin update procedure and
+  the cache trust boundary, and run real cold and warm installs of 0.12.0 on
+  GitHub-hosted Linux and Windows runners of both architectures.
+
 - Install a pinned, digest-verified tool from `.github/tool-manifest.toml`.
   The manifest carries one entry per tool, version and target triple, with the
   archive URL, its SHA-256, the path of the binary inside it, and
@@ -63,6 +71,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rather than gaining a separate one. Both GNU tar and bsdtar detect xz
   compression from the archive itself, the same property the `.tar.gz` arm
   already relied on for gzip, so no new extraction code was needed.
+
+### Changed
+
+- Ask the extracted binary for its version in staging and install it through a
+  temporary file and a rename, so a failed install no longer replaces a binary
+  that was already in place. A new `install-tool.install=probe-failed` value
+  reports it.
 
 ### Fixed
 

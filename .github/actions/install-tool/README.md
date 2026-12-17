@@ -112,6 +112,62 @@ or a call after a cache the caller restored, finds the exact version and skips
 the download; that is what `cache-hit` reports. A binary of the right name and
 the wrong version counts as a miss, not a hit.
 
+## Managed and caller-owned sccache
+
+Two patterns exist, and this action serves only the second.
+
+- **Managed.** `setup-rust` installs sccache and also owns the backend, the
+  `RUSTC_WRAPPER` export and the server (ADRs 0003 and 0005). A consumer that
+  delegates to it, such as netsuke, needs nothing from `install-tool`.
+- **Caller-owned.** A consumer that opts out (`use-sccache: 'false'`) and runs
+  its own cache routing, wrapper and server still needs the executable. It
+  installs just that with this action and keeps everything else:
+
+  ```yaml
+  - id: sccache
+    uses: leynos/shared-actions/.github/actions/install-tool@<commit-sha>
+    with:
+      tool: sccache
+      version: ${{ env.SCCACHE_VERSION }}
+      bin-dir: ${{ github.workspace }}/.ci-tools
+  - shell: bash
+    env:
+      SCCACHE_BIN: ${{ steps.sccache.outputs.posix-path }}
+    run: |
+      printf 'RUSTC_WRAPPER=%s\n' "$SCCACHE_BIN" >> "$GITHUB_ENV"
+  ```
+
+  Pass `outputs.path` to native tools (Cargo, `pwsh`) and `outputs.posix-path`
+  to Bash. Installation owns the executable only: `SCCACHE_*`, `RUSTC_WRAPPER`,
+  credentials, server start-up and statistics stay with the caller.
+
+The manifest pins sccache at 0.12.0 and 0.17.0, each resolved by exact version
+and independently of the other. 0.12.0 covers Linux (musl) and Windows on both
+architectures, and both macOS targets; 0.17.0 has no Windows ARM64 archive, and
+asking for it fails before any download.
+
+## Cache trust boundary
+
+A warm call runs the installed binary's `--version` and nothing more. **That
+probe does not authenticate restored bytes**: a binary restored from a cache
+that someone could write to answers `--version` however it was produced. The
+digest check applies only to what this action downloads.
+
+So a consumer that caches `bin-dir` must keep the cache in a trusted scope (the
+restore on pull requests, the save on `main`), and must change the cache key
+once when it first adopts this action, so that entries written by an earlier
+installer are not restored and trusted. A key's schema generation (`v1` to
+`v2`) is the lever. Unrelated caches, such as the compiler cache, keep their
+own keys and are untouched.
+
+## Replacing an installed binary
+
+The extracted binary is asked for its version in staging, before it goes near
+`bin-dir`, and is then installed through a temporary file beside the target and
+renamed into place. A wrong digest, a missing member or a binary that fails its
+own version check therefore leaves whatever was installed before exactly as it
+was. A failed probe reports `install-tool.install=probe-failed`.
+
 ## Metrics
 
 Each run emits bounded `metric` lines, to the log for a scraper and to the job
@@ -124,7 +180,7 @@ summary for a reader:
 | `install-tool.cache`            | `hit`, `hit-unverified`, `miss`, `stale`                                                                                                         |
 | `install-tool.download`         | `ok`, `failed`                                                                                                                                   |
 | `install-tool.digest`           | `verified`, `mismatch`                                                                                                                           |
-| `install-tool.install`          | `ok`, `failed`, `missing-member`, `unsupported-extension`                                                                                        |
+| `install-tool.install`          | `ok`, `failed`, `missing-member`, `probe-failed`, `unsupported-extension`                                                                        |
 | `install-tool.verify`           | `ok`, `mismatch`, `missing`, `unsupported`                                                                                                       |
 | `install-tool.result`           | `installed`, `cached`                                                                                                                            |
 
@@ -139,6 +195,13 @@ archive, compute its SHA-256, compare against the upstream sidecar where one
 exists, and record the result in `sidecar-verified`. Never copy a digest out of
 a sidecar without downloading the archive, because that records only that the
 sidecar agrees with itself.
+
+A new version is a new `[[tool]]` entry beside the old one, not an edit: the
+resolver selects by exact version, and consumers pinned to the earlier one keep
+working. Check every platform's asset rather than inferring it from the last
+version (sccache 0.12.0 ships Windows ARM64 as a tarball only), and stop if a
+sidecar disagrees with your own digest. Extend the real-install matrix in
+`test-install-tool.yml` for the new version.
 
 Run the installed binary once and read what `--version` actually prints. If it
 is not `<binary> <version>` — act prints `act version 0.2.89` — record

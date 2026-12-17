@@ -32,6 +32,7 @@ SUPPORTED_RUNNERS = {
     ("macOS", "X64"): "x86_64-apple-darwin",
     ("macOS", "ARM64"): "aarch64-apple-darwin",
     ("Windows", "X64"): "x86_64-pc-windows-msvc",
+    ("Windows", "ARM64"): "aarch64-pc-windows-msvc",
 }
 
 #: Every bounded metric the action emits, and the closed set each ranges over.
@@ -58,6 +59,7 @@ METRICS = {
         "ok",
         "failed",
         "missing-member",
+        "probe-failed",
         "unsupported-extension",
         "unsupported-schema",
     },

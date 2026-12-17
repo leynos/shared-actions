@@ -99,6 +99,7 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-install-prover-tools.yml", "installs-and-reverifies"): "install",
     ("test-install-prover-tools.yml", "refuses-an-unpinned-revision"): "assertion",
     ("test-install-tool.yml", "installs-and-caches"): "install",
+    ("test-install-tool.yml", "installs-sccache-0-12-0"): "install",
     ("test-install-tool.yml", "refuses-an-unpinned-version"): "assertion",
     ("test-install-tool.yml", "refuses-an-unsupported-target"): "assertion",
     ("test-install-whitaker.yml", "install-whitaker"): "install",

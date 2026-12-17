@@ -818,7 +818,17 @@ dependency that changes underneath the lane, which is how a job on
 `Unable to locate executable file: undefined`.
 
 The manifest currently carries cargo-audit, cargo-nextest, cargo-llvm-cov,
-cargo-dylint, dylint-link, sccache, merman-cli 0.7.0 and act 0.2.89.
+cargo-dylint, dylint-link, sccache (0.12.0 and 0.17.0), merman-cli 0.7.0 and
+act 0.2.89.
+
+A consumer that owns its sccache cache, wrapper and server, and so opts out of
+`setup-rust`'s managed sccache, can install just the executable with this
+action and keep everything else as it is. Pin the full commit SHA, pass the
+version, and read `outputs.path` (native) or `outputs.posix-path` (Bash). A
+warm version probe does not authenticate restored bytes, so rotate the tools
+cache key once on adoption and keep it to a trusted scope; the
+[action's README](../.github/actions/install-tool/README.md) has the example
+and the trust boundary.
 
 ### Verifying a tool whose version output carries words
 

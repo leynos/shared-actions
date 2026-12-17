@@ -2012,12 +2012,12 @@ users' guide and these tests together.
 
 `.github/actions/install-prover-tools/action.yml` defaults `prover-tools-sha`
 to one reviewed `rust-prover-tools` revision. The default decides the installer
-and every digest it checks, so it moves only in a commit that also changes
-`ESTATE_REVISION` in
-`.github/actions/install-prover-tools/tests/test_install_prover_tools_action.py`
-and the SHA in `tests/test_prover_plan.py`; the manifest test fails when the
-two disagree or when the default stops being a full SHA. The README and the
-changelog name the revision by its first eight characters.
+and every digest it checks. The tests read it from the manifest instead of
+restating it, so raising it touches only `action.yml`, the README input table
+and the newest "Repin the default" changelog bullet. The manifest test fails
+when the default stops being a full SHA, and when the README table or the
+changelog names a different revision, which it compares by the first eight
+characters.
 
 The revision installs the Kani 0.67.0 Linux x86_64 frontend from
 `rust-prover-tools`' immutable release and refuses a host below glibc 2.39

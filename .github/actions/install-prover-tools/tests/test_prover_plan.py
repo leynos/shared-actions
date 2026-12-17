@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import sys
 import typing as typ
+from pathlib import Path
 
 import prover_plan
 import pytest
+import yaml
 
-if typ.TYPE_CHECKING:
-    from pathlib import Path
-
-SHA = "74b3faf341f0f95199730e199d9f914e4fc1a125"
+SHA = yaml.safe_load(
+    (Path(__file__).resolve().parents[1] / "action.yml").read_text(encoding="utf-8")
+)["inputs"]["prover-tools-sha"]["default"]
 
 
 def _request(root: Path, **overrides: str) -> prover_plan.Request:
@@ -44,10 +45,10 @@ def test_verus_brings_z3_and_every_key_names_its_components(repo: Path) -> None:
 
     assert outputs["tools"] == "kani verus z3", "verus implies z3"
     assert outputs["kani-key"] == (
-        "prover-tools-v1-Linux-X64-Hosted-ubuntu2404-kani-0.67.0-74b3faf341f0"
+        f"prover-tools-v1-Linux-X64-Hosted-ubuntu2404-kani-0.67.0-{SHA[:12]}"
     )
-    assert outputs["verus-key"].endswith("-verus-0.2026.09.06.8dea4a2-74b3faf341f0")
-    assert outputs["z3-key"].endswith("-z3-pinned-74b3faf341f0"), (
+    assert outputs["verus-key"].endswith(f"-verus-0.2026.09.06.8dea4a2-{SHA[:12]}")
+    assert outputs["z3-key"].endswith(f"-z3-pinned-{SHA[:12]}"), (
         "z3 has no version file, so the revision is its version"
     )
     assert outputs["source"] == f"git+https://github.com/leynos/rust-prover-tools@{SHA}"
@@ -97,7 +98,7 @@ def test_only_requested_tools_are_planned(repo: Path) -> None:
 
 @pytest.mark.parametrize(
     "sha",
-    ["main", "0576ff6", "74B3FAF341F0F95199730E199D9F914E4FC1A125", SHA + "0", ""],
+    ["main", "0576ff6", SHA.upper(), SHA + "0", ""],
 )
 def test_a_pin_that_is_not_a_full_sha_is_refused(repo: Path, sha: str) -> None:
     """Only a full lower-case commit SHA names an immutable installer."""

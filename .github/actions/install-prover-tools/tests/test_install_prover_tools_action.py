@@ -12,10 +12,8 @@ import yaml
 ACTION = Path(__file__).resolve().parents[1] / "action.yml"
 PINNED = re.compile(r"^[^@]+@[0-9a-f]{40}$")
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
-#: The rust-prover-tools revision every consumer gets when it passes no
-#: `prover-tools-sha`. Raising the default means changing this in the same
-#: commit, so a revert or an unreviewed edit of `action.yml` fails here.
-ESTATE_REVISION = "74b3faf341f0f95199730e199d9f914e4fc1a125"
+README = Path(__file__).resolve().parents[1] / "README.md"
+CHANGELOG = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
 
 
 @pytest.fixture(scope="module")
@@ -35,14 +33,29 @@ def test_the_default_pin_is_a_full_sha(manifest: dict[str, typ.Any]) -> None:
     assert FULL_SHA.fullmatch(default), default
 
 
-def test_the_default_pin_is_the_reviewed_estate_revision(
+def test_the_documented_default_is_the_manifest_default(
     manifest: dict[str, typ.Any],
 ) -> None:
-    """The default moves only together with this constant."""
+    """The README table and the newest changelog repin name the real default.
+
+    The test reads the default from the manifest rather than restating it, so a
+    default raised without its documentation, or documentation raised without
+    the default, fails here.
+    """
     default = manifest["inputs"]["prover-tools-sha"]["default"]
-    assert default == ESTATE_REVISION, (
-        "the default prover-tools-sha must be the reviewed estate revision"
+    short = default[:8]
+    row = next(
+        line
+        for line in README.read_text(encoding="utf-8").splitlines()
+        if line.startswith("| `prover-tools-sha`")
     )
+    assert f"`{short}…`" in row, "the README input table must name the default"
+    repin = next(
+        line
+        for line in CHANGELOG.read_text(encoding="utf-8").splitlines()
+        if line.startswith("- Repin the default `rust-prover-tools` revision to")
+    )
+    assert f"`{short}`" in repin, "the newest changelog repin must name the default"
 
 
 def test_every_third_party_step_is_pinned_by_sha(manifest: dict[str, typ.Any]) -> None:

@@ -5,7 +5,9 @@ from __future__ import annotations
 import contextlib
 import dataclasses as dc
 import shutil
+import sys
 import tempfile
+import time
 import typing as typ
 from pathlib import Path
 
@@ -127,12 +129,35 @@ def packaging_project_scope(
     """
     validated_parent = _validate_owned_parent(project.project_dir, owned_parent)
     validated_parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
+    temporary = tempfile.TemporaryDirectory(
         prefix="packaging-source-", dir=validated_parent
-    ) as owned:
-        yield clone_packaging_project(
-            Path(owned), project, inherited_target=inherited_target
-        )
+    )
+    owned = Path(temporary.name)
+    try:
+        yield clone_packaging_project(owned, project, inherited_target=inherited_target)
+    finally:
+        _cleanup_owned_source(temporary.cleanup)
+
+
+def _cleanup_owned_source(
+    cleanup: cabc.Callable[[], None],
+    *,
+    platform: str = sys.platform,
+    pause: cabc.Callable[[float], None] = time.sleep,
+) -> None:
+    """Retry only transient Windows sharing violations for owned source cleanup."""
+    attempts = 5
+    for attempt in range(attempts):
+        try:
+            cleanup()
+        except OSError as error:
+            is_sharing_violation = getattr(error, "winerror", None) == 32
+            retryable = platform == "win32" and is_sharing_violation
+            if not retryable or attempt + 1 == attempts:
+                raise
+            pause(0.05)
+        else:
+            break
 
 
 def _build_child_environment(
@@ -153,8 +178,13 @@ def _build_child_environment(
     return effective
 
 
-def _packaging_project(test_file: Path, polythene_command: Command) -> PackagingProject:
-    """Return the filesystem layout for the packaging fixtures."""
+def _packaging_project(
+    test_file: Path,
+    polythene_command: Command,
+    *,
+    nfpm_version_provider: cabc.Callable[[], str] | None = None,
+) -> PackagingProject:
+    """Return fixture paths with the explicitly supplied lazy release provider."""
     tests_root = test_file.parents[1]
     project_dir = test_file.parents[4] / "rust-toy-app"
     actions_root = tests_root.parent
@@ -163,6 +193,7 @@ def _packaging_project(test_file: Path, polythene_command: Command) -> Packaging
         build_script=actions_root / "rust-build-release" / "src" / "main.py",
         package_script=tests_root / "scripts" / "package.py",
         polythene_command=polythene_command,
+        nfpm_version_provider=nfpm_version_provider,
     )
 
 

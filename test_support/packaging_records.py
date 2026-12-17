@@ -6,6 +6,7 @@ import dataclasses as dc
 import typing as typ
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     from pathlib import Path
 
 
@@ -51,6 +52,9 @@ class PackagingProject:
     target_root : Path or None
         Frozen validated Cargo output root. Original project descriptions leave
         it unset; ``clone_packaging_project`` assigns it to the owned clone.
+    nfpm_version_provider : Callable[[], str] or None
+        Optional lazy release selection supplied by the fixture composition
+        root. Omission selects the pinned release without consulting environment.
     """
 
     project_dir: Path
@@ -58,6 +62,9 @@ class PackagingProject:
     package_script: Path
     polythene_command: Command
     target_root: Path | None = None
+    nfpm_version_provider: cabc.Callable[[], str] | None = dc.field(
+        default=None, kw_only=True
+    )
 
 
 @dc.dataclass(frozen=True, slots=True)

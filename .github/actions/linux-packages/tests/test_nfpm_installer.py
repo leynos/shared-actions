@@ -218,7 +218,12 @@ def test_selected_version_controls_release_url_and_asset(
     installer.stub_downloads(checksum_text=f"{ARCHIVE_DIGEST}  {asset}\n")
     before = installer.environment.copy()
     tools = tmp_path / "dist" / ".tools"
-    with pkg_utils.ensure_nfpm(tmp_path) as executable:
+    with pkg_utils.ensure_nfpm(
+        tmp_path,
+        lambda: pkg_utils._selected_nfpm_version(
+            DEFAULT_VERSION, installer.environment
+        ),
+    ) as executable:
         assert executable == tools / "nfpm", (
             "The context must yield the installed project-local executable"
         )

@@ -4193,11 +4193,14 @@ success and failure.
 
 `test_support/nfpm_installation.py` owns release asset naming, checksum
 verification and the provisioned tool's `PATH` scope. The facade's
-`ensure_nfpm(project_dir)` supplies the selected version, host information and
-command callbacks. It selects `NFPM_VERSION` from its captured environment at
-this composition boundary; release helpers receive the resulting version
-explicitly. An existing executable bypasses version selection and provisioning.
-The four checksum exception types are described below. Download, extraction and
+`packaging_project()` composition factory supplies a lazy `NFPM_VERSION`
+provider used by both packaging fixture suites. The project record carries this
+optional keyword-only provider through cloning. An omitted provider selects the
+pinned release. `ensure_nfpm(project_dir, version)` accepts an explicit release
+or lazy provider and reads no ambient `NFPM_VERSION`; it supplies the selected
+version, host information and command callbacks to the release helpers. An
+existing executable bypasses version selection and provisioning. The four
+checksum exception types are described below. Download, extraction and
 installation errors otherwise retain their original command or filesystem
 failure types.
 
@@ -4261,14 +4264,16 @@ environment unchanged.
 #### nfpm fixture installer
 
 The packaging test helper uses nfpm `v2.44.1` by default. `NFPM_VERSION` can
-select another release for a test run. The installer downloads the matching
-platform asset and checksum manifest, verifies the archive's SHA-256 digest,
-and only then installs the binary in the project-owned tools directory. It
-raises `ChecksumDownloadError` or `ChecksumReadError` when the manifest cannot
-be obtained, `ChecksumManifestEntryMissingError` when the asset is absent from
-the manifest, and `ChecksumMismatchError` when its digest differs. The asset
-name is selected from explicit host OS and architecture values. Unsupported
-values retain the existing Linux and x86_64 fallback mapping.
+select another release through the fixture factory's lazy provider. Direct
+installer callers use the pin unless they supply a release or provider. The
+installer downloads the matching platform asset and checksum manifest, verifies
+the archive's SHA-256 digest, and only then installs the binary in the
+project-owned tools directory. It raises `ChecksumDownloadError` or
+`ChecksumReadError` when the manifest cannot be obtained,
+`ChecksumManifestEntryMissingError` when the asset is absent from the manifest,
+and `ChecksumMismatchError` when its digest differs. The asset name is selected
+from explicit host OS and architecture values. Unsupported values retain the
+existing Linux and x86_64 fallback mapping.
 
 The shell-only probes have a ten-second timeout. The real offline Cargo probe
 has no local deadline because waiting for a package-cache lock or a shared

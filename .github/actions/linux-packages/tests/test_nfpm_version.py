@@ -2,13 +2,32 @@
 
 from __future__ import annotations
 
+import typing as typ
+from collections import UserDict
 from pathlib import Path
 from types import SimpleNamespace
 
 import _packaging_utils as pkg_utils
 import pytest
+from _nfpm_test_support import _FakeLocal
 
 from test_support.nfpm_installation import _selected_nfpm_version
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+    from _nfpm_test_support import _FakeBoundCommand
+
+
+class _RejectAmbientVersion(UserDict[str, str]):
+    """Reject installer reads of NFPM_VERSION while allowing PATH scoping."""
+
+    def __getitem__(self, key: str) -> str:
+        """Reject the ambient version key and preserve ordinary mapping lookup."""
+        if key == "NFPM_VERSION":
+            message = "Installer must not read ambient NFPM_VERSION"
+            raise AssertionError(message)
+        return super().__getitem__(key)
 
 
 @pytest.mark.parametrize(
@@ -33,26 +52,149 @@ def test_nfpm_version_selection_uses_supplied_environment(
     )
 
 
+def _configure_install(
+    monkeypatch: pytest.MonkeyPatch,
+    environment: cabc.MutableMapping[str, str],
+    installed: list[tuple[str, str]],
+) -> None:
+    """Replace installer dependencies and record explicitly selected releases."""
+    monkeypatch.setattr(pkg_utils, "os", SimpleNamespace(environ=environment))
+    monkeypatch.setattr(pkg_utils, "shutil", SimpleNamespace(which=lambda _name: None))
+    monkeypatch.setattr(pkg_utils, "local", _FakeLocal())
+
+    def run_command(command: _FakeBoundCommand) -> str:
+        """Supply host identity for installer setup without running a process."""
+        arguments = command.formulate()
+        if arguments == ["uname", "-m"]:
+            return "x86_64"
+        if arguments == ["uname", "-s"]:
+            return "Linux"
+        pytest.fail(f"Unexpected installer command: {arguments}")
+
+    def install(nfpm_path: Path, version: str, asset: str) -> None:
+        """Record the selected archive and satisfy the retained tool path."""
+        installed.append((version, asset))
+        nfpm_path.write_bytes(b"authored nfpm executable")
+
+    monkeypatch.setattr(pkg_utils, "run_cmd", run_command)
+    monkeypatch.setattr(pkg_utils, "_install_nfpm_release", install)
+
+
+def test_ensure_nfpm_default_ignores_ambient_version(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The pinned provider never asks the ambient mapping for NFPM_VERSION."""
+    environment = _RejectAmbientVersion(PATH="original-path", NFPM_VERSION="v9.8.7")
+    installed: list[tuple[str, str]] = []
+    _configure_install(monkeypatch, environment, installed)
+
+    with pkg_utils.ensure_nfpm(tmp_path) as executable:
+        assert executable == tmp_path / "dist" / ".tools" / "nfpm", (
+            "A missing PATH executable must use the retained project tool"
+        )
+    assert installed == [("v2.44.1", "nfpm_2.44.1_Linux_x86_64.tar.gz")], (
+        "The default provider must use the pinned version without reading env"
+    )
+    assert environment["PATH"] == "original-path", (
+        "Provisioning must restore the fixture environment PATH"
+    )
+
+
+def test_ensure_nfpm_resolves_provider_when_context_is_entered(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A lazy provider sees the fixture mapping at provisioning time."""
+    environment = {"PATH": "original-path", "NFPM_VERSION": "v2.44.1"}
+    installed: list[tuple[str, str]] = []
+    _configure_install(monkeypatch, environment, installed)
+
+    def provider() -> str:
+        """Select the release from the current fixture environment."""
+        return _selected_nfpm_version("v2.44.1", environment)
+
+    scope = pkg_utils.ensure_nfpm(tmp_path, provider)
+    environment["NFPM_VERSION"] = "v9.8.7"
+
+    assert installed == [], "Creating the context must not invoke its version provider"
+    with scope as executable:
+        assert executable == tmp_path / "dist" / ".tools" / "nfpm", (
+            "A missing PATH executable must use the retained project tool"
+        )
+    assert installed == [("v9.8.7", "nfpm_9.8.7_Linux_x86_64.tar.gz")], (
+        "Context entry must resolve the provider against its current fixture map"
+    )
+    assert environment["PATH"] == "original-path", (
+        "Provisioning must restore the fixture environment PATH"
+    )
+
+
+def test_ensure_nfpm_accepts_explicit_version_string(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Existing callers can still select a concrete release string."""
+    environment = {"PATH": "original-path"}
+    installed: list[tuple[str, str]] = []
+    _configure_install(monkeypatch, environment, installed)
+
+    with pkg_utils.ensure_nfpm(tmp_path, "v8.7.6"):
+        pass
+
+    assert installed == [("v8.7.6", "nfpm_8.7.6_Linux_x86_64.tar.gz")], (
+        "A concrete version must remain a supported ensure_nfpm argument"
+    )
+
+
+def test_packaging_project_binds_nfpm_provider_lazily(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The shared fixture factory reads its environment only when selected."""
+    environment = {"NFPM_VERSION": "v2.44.1"}
+    monkeypatch.setattr(pkg_utils, "os", SimpleNamespace(environ=environment))
+
+    project = pkg_utils.packaging_project()
+    environment["NFPM_VERSION"] = "v9.8.7"
+
+    assert project.nfpm_version_provider is not None, (
+        "The fixture project must carry its version provider"
+    )
+    assert project.nfpm_version_provider() == "v9.8.7", (
+        "The composition root provider must read the current environment snapshot"
+    )
+
+
+def _fail_existing_installation() -> None:
+    """Fail if an existing executable reaches the release installer."""
+    message = "Existing executable must bypass installation"
+    pytest.fail(message)
+
+
 def test_existing_nfpm_executable_bypasses_release_provisioning(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """An existing executable is yielded without resolving a release or tools."""
+    """An existing executable bypasses lazy selection and provisioning."""
     expected = Path("/usr/bin/nfpm")
     monkeypatch.setattr(
         pkg_utils, "shutil", SimpleNamespace(which=lambda _name: str(expected))
     )
+
+    def forbidden_version() -> str:
+        """Fail if the existing executable invokes release selection."""
+        message = "Existing executable must bypass version selection"
+        pytest.fail(message)
+
+    def forbidden_command(_command: _FakeBoundCommand) -> str:
+        """Fail if the existing executable probes host tools."""
+        message = "Existing executable must bypass command provisioning"
+        pytest.fail(message)
+
+    monkeypatch.setattr(pkg_utils, "run_cmd", forbidden_command)
     monkeypatch.setattr(
         pkg_utils,
-        "_selected_nfpm_version",
-        lambda *_args: pytest.fail("Existing executable must bypass selection"),
-    )
-    monkeypatch.setattr(
-        pkg_utils,
-        "run_cmd",
-        lambda *_args, **_kwargs: pytest.fail("Existing executable needs no tools"),
+        "_install_nfpm_release",
+        lambda *_args: _fail_existing_installation(),
     )
 
-    with pkg_utils.ensure_nfpm(tmp_path) as executable:
+    with pkg_utils.ensure_nfpm(tmp_path, forbidden_version) as executable:
         assert executable == expected, (
-            "The existing executable must bypass provisioning"
+            "The existing executable must bypass selection and provisioning"
         )

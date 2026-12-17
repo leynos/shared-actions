@@ -15,6 +15,11 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 
+def _default_nfpm_version() -> str:
+    """Return the pinned release without reading ambient environment values."""
+    return "v2.44.1"
+
+
 def _selected_nfpm_version(default: str, environment: cabc.Mapping[str, str]) -> str:
     """Select the pinned or explicitly configured NFPM release."""
     return environment.get("NFPM_VERSION", default)

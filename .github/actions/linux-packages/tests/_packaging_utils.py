@@ -93,16 +93,18 @@ HAS_PODMAN_RUNTIME: typ.Final[bool] = _podman_runtime_available()
 
 
 def packaging_project() -> PackagingProject:
-    """Describe the repository packaging source and its child entrypoints.
+    """Compose packaging sources and their lazy release-selection dependency.
 
     Returns
     -------
     PackagingProject
-        Uncloned source metadata with no frozen target root. Consumers must
-        clone or enter an owned project scope before building or packaging.
+        Uncloned sources with a lazy NFPM provider and no frozen target root.
+        Keep a cloned source scope alive while building or packaging.
     """
     return _targets._packaging_project(
-        Path(__file__).resolve(), DEFAULT_POLYTHENE_COMMAND
+        Path(__file__).resolve(),
+        DEFAULT_POLYTHENE_COMMAND,
+        nfpm_version_provider=lambda: _selected_nfpm_version("v2.44.1", os.environ),
     )
 
 
@@ -225,7 +227,9 @@ def package_project(
 
     with local.cwd(project.project_dir):
         _remove_previous_packages(project.project_dir, config)
-        with ensure_nfpm(project.project_dir):
+        provider = project.nfpm_version_provider
+        version = _nfpm._default_nfpm_version if provider is None else provider
+        with ensure_nfpm(project.project_dir, version):
             env_vars = {
                 "INPUT_PACKAGE_NAME": config.name,
                 "INPUT_BIN_NAME": config.bin_name,
@@ -293,16 +297,19 @@ def _nfpm_path_scope(tools_dir: Path) -> typ.Iterator[None]:
 
 
 @contextlib.contextmanager
-def ensure_nfpm(project_dir: Path, version: str = "v2.44.1") -> typ.Iterator[Path]:
+def ensure_nfpm(
+    project_dir: Path,
+    version: str | cabc.Callable[[], str] = _nfpm._default_nfpm_version,
+) -> typ.Iterator[Path]:
     """Keep an NFPM executable available for the duration of a context.
 
     Parameters
     ----------
     project_dir : Path
         Project whose dist/.tools directory retains a downloaded executable.
-    version : str, optional
-        Default release, pinned to v2.44.1. The facade's environment mapping
-        selects NFPM_VERSION when an executable must be provisioned.
+    version : str or Callable[[], str], optional
+        Release or lazy provider, defaulting to the pinned v2.44.1 release.
+        Providers run only when an executable must be provisioned.
 
     Yields
     ------
@@ -328,8 +335,8 @@ def ensure_nfpm(project_dir: Path, version: str = "v2.44.1") -> typ.Iterator[Pat
     Examples
     --------
     In ``with ensure_nfpm(project_dir) as executable``, executable names the
-    available tool. A configured NFPM_VERSION selects its release while the
-    context restores the original PATH on exit.
+    available tool. Pass a lazy version provider from the fixture composition
+    root to select NFPM_VERSION; the scope restores the original PATH on exit.
 
     Existing PATH executables bypass release selection and provisioning.
     """
@@ -338,9 +345,8 @@ def ensure_nfpm(project_dir: Path, version: str = "v2.44.1") -> typ.Iterator[Pat
         yield Path(existing)
         return
 
-    # Keep environment lookup at this facade boundary; release helpers receive
-    # the selected value explicitly and remain independent of process state.
-    version = _selected_nfpm_version(version, os.environ)
+    if callable(version):
+        version = version()
     host_arch = run_cmd(local["uname"]["-m"]).strip()
     host_os = run_cmd(local["uname"]["-s"]).strip()
     asset = _nfpm_asset_name(version, host_os=host_os, host_arch=host_arch)

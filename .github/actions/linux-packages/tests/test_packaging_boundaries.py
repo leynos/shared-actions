@@ -176,7 +176,7 @@ def test_package_command_freezes_inputs_after_process_and_local_overrides(
         return ""
 
     @contextlib.contextmanager
-    def fake_ensure_nfpm(_project_dir: Path) -> cabc.Iterator[Path]:
+    def fake_ensure_nfpm(_project_dir: Path, _version: object) -> cabc.Iterator[Path]:
         """Expose nFPM's scoped process PATH to the child invocation."""
         with _nfpm_path_scope(process_environment, "nfpm-tools:process-path"):
             yield Path("nfpm")

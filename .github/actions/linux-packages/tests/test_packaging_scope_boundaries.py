@@ -131,7 +131,9 @@ def test_package_resolution_fails_before_deletion_or_nfpm(
     )
 
     @contextlib.contextmanager
-    def forbidden_nfpm(_project_dir: Path) -> cabc.Iterator[Path]:
+    def forbidden_nfpm(
+        _project_dir: Path, _version: str | cabc.Callable[[], str]
+    ) -> cabc.Iterator[Path]:
         """Fail if invalid or empty package requests provision a tool."""
         pytest.fail("nFPM must not be provisioned before root validation")
         yield tmp_path / "unreachable"

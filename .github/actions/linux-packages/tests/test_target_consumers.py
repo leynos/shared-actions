@@ -147,7 +147,9 @@ class _ConsumerTools:
 
 
 @contextlib.contextmanager
-def _available_nfpm(project_dir: Path) -> cabc.Iterator[Path]:
+def _available_nfpm(
+    project_dir: Path, _version: str | cabc.Callable[[], str]
+) -> cabc.Iterator[Path]:
     """Supply the packaging prerequisite without installing tools or changing PATH."""
     yield project_dir / "nfpm"
 

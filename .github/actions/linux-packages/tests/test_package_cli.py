@@ -10,7 +10,6 @@ import stat
 import sys
 import tempfile
 import types
-import typing as typ
 from collections import defaultdict
 from pathlib import Path
 
@@ -18,8 +17,8 @@ import _packaging_utils as pkg_utils
 import cyclopts
 import pytest
 import yaml
+from _nfpm_test_support import _FakeBoundCommand
 from plumbum import local
-from plumbum.commands.processes import ProcessExecutionError
 from syspath_hack import (
     SysPathMode,
     temp_syspath,
@@ -43,71 +42,6 @@ def _env_mappings(module: types.ModuleType) -> list[cyclopts.config.Env]:
         for entry in getattr(module.app, "config", ())
         if isinstance(entry, cyclopts.config.Env)
     ]
-
-
-class _FakeBoundCommand:
-    """Minimal plumbum-like command proxy for unit tests."""
-
-    def __init__(self, name: str, args: tuple[object, ...] = ()) -> None:
-        """Store the command *name* and the arguments bound so far."""
-        self._name = name
-        self._args = tuple(args)
-
-    def __getitem__(self, args: object) -> _FakeBoundCommand:
-        """Return a new command with *args* appended to the bound ones."""
-        if not isinstance(args, tuple):
-            args = (args,)
-        return _FakeBoundCommand(self._name, self._args + tuple(args))
-
-    def formulate(self) -> list[str]:
-        """Return the argv, rendering paths in POSIX form."""
-        result = [self._name]
-        for arg in self._args:
-            if isinstance(arg, Path):
-                result.append(arg.as_posix())
-            else:
-                result.append(str(arg))
-        return result
-
-
-class _FakeLocal:
-    """Lightweight shim emulating ``plumbum.local`` for unit tests."""
-
-    def __getitem__(self, name: str) -> _FakeBoundCommand:
-        """Return a command proxy for *name*."""
-        return _FakeBoundCommand(name)
-
-
-def _make_fake_run_cmd(
-    *, checksum_text: str | None = None, fail_checksums: bool = False
-) -> typ.Callable[..., str]:
-    """Return a ``run_cmd`` stub that emulates the nfpm download flow."""
-
-    def fake_run_cmd(cmd: _FakeBoundCommand, *args: object, **kwargs: object) -> str:
-        """Emulate ``uname``, ``curl``, ``tar`` and ``install``; fail on others."""
-        argv = [str(part) for part in cmd.formulate()]
-        name = Path(argv[0]).name
-        if name == "uname":
-            if "-m" in argv:
-                return "x86_64"
-            if "-s" in argv:
-                return "Linux"
-            pytest.fail(f"unexpected uname invocation: {argv}")
-        if name == "curl":
-            output_idx = argv.index("-o") + 1
-            output_path = Path(argv[output_idx])
-            if output_path.name.endswith("_checksums.txt"):
-                if fail_checksums:
-                    raise ProcessExecutionError(argv, 1, "", "not found")
-                output_path.write_text(checksum_text or "", encoding="utf-8")
-                return ""
-            output_path.write_bytes(b"dummy nfpm archive")
-            return ""
-        if name in {"tar", "install"}:
-            return ""
-        pytest.fail(f"unexpected command invocation: {argv}")
-
-    return fake_run_cmd
 
 
 def test_app_config_handles_missing_attribute(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -537,49 +471,6 @@ def test_main_uses_default_paths_for_blank_inputs(
     assert staged_files, "expected gzipped manpage in fallback stage directory"
 
 
-def test_ensure_nfpm_raises_when_checksum_download_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Checksum download failures abort nfpm provisioning."""
-    monkeypatch.delenv("NFPM_VERSION", raising=False)
-    monkeypatch.setattr(pkg_utils.shutil, "which", lambda _: None)
-    monkeypatch.setattr(pkg_utils, "local", _FakeLocal())
-    monkeypatch.setattr(
-        pkg_utils,
-        "run_cmd",
-        _make_fake_run_cmd(fail_checksums=True),
-    )
-    checks_url = (
-        "https://github.com/goreleaser/nfpm/releases/download/v2.44.1/checksums.txt"
-    )
-
-    with pytest.raises(RuntimeError) as excinfo, pkg_utils.ensure_nfpm(tmp_path):
-        pass
-
-    assert checks_url in str(excinfo.value)
-
-
-def test_ensure_nfpm_errors_when_checksum_entry_missing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Missing checksum entries surface as runtime errors."""
-    monkeypatch.delenv("NFPM_VERSION", raising=False)
-    monkeypatch.setattr(pkg_utils.shutil, "which", lambda _: None)
-    monkeypatch.setattr(pkg_utils, "local", _FakeLocal())
-    monkeypatch.setattr(
-        pkg_utils,
-        "run_cmd",
-        _make_fake_run_cmd(checksum_text="deadbeef  other_asset.tar.gz\n"),
-    )
-
-    with pytest.raises(RuntimeError) as excinfo, pkg_utils.ensure_nfpm(tmp_path):
-        pass
-
-    message = str(excinfo.value)
-    assert "missing entry" in message
-    assert "nfpm_2.44.1_Linux_x86_64.tar.gz" in message
-
-
 @pytest.mark.usefixtures("uncapture_if_verbose")
 @pytest.mark.skipif(
     sys.platform == "win32"
@@ -594,12 +485,8 @@ def test_package_cli_stages_binary_with_executable_permissions(
     packaging_config: pkg_utils.PackagingConfig,
 ) -> None:
     """The CLI normalizes the staged binary to be executable before packaging."""
-    bin_path = (
-        packaging_project_paths.project_dir
-        / "target"
-        / build_artefacts.target
-        / "release"
-        / packaging_config.bin_name
+    bin_path = pkg_utils._built_binary_path(
+        packaging_project_paths, build_artefacts, packaging_config
     )
     bin_path.chmod(0o644)
     assert bin_path.stat().st_mode & 0o777 == 0o644

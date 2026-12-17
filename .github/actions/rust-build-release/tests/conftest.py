@@ -6,6 +6,7 @@ import collections.abc as cabc
 import dataclasses
 import importlib
 import importlib.util
+import os
 import shutil
 import sys
 import typing as typ
@@ -45,13 +46,13 @@ try:
         build_release_artefacts as _build_release_artefacts,
     )
     from ._packaging_utils import (
-        clone_packaging_project as _clone_packaging_project,
-    )
-    from ._packaging_utils import (
         package_project as _package_project,
     )
     from ._packaging_utils import (
         packaging_project as _packaging_project,
+    )
+    from ._packaging_utils import (
+        packaging_project_scope as _packaging_project_scope,
     )
 except Exception:  # noqa: BLE001
     _NO_SPEC_MSG = "failed to import packaging utils: spec not found"
@@ -74,7 +75,7 @@ except Exception:  # noqa: BLE001
     _BuildArtefacts = mod.BuildArtefacts
     _PackagingConfig = mod.PackagingConfig
     _PackagingProject = mod.PackagingProject
-    _clone_packaging_project = mod.clone_packaging_project
+    _packaging_project_scope = mod.packaging_project_scope
     _build_release_artefacts = mod.build_release_artefacts
     _package_project = mod.package_project
     _packaging_project = mod.packaging_project
@@ -551,13 +552,24 @@ def packaging_target() -> str:
 
 
 @pytest.fixture(scope="module")
-def packaging_project_paths(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> _PackagingProject:
-    """Resolve the filesystem layout for packaging integration tests."""
+def packaging_project_paths() -> cabc.Iterator[_PackagingProject]:
+    """Keep shared packaging sources alive until dependent children exit.
+
+    Yields
+    ------
+    PackagingProject
+        Cloned sources outside /tmp with one frozen target root. Targets
+        outside the owned source scope remain borrowed and are retained.
+    """
     base_project = _packaging_project()
-    clone_root = Path(tmp_path_factory.mktemp("packaging-project"))
-    return _clone_packaging_project(clone_root, base_project)
+    repository = Path(__file__).resolve().parents[4]
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
+    owned_parent = repository / "target" / "pytest-integration" / worker
+    inherited_target = os.environ.get("CARGO_TARGET_DIR")
+    with _packaging_project_scope(
+        base_project, owned_parent, inherited_target=inherited_target
+    ) as project:
+        yield project
 
 
 @pytest.fixture(scope="module")
@@ -566,10 +578,30 @@ def build_artefacts(
     packaging_target: str,
     packaging_config: _PackagingConfig,
 ) -> _BuildArtefacts:
-    """Ensure the sample project is built for the requested target."""
+    """Build the sample project using explicitly captured child controls.
+
+    Parameters
+    ----------
+    packaging_project_paths : PackagingProject
+        Owned cloned source scope with its frozen Cargo target.
+    packaging_target : str
+        Target triple used for the integration build.
+    packaging_config : PackagingConfig
+        Metadata describing the expected build outputs.
+
+    Returns
+    -------
+    BuildArtefacts
+        Built target and generated man page under the frozen target root.
+    """
+    environment = {
+        **{key: str(value) for key, value in local.env.items()},
+        **dict(os.environ),
+    }
     return _build_release_artefacts(
         packaging_project_paths,
         packaging_target,
+        environment=environment,
         config=packaging_config,
     )
 

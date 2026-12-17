@@ -4090,6 +4090,99 @@ legacy fallback, missing man page (error), multiple legacy matches (error), and
 skip mode (no man-page staging, binary only). Tests are automatically skipped
 on Windows.
 
+### Cargo target ownership in integration fixtures
+
+The `linux-packages` and `rust-build-release` suites both read
+`CARGO_TARGET_DIR` once in `packaging_project_paths` and pass that explicit
+value to `clone_packaging_project(clone_root, project, *, inherited_target)`.
+Callers must supply `inherited_target`, using `None` when the process has no
+override. The fixtures allocate a unique `packaging-source-*` directory under
+`target/pytest-integration/<worker>/` and yield a cloned project. The fixture
+keeps that source tree alive until its build and package children finish; only
+the allocated directory is cleaned, while inherited targets outside it are
+borrowed.
+
+`clone_packaging_project` removes stale clone-local `target` and `dist`
+outputs, validates the selected root, and freezes it on the cloned project.
+Resolve `CARGO_TARGET_DIR` from the Cargo project's working directory. For
+example, if the cloned project is
+`target/pytest-integration/main/packaging-source-a1b2/rust-toy-app`, an
+inherited value of `../cargo-target` yields the lexical path
+`target/pytest-integration/main/packaging-source-a1b2/rust-toy-app/../cargo-target`,
+equivalent to
+`target/pytest-integration/main/packaging-source-a1b2/cargo-target`. The pure
+resolver retains this lexical form and does not access the filesystem or
+process environment. A separate validator resolves paths to reject targets under
+`/tmp`, including symlinks into `/tmp`; drive-relative Windows paths such as
+`D:build` are rejected before resolution. A missing override selects the fresh
+project's `target` directory. The packaging fixture freezes the path as
+`PackagingProject.target_root` and uses it for the build child's
+`CARGO_TARGET_DIR`, man-page lookup, package `INPUT_BINARY_DIR`, and executable
+lookup for permission setup.
+
+`build_release_artefacts(project, target, *, environment, config=...)` requires
+the caller to pass a captured environment mapping explicitly. The composition
+root merges Plumbum and process values, then the helper copies those values for
+the toolchain and build commands. The build child receives the frozen target
+and the explicit Podman engine override. The mapping and parent process
+environment remain unchanged. `package_project` requires a project whose target
+root was frozen by clone setup and routes `INPUT_BINARY_DIR` through that root.
+
+The packaging fixture captures Plumbum's child environment and the process
+environment before the build. Process values override Plumbum values. The
+explicit mapping is copied for both toolchain installation and compilation,
+then the build command receives its frozen target root and Podman selection. The
+`build_release_artefacts` call does not read or modify the process environment.
+
+The `setup-rust` rustc-wrapper fixture uses a fresh `wrapper-source-*` tree
+under the same per-worker parent. Its resolver likewise validates explicit
+inputs without allocation or environment reads. The build scope borrows an
+inherited target without registering it for cleanup; when no target is
+inherited, it creates and owns a unique fallback. A relative target inside the
+fresh source scope is removed with that source tree, while a relative target
+that escapes the scope and an inherited shared target remain untouched. Build
+children receive a copied environment with the selected target, leaving the
+parent environment intact. Preserve the inherited outer `RUSTC_WRAPPER`,
+`RUSTDOC`, and shared Cargo cache; use the workspace-wrapper spy to observe
+compiler calls while delegating any inherited workspace wrapper. Shell-only
+observers cover wrapper opt-out syntax without compiling.
+
+#### Cross-target smoke-test prerequisites
+
+The Linux cross-target smoke test requires Docker or Podman on a Linux host.
+Windows GNU targets require a matching MinGW linker. The AArch64 target checks
+for `aarch64-w64-mingw32-gcc` or Zig. The smoke tests skip a cross-target case
+when its required runtime or linker is unavailable.
+
+Packaging build children receive `CROSS_CONTAINER_ENGINE=podman` explicitly.
+The rust-build-release smoke-test helper starts its child mapping with
+`CROSS_CONTAINER_ENGINE=docker`, overlays Plumbum's environment, then overlays
+the captured process environment, and finally sets the frozen target root. Thus
+a process value takes precedence over a Plumbum value, while the target root is
+always selected by the fixture. The child's existing container-engine value is
+retained by default in other helpers unless they pass an override. These
+helpers do not mutate their source mappings or the parent environment.
+
+#### nfpm fixture installer
+
+The packaging test helper uses nfpm `v2.44.1` by default. `NFPM_VERSION` can
+select another release for a test run. The installer downloads the matching
+platform asset and checksum manifest, verifies the archive's SHA-256 digest,
+and only then installs the binary in the project-owned tools directory. It
+raises `ChecksumDownloadError` or `ChecksumReadError` when the manifest cannot
+be obtained, `ChecksumManifestEntryMissingError` when the asset is absent from
+the manifest, and `ChecksumMismatchError` when its digest differs. The asset
+name is selected from explicit host OS and architecture values. Unsupported
+values retain the existing Linux and x86_64 fallback mapping.
+
+The shell-only probes have a ten-second timeout. The real offline Cargo probe
+has no local deadline because waiting for a package-cache lock or a shared
+compiler slot can take longer than the build itself. On managed hosts, inspect
+`build-limits-status` out of band when progress appears to stop. Leave healthy
+queued builds running. If the supervisor reports a fault requiring
+intervention, send its complete status output to the host operator. Hosted runs
+retain their workflow job timeouts.
+
 ### Nested `setup-rust` Cache Passthrough
 
 The `cache-provider` and `use-sccache` inputs exist only to reach the nested

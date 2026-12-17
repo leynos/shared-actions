@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import typing as typ
 from pathlib import Path
 
@@ -13,11 +14,12 @@ from _packaging_utils import (
     PackagingConfig,
     PackagingProject,
     build_release_artefacts,
-    clone_packaging_project,
     package_project,
     packaging_project,
+    packaging_project_scope,
 )
 from _synthetic_project import SyntheticProject, make_synthetic_project
+from plumbum import local
 
 IteratorNone = typ.Iterator[None]
 
@@ -55,13 +57,24 @@ def packaging_target() -> str:
 
 
 @pytest.fixture(scope="module")
-def packaging_project_paths(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> PackagingProject:
-    """Resolve filesystem paths required by packaging fixtures."""
+def packaging_project_paths() -> typ.Iterator[PackagingProject]:
+    """Keep fresh sources alive until dependent build/package children exit.
+
+    Yields
+    ------
+    PackagingProject
+        Cloned sources outside /tmp with one frozen target root. Targets
+        outside the owned source scope remain borrowed and are retained.
+    """
     base = packaging_project()
-    clone_root = Path(tmp_path_factory.mktemp("packaging-project"))
-    return clone_packaging_project(clone_root, base)
+    repository = Path(__file__).resolve().parents[4]
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
+    parent = repository / "target" / "pytest-integration" / worker
+    inherited_target = os.environ.get("CARGO_TARGET_DIR")
+    with packaging_project_scope(
+        base, parent, inherited_target=inherited_target
+    ) as project:
+        yield project
 
 
 @pytest.fixture(scope="module")
@@ -70,10 +83,30 @@ def build_artefacts(
     packaging_target: str,
     packaging_config: PackagingConfig,
 ) -> BuildArtefacts:
-    """Ensure the sample project is built for the requested target."""
+    """Build the sample project using explicitly captured child controls.
+
+    Parameters
+    ----------
+    packaging_project_paths : PackagingProject
+        Owned cloned source scope with its frozen Cargo target.
+    packaging_target : str
+        Target triple used for the integration build.
+    packaging_config : PackagingConfig
+        Metadata describing the expected build outputs.
+
+    Returns
+    -------
+    BuildArtefacts
+        Built target and generated man page under the frozen target root.
+    """
+    environment = {
+        **{key: str(value) for key, value in local.env.items()},
+        **dict(os.environ),
+    }
     return build_release_artefacts(
         packaging_project_paths,
         packaging_target,
+        environment=environment,
         config=packaging_config,
     )
 

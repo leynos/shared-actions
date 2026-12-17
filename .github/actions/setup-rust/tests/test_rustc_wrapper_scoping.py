@@ -1,200 +1,209 @@
-"""Contracts for the two ways a job declines an inherited `RUSTC_WRAPPER`.
-
-`setup-rust` exports the wrapper to the whole job, and two kinds of process
-inherit it without being able to use it: a root lane run through `sudo -E`, and
-nested cargo builds such as trybuild fixtures. The documented answers are an
-empty `RUSTC_WRAPPER` (Cargo counts it as unset) set for the step, or placed
-inside the `sudo` command after `-E`, and, for a job that declines it
-altogether, a wrapper scoped to one command from the `sccache-path` output.
-
-These tests run real Cargo against a stand-in wrapper that records each call, so
-the documented patterns are proved to do what the guide says rather than
-assumed from the guide. They run the patterns without `sudo` itself, which a
-test host cannot assume: `sudo -E env RUSTC_WRAPPER= cmd` reaches `cmd` with
-exactly the environment that `env RUSTC_WRAPPER= cmd` does.
-"""
+"""Exercise scoped rustc wrappers through Bash and real Cargo builds."""
 
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
-import textwrap
 from pathlib import Path
 
 import pytest
-
-README = Path(__file__).resolve().parents[1] / "README.md"
-
-pytestmark = pytest.mark.skipif(
-    shutil.which("cargo") is None or shutil.which("bash") is None,
-    reason="needs cargo and bash",
+from _rustc_wrapper_scoping_test_support import (
+    OBSERVED_CARGO_ENVIRONMENT,
+    _build,
+    _CargoBuildObservation,
+    _read_wrapper_calls,
 )
+from _rustc_wrapper_scoping_test_support import (
+    project as project,
+)
+from setup_rust_test_helpers import requires_bash
 
 
-@pytest.fixture
-def project(tmp_path: Path) -> Path:
-    """Return a one-file crate and a wrapper that records every call."""
-    crate = tmp_path / "crate"
-    (crate / "src").mkdir(parents=True)
-    (crate / "Cargo.toml").write_text(
-        '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2021"\n',
-        encoding="utf-8",
-    )
-    (crate / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
-    wrapper = tmp_path / "wrapper.sh"
-    wrapper.write_text(
-        textwrap.dedent(
-            """\
-            #!/usr/bin/env bash
-            echo called >> "$WRAPPER_LOG"
-            exec "$@"
-            """
-        ),
-        encoding="utf-8",
-    )
-    wrapper.chmod(0o755)
-    return crate
+@pytest.mark.parametrize(
+    "managed",
+    [False, True],
+    ids=["no-workspace-wrapper", "inherited-workspace-wrapper"],
+)
+def test_spy_delegates_without_replacing_the_compiler(
+    project: Path, *, managed: bool
+) -> None:
+    """The observer delegates its full argument vector to each compiler step.
 
-
-def _build(project: Path, script: str, *, inherited: Path) -> int:
-    """Run `script` as a job step would, with `inherited` as the job wrapper.
-
-    Returns how many times the wrapper was called.
-
-    `CARGO_BUILD_RUSTC_WRAPPER` is emptied because a test host may configure a
-    compiler wrapper in `~/.cargo/config.toml`, as this machine does for
-    compile admission. Without the override a pattern that declines
-    `RUSTC_WRAPPER` still inherits the configured wrapper and the build waits
-    for an admission slot, which turns a check of documented shell syntax into
-    a machine-dependent timeout. Cargo ranks an explicit `RUSTC_WRAPPER`
-    above the config environment, so the wrapper under test is still the one
-    used wherever it is not declined.
+    Parameters
+    ----------
+    project : pathlib.Path
+        Minimal crate fixture whose parent contains the generated shell doubles.
+    managed : bool
+        Whether to add an inherited workspace wrapper between the observer and
+        the compiler.
     """
-    log = project.parent / "wrapper.log"
-    log.write_text("", encoding="utf-8")
-    environment = {
-        **os.environ,
-        "RUSTC_WRAPPER": str(inherited),
-        "CARGO_BUILD_RUSTC_WRAPPER": "",
-        "WRAPPER_LOG": str(log),
-        "CARGO_TARGET_DIR": str(project.parent / "target"),
-    }
-    environment.pop("RUSTC_WORKSPACE_WRAPPER", None)
-    completed = subprocess.run(  # noqa: S603,TID251 - exercise the documented pattern.
-        ["bash", "-c", script],  # noqa: S607
+    compiler = project.parent / "compiler-observer.sh"
+    compiler.write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\0\' "$#" "$@" > "$COMPILER_LOG"\n',
+        encoding="utf-8",
+    )
+    compiler.chmod(0o755)
+    manager = project.parent / "manager-observer.sh"
+    manager.write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\0\' "$#" "$@" > "$MANAGER_LOG"\nexec "$@"\n',
+        encoding="utf-8",
+    )
+    manager.chmod(0o755)
+    wrapper = project.parent / "wrapper.sh"
+    manager_log = project.parent / "manager.log"
+    compiler_log = project.parent / "compiler.log"
+    completed = subprocess.run(  # noqa: S603,TID251 - shell-only forwarding doubles never compile.
+        [
+            requires_bash(),
+            "-c",
+            'script=$1; shift; exec bash "$script" "$@"',
+            "wrapper-test",
+            str(wrapper),
+            str(compiler),
+            "argument with spaces",
+            "",
+        ],
+        env={
+            **os.environ,
+            "INHERITED_WORKSPACE_WRAPPER": str(manager) if managed else "",
+            "WRAPPER_LOG": str(project.parent / "observer.log"),
+            "MANAGER_LOG": str(manager_log),
+            "COMPILER_LOG": str(compiler_log),
+        },
         capture_output=True,
         check=False,
-        cwd=project,
-        env=environment,
         text=True,
-        timeout=240,
+        timeout=10,
     )
+
     assert completed.returncode == 0, completed.stderr
-    return len(log.read_text(encoding="utf-8").splitlines())
+    expected_arguments = (str(compiler), "argument with spaces", "")
+    observed = _read_wrapper_calls(project.parent / "observer.log")
+    assert observed == [expected_arguments], (
+        "observer must receive each compiler argument, including an empty value"
+    )
+    compiler_arguments = _read_wrapper_calls(compiler_log)
+    assert compiler_arguments == [expected_arguments[1:]], (
+        "compiler argv omits the executable element observed by the wrapper"
+    )
+    if managed:
+        assert _read_wrapper_calls(manager_log) == [expected_arguments], (
+            "inherited manager must receive the observer's complete argument vector"
+        )
+    else:
+        assert not manager_log.exists(), "unconfigured manager must not be invoked"
 
 
 class TestDecliningAnInheritedWrapper:
-    """The patterns the guide documents each keep the wrapper out of a build."""
+    """Prove documented wrapper opt-outs with shell-observed values.
 
-    def test_the_wrapper_is_used_when_inherited(self, project: Path) -> None:
-        """The control: without a pattern the job-wide wrapper is in play."""
-        wrapper = project.parent / "wrapper.sh"
-
-        assert _build(project, "cargo build -q --offline", inherited=wrapper) > 0
-
-    def test_an_empty_value_in_the_step_env_declines_it(self, project: Path) -> None:
-        """The nested-cargo pattern: `env: RUSTC_WRAPPER: ''` on the step."""
-        wrapper = project.parent / "wrapper.sh"
-
-        assert (
-            _build(
-                project,
-                "RUSTC_WRAPPER='' cargo build -q --offline",
-                inherited=wrapper,
-            )
-            == 0
-        )
-
-    def test_an_empty_value_after_sudo_dash_e_declines_it(self, project: Path) -> None:
-        """The root pattern: `sudo -E env RUSTC_WRAPPER= make test`.
-
-        `sudo -E` preserves the environment and `env` then overrides one
-        variable before the command runs, so `env RUSTC_WRAPPER= cmd` stands
-        for it here.
-        """
-        wrapper = project.parent / "wrapper.sh"
-
-        assert (
-            _build(
-                project,
-                "env RUSTC_WRAPPER= cargo build -q --offline",
-                inherited=wrapper,
-            )
-            == 0
-        )
-
-    def test_a_scoped_wrapper_is_used_only_where_set(self, project: Path) -> None:
-        """A job with `export-rustc-wrapper: false` scopes it per command.
-
-        The wrapper is named from the `sccache-path` output for one command and
-        absent for the next, which is the point of declining it job-wide.
-        """
-        wrapper = project.parent / "wrapper.sh"
-        log = project.parent / "wrapper.log"
-        log.write_text("", encoding="utf-8")
-        environment = {
-            **os.environ,
-            # The unscoped build must run with no wrapper at all, including
-            # one configured on the test host; see `_build`.
-            "CARGO_BUILD_RUSTC_WRAPPER": "",
-            "WRAPPER_LOG": str(log),
-            "CARGO_TARGET_DIR": str(project.parent / "target"),
-        }
-        environment.pop("RUSTC_WRAPPER", None)
-        environment.pop("RUSTC_WORKSPACE_WRAPPER", None)
-
-        def build(prefix: str) -> int:
-            """Run a build behind ``prefix`` and return the wrapper call count."""
-            log.write_text("", encoding="utf-8")
-            subprocess.run(  # noqa: S603,TID251 - exercise the documented pattern.
-                ["bash", "-c", f"{prefix}cargo build -q --offline"],  # noqa: S607
-                capture_output=True,
-                check=True,
-                cwd=project,
-                env=environment,
-                text=True,
-                timeout=240,
-            )
-            return len(log.read_text(encoding="utf-8").splitlines())
-
-        unscoped = build("")
-        (project.parent / "target").mkdir(exist_ok=True)
-        subprocess.run(  # noqa: S603,TID251 - reset the build between runs.
-            [shutil.which("cargo") or "cargo", "clean", "-q"],
-            check=True,
-            cwd=project,
-            env={**environment},
-            timeout=240,
-        )
-        scoped = build(f"RUSTC_WRAPPER={wrapper} ")
-
-        assert unscoped == 0
-        assert scoped > 0
-
-
-class TestTheGuideNamesBothPatterns:
-    """The README is where a caller finds them, so it must say them exactly."""
+    The command-scoped assignments, empty environment value and restoration
+    case are exercised as Bash processes; no README text is used as a proxy
+    for runtime behavior.
+    """
 
     @pytest.mark.parametrize(
-        "text",
+        ("script", "expected"),
         [
-            "export-rustc-wrapper: 'false'",
-            "RUSTC_WRAPPER: ''",
-            "sudo -E env RUSTC_WRAPPER= make test",
-            "sccache-path",
+            ("observe", "inherited"),
+            ("RUSTC_WRAPPER='' observe", ""),
+            ("env RUSTC_WRAPPER= bash -c 'printf %s \"$RUSTC_WRAPPER\"'", ""),
+            ('RUSTC_WRAPPER=scoped observe; printf "|"; observe', "scoped|inherited"),
         ],
+        ids=["inherited", "step-empty", "sudo-env-empty", "command-and-restoration"],
     )
-    def test_the_readme_documents(self, text: str) -> None:
-        """Each documented form appears verbatim."""
-        assert text in README.read_text(encoding="utf-8")
+    def test_environment_scope(self, script: str, expected: str) -> None:
+        """Bash exposes the documented value and restores command assignments.
+
+        Parameters
+        ----------
+        script : str
+            Shell invocation equivalent to one documented step-scoped form.
+        expected : str
+            Value printed by the observer under the scoped environment.
+        """
+        completed = subprocess.run(  # noqa: S603,TID251 - Bash observer never launches Cargo/rustc.
+            [
+                requires_bash(),
+                "-c",
+                'observe() { printf %s "$RUSTC_WRAPPER"; }; ' + script,
+            ],
+            env={**os.environ, "RUSTC_WRAPPER": "inherited"},
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=10,
+        )
+        assert completed.returncode == 0, completed.stderr
+        assert completed.stdout == expected, (
+            f"Bash wrapper scope should print {expected!r}, got {completed.stdout!r}"
+        )
+
+    @pytest.mark.parametrize(
+        "scoped", [False, True], ids=["workspace-env", "workspace-command-scoped"]
+    )
+    def test_real_cargo_uses_the_delegating_spy(
+        self, project: Path, *, scoped: bool
+    ) -> None:
+        """Cargo reaches a delegated workspace spy without losing admission.
+
+        Parameters
+        ----------
+        project : pathlib.Path
+            Minimal local crate to compile with Cargo.
+        scoped : bool
+            Whether the workspace observer is assigned only on the Cargo command.
+        """
+        observation = _build(project, scoped=scoped)
+
+        _assert_wrapper_observation(observation)
+
+
+def _assert_wrapper_observation(observation: _CargoBuildObservation) -> None:
+    """Assert that real Cargo retained admission settings through the spy."""
+    _assert_compiler_arguments(observation.wrapper_calls)
+    _assert_compiler_environment(observation)
+    _assert_reported_executable(observation)
+
+
+def _assert_compiler_arguments(calls: tuple[tuple[str, ...], ...]) -> None:
+    """Check real Cargo supplied the compiler executable and source separately."""
+    assert calls, "Cargo must invoke the workspace observer"
+    # Cargo also invokes the wrapper for version and target probes.
+    assert any("src/main.rs" in call[1:] for call in calls), (
+        "observer must receive rustc executable and source arguments separately"
+    )
+
+
+def _assert_compiler_environment(observation: _CargoBuildObservation) -> None:
+    """Check the observer sees inherited admission and target settings."""
+    expected_environment = {
+        name: os.environ.get(name) for name in OBSERVED_CARGO_ENVIRONMENT
+    }
+    # Cargo exports its default cache directory to rustc when unset.
+    expected_environment["CARGO_HOME"] = os.environ.get(
+        "CARGO_HOME", str(Path.home() / ".cargo")
+    )
+    assert observation.compiler_environments, (
+        "the spy must record the child environment"
+    )
+    expected_environment["CARGO_TARGET_DIR"] = str(observation.target_root)
+    if observation.cargo_build_target is not None:
+        expected_environment["CARGO_BUILD_TARGET"] = observation.cargo_build_target
+    assert all(
+        environment == expected_environment
+        for environment in observation.compiler_environments
+    ), "compiler, rustdoc, Cargo target and cache settings must reach rustc"
+
+
+def _assert_reported_executable(observation: _CargoBuildObservation) -> None:
+    """Check the reported binary exists in Cargo's selected target layout."""
+    expected_root = observation.target_root
+    if observation.cargo_build_target is not None:
+        expected_root /= observation.cargo_build_target
+    assert observation.executable_was_file, (
+        f"Cargo-reported executable must exist at {observation.executable}"
+    )
+    assert observation.executable.is_relative_to(expected_root), (
+        "Cargo executable must be beneath its selected target root"
+    )

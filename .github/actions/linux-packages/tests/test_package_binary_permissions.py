@@ -1,7 +1,7 @@
 """Check executable-bit handling in the package helper and its CLI.
 
-These retained unit cases exercise chmod decisions and cached stat results with
-command doubles. The packaging module is reloaded for each fixture consumer.
+The cases verify permission decisions directly and at the packager boundary.
+The packaging module is reloaded for each fixture consumer.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import stat
 import sys
 import types
 import typing as typ
-from collections import defaultdict
 
 import _packaging_utils as pkg_utils
 import pytest
@@ -168,12 +167,12 @@ def test_main_reinstates_binary_execute_permissions(
 @pytest.mark.skipif(
     sys.platform == "win32", reason="Unix permissions not supported on Windows"
 )
-def test_main_uses_cached_mode_from_permission_helper(
+def test_main_presents_executable_binary_to_nfpm(
     packaging_module: types.ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """``main`` reuses the mode returned by the helper instead of re-statting."""
+    """The package command receives a source binary with normalized execute bits."""
     target = "x86_64-unknown-linux-gnu"
     release_dir = tmp_path / "target" / target / "release"
     release_dir.mkdir(parents=True)
@@ -183,22 +182,23 @@ def test_main_uses_cached_mode_from_permission_helper(
 
     outdir = tmp_path / "dist"
     config_out = tmp_path / "nfpm.yaml"
+    observed_modes: list[int] = []
+
+    def record_nfpm_command(
+        command: _FakeBoundCommand, *_args: object, **_kwargs: object
+    ) -> None:
+        """Observe the source mode when the real CLI reaches the packager seam."""
+        arguments = command.formulate()
+        assert arguments[0] == "nfpm", "The CLI must invoke the configured packager"
+        assert arguments[1:3] == ["package", "--packager"], (
+            "The observation must come from an nFPM package invocation"
+        )
+        observed_modes.append(stat.S_IMODE(binary.stat().st_mode))
 
     monkeypatch.setattr(
         packaging_module, "get_command", lambda _: _FakeBoundCommand("nfpm")
     )
-    monkeypatch.setattr(packaging_module, "run_cmd", lambda *_, **__: None)
-    monkeypatch.setattr(packaging_module, "ensure_exists", lambda *_: None)
-
-    original_stat = packaging_module.Path.stat
-    call_counts: dict[Path, int] = defaultdict(int)
-
-    def monitored_stat(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:  # type: ignore[override]
-        """Count each ``stat`` call per path, then defer to the real call."""
-        call_counts[self] += 1
-        return original_stat(self, follow_symlinks=follow_symlinks)
-
-    monkeypatch.setattr(packaging_module.Path, "stat", monitored_stat)
+    monkeypatch.setattr(packaging_module, "run_cmd", record_nfpm_command)
 
     packaging_module.main(
         bin_name="toy",
@@ -210,4 +210,6 @@ def test_main_uses_cached_mode_from_permission_helper(
         config_out=config_out,
     )
 
-    assert call_counts[binary] == 1
+    assert observed_modes == [0o751], (
+        "nFPM must receive the source with execute bits and original read/write bits"
+    )

@@ -1,4 +1,9 @@
-"""Compatibility exports for rust-build-release smoke test helpers."""
+"""Retain the former smoke-test helper imports from ``_smoke_support``.
+
+Keep the legacy ``test_smoke`` import path available for suite consumers.
+The current ``test_smoke_builds``, ``test_smoke_discovery`` and
+``test_smoke_packaging_scopes`` modules import ``_smoke_support`` directly.
+"""
 
 from __future__ import annotations
 

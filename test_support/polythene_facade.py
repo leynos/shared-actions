@@ -1,4 +1,8 @@
-"""Typed packaging wrappers that retain the Polythene command seams."""
+"""Bind packaging wrappers to ``test_support.polythene_support``.
+
+Add typed rootfs handles and lazy per-facade dependency lookup while preserving
+command, execution, tool-runner and registry-refresh seams for action tests.
+"""
 
 from __future__ import annotations
 

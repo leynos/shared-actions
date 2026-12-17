@@ -1,4 +1,8 @@
-"""Utility helpers shared by the packaging integration tests."""
+"""Compose packaging fixtures and preserve action-local command seams.
+
+Delegate release verification to ``test_support.nfpm_installation`` and
+target ownership and compatibility records to ``test_support.packaging_targets``.
+"""
 
 from __future__ import annotations
 
@@ -337,8 +341,6 @@ def ensure_nfpm(
     In ``with ensure_nfpm(project_dir) as executable``, executable names the
     available tool. Pass a lazy version provider from the fixture composition
     root to select NFPM_VERSION; the scope restores the original PATH on exit.
-
-    Existing PATH executables bypass release selection and provisioning.
     """
     existing = shutil.which("nfpm")
     if existing is not None:

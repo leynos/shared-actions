@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
-import shlex
 import subprocess
 from pathlib import Path
 
@@ -18,7 +16,7 @@ from _rustc_wrapper_scoping_test_support import (
 from _rustc_wrapper_scoping_test_support import (
     project as project,
 )
-from setup_rust_test_helpers import requires_bash
+from setup_rust_test_helpers import get_step, requires_bash
 
 
 @pytest.mark.parametrize(
@@ -26,18 +24,18 @@ from setup_rust_test_helpers import requires_bash
     [False, True],
     ids=["no-workspace-wrapper", "inherited-workspace-wrapper"],
 )
-def test_spy_delegates_without_replacing_the_compiler(
+def test_fixture_wrapper_forwards_arguments_to_fixture_compiler(
     project: Path, *, managed: bool
 ) -> None:
-    """The observer delegates its full argument vector to each compiler step.
+    """Qualify the fixture harness's forwarding observer, not a product wrapper.
 
     Parameters
     ----------
     project : pathlib.Path
         Minimal crate fixture whose parent contains the generated shell doubles.
     managed : bool
-        Whether to add an inherited workspace wrapper between the observer and
-        the compiler.
+        Whether the fixture adds a manager observer before its compiler double.
+        This case validates harness wiring, not setup-rust product behaviour.
     """
     compiler = project.parent / "compiler-observer.sh"
     compiler.write_text(
@@ -96,84 +94,99 @@ def test_spy_delegates_without_replacing_the_compiler(
         assert not manager_log.exists(), "unconfigured manager must not be invoked"
 
 
-def _documented_wrapper_opt_outs() -> tuple[str, str]:
-    """Read and validate the documented step and root-lane opt-out forms."""
-    readme = Path(__file__).parents[1] / "README.md"
-    documentation = readme.read_text(encoding="utf-8")
-    step_value = re.search(
-        r"`RUSTC_WRAPPER: '([^']*)'` in the step's `env:`", documentation
+def _wrapper_export_script() -> str:
+    """Return the repository's setup-rust wrapper-export action fragment."""
+    fragment = get_step("Export sccache as the rustc wrapper").get("run")
+    assert isinstance(fragment, str), "The wrapper export step must contain Bash"
+    return fragment
+
+
+def _run_wrapper_export(
+    tmp_path: Path,
+    *,
+    wrapper: str | None,
+    sccache_path: str | None = "/tools/sccache",
+) -> tuple[subprocess.CompletedProcess[str], str, str]:
+    """Run the action fragment with controlled GitHub files and wrapper inputs."""
+    github_env = tmp_path / "github-env"
+    github_output = tmp_path / "github-output"
+    github_env.touch()
+    github_output.touch()
+    environment = {
+        **os.environ,
+        "GITHUB_ENV": str(github_env),
+        "GITHUB_OUTPUT": str(github_output),
+    }
+    environment.pop("RUSTC_WRAPPER", None)
+    environment.pop("SCCACHE_PATH", None)
+    if wrapper is not None:
+        environment["RUSTC_WRAPPER"] = wrapper
+    if sccache_path is not None:
+        environment["SCCACHE_PATH"] = sccache_path
+
+    completed = subprocess.run(  # noqa: S603,TID251 - exercise the action fragment.
+        [requires_bash(), "-c", _wrapper_export_script()],
+        capture_output=True,
+        check=False,
+        env=environment,
+        text=True,
+        timeout=10,
     )
-    root_command = re.search(r"`(sudo -E env RUSTC_WRAPPER= make test)`", documentation)
-    assert step_value is not None, "README must document an empty step wrapper"
-    assert root_command is not None, "README must document the root-lane opt-out"
-    assert step_value.group(1) == "", "The step opt-out must remain empty"
-    assert shlex.split(root_command.group(1)) == [
-        "sudo",
-        "-E",
-        "env",
-        "RUSTC_WRAPPER=",
-        "make",
-        "test",
-    ], "The root-lane example must retain its documented command shape"
-    return step_value.group(1), root_command.group(1)
+    return (
+        completed,
+        github_env.read_text(encoding="utf-8"),
+        github_output.read_text(encoding="utf-8"),
+    )
 
 
-class TestDecliningAnInheritedWrapper:
-    """Check documented wrapper opt-outs against shell-observed values.
+class TestSetupRustWrapperExportBoundary:
+    """Check caller-owned wrapper values through the real setup-rust fragment.
 
-    The README supplies the empty step value and root-lane assignment. The
-    test substitutes a harmless observer for the documented build command and
-    checks Bash's environment scope without invoking sudo, Make or Cargo.
+    The root-lane case models the empty value supplied to the action by the
+    caller; it does not execute ``sudo`` or the assignment that creates that
+    environment. The command-scoped case models a value supplied only to this
+    action subprocess, not Bash assignment restoration.
     """
 
     @pytest.mark.parametrize(
-        ("scenario", "expected"),
+        ("wrapper", "sccache_path"),
         [
-            ("inherited", "inherited"),
-            ("step-empty", ""),
-            ("sudo-env-empty", ""),
-            ("command-and-restoration", "scoped|inherited"),
+            ("inherited-wrapper", "/tools/sccache"),
+            ("", "/tools/sccache"),
+            ("", None),
+            ("command-scoped-wrapper", "/tools/sccache"),
         ],
-        ids=["inherited", "step-empty", "sudo-env-empty", "command-and-restoration"],
+        ids=["inherited", "step-empty", "sudo-env-empty", "command-scoped"],
     )
-    def test_environment_scope(self, scenario: str, expected: str) -> None:
-        """Observe inherited and README-documented wrapper assignments.
+    def test_action_preserves_a_set_caller_wrapper(
+        self,
+        tmp_path: Path,
+        wrapper: str,
+        sccache_path: str | None,
+    ) -> None:
+        """The action leaves set caller values intact and writes no export.
 
         Parameters
         ----------
-        scenario : str
-            Inherited, documented opt-out or command-local scope to exercise.
-        expected : str
-            Value printed by the observer under that shell scope.
+        tmp_path : Path
+            Receives fresh GitHub environment and output files.
+        wrapper : str
+            Value supplied by the caller, including empty values; shell
+            assignment mechanics are outside this action-fragment test.
+        sccache_path : str or None
+            Optional action output used to prove caller precedence is checked first.
         """
-        step_value, root_command = _documented_wrapper_opt_outs()
-        if scenario == "step-empty":
-            script = f"RUSTC_WRAPPER={shlex.quote(step_value)} observe"
-        elif scenario == "sudo-env-empty":
-            command_words = shlex.split(root_command)
-            observer = ["bash", "-c", 'printf %s "$RUSTC_WRAPPER"']
-            script = shlex.join([*command_words[2:-2], *observer])
-        elif scenario == "command-and-restoration":
-            script = 'RUSTC_WRAPPER=scoped observe; printf "|"; observe'
-        else:
-            script = "observe"
-
-        # The observer never launches Cargo/rustc.
-        completed = subprocess.run(  # noqa: S603,TID251
-            [
-                requires_bash(),
-                "-c",
-                'observe() { printf %s "$RUSTC_WRAPPER"; }; ' + script,
-            ],
-            env={**os.environ, "RUSTC_WRAPPER": "inherited"},
-            capture_output=True,
-            check=False,
-            text=True,
-            timeout=10,
+        completed, environment_output, action_output = _run_wrapper_export(
+            tmp_path, wrapper=wrapper, sccache_path=sccache_path
         )
+
         assert completed.returncode == 0, completed.stderr
-        assert completed.stdout == expected, (
-            f"Bash wrapper scope should print {expected!r}, got {completed.stdout!r}"
+        assert environment_output == "", "A caller wrapper must not be overwritten"
+        assert action_output == "state=caller-set\n", (
+            "The action must report that the wrapper belongs to its caller"
+        )
+        assert "metric setup-rust.sccache.wrapper=caller-set" in completed.stdout, (
+            "The action must publish the caller-set outcome metric"
         )
 
     @pytest.mark.parametrize(

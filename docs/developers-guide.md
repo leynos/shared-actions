@@ -4145,8 +4145,9 @@ children receive a copied environment with the selected target, leaving the
 parent environment intact. Preserve the inherited outer `RUSTC_WRAPPER`,
 `RUSTDOC`, and shared Cargo cache; use the workspace-wrapper spy to observe
 compiler calls while delegating any inherited workspace wrapper. Shell-only
-observers bind wrapper opt-out syntax to the action README without compiling;
-the separate Cargo probes retain the inherited admission wrappers.
+checks run the repository's wrapper-export fragment and inspect its workflow
+outputs. Fixture forwarding checks qualify the observer harness; the separate
+Cargo probes retain the inherited admission wrappers.
 
 #### Shared packaging test support
 
@@ -4188,8 +4189,9 @@ The facade's `package_project` returns immediately for an empty request. A
 nonempty request requires a frozen target before it deletes previous outputs or
 provisions nFPM. Every package input is applied explicitly to its child,
 overriding exported process inputs while retaining the scoped nFPM `PATH`. The
-permission-checking test restores a borrowed executable's original mode on
-success and failure.
+permission-checking test copies a borrowed executable into a test-owned target
+before changing its mode. Success and failure cases retain the borrowed file's
+bytes and mode; this is a harness ownership guarantee, not product restoration.
 
 `test_support/nfpm_installation.py` owns release asset naming, checksum
 verification and the provisioned tool's `PATH` scope. The facade's

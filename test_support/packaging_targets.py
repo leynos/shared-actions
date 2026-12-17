@@ -1,4 +1,11 @@
-"""Compatibility exports for packaging integration helpers."""
+"""Preserve packaging helper imports for action-local fixture facades.
+
+Re-export source lifetimes from ``packaging_lifecycle``, man-page discovery from
+``packaging_manpages``, package outputs from ``packaging_outputs``, path rules
+from ``packaging_paths``, metadata from ``packaging_records``, and shared locks
+from ``packaging_toolchain``. Keep these ``test_support`` names stable for the
+linux-packages and rust-build-release test callers.
+"""
 
 from __future__ import annotations
 

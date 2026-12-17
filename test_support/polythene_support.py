@@ -1,4 +1,14 @@
-"""Polythene command and rootfs lifetimes with explicit caller operations."""
+"""Run Polythene commands and manage isolated rootfs lifetimes.
+
+This support module owns the command execution, runtime probe and rootfs
+context operations used by ``polythene_facade.make_polythene_facade``. The
+facade supplies caller-owned command, execution and refresh callbacks while
+this module applies the shared error boundary and temporary-store lifecycle.
+The focused unit tests in ``tests/test_polythene_support.py`` exercise command
+and probe errors. ``tests/test_polythene_store.py`` checks injected store
+creation, cleanup and exception propagation. The packaging action retains its
+historical module-level API through ``_packaging_utils`` and the facade.
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,10 @@
-"""NFPM release verification and scoped tool environment internals."""
+"""Select and verify nfpm releases for packaging tests.
+
+The action-local _packaging_utils.ensure_nfpm delegates asset selection,
+checksum verification, installation and temporary PATH scoping here. The
+fixture supplies the environment mapping for version selection. The facade
+re-exports the checksum errors used by the installer tests.
+"""
 
 from __future__ import annotations
 

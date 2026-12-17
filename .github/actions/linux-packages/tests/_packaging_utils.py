@@ -1,7 +1,8 @@
-"""Compose packaging fixtures and preserve action-local command seams.
+"""Compose packaging fixtures for Linux package and Rust release tests.
 
-Delegate release verification to ``test_support.nfpm_installation`` and
-target ownership and compatibility records to ``test_support.packaging_targets``.
+Delegate to test_support.nfpm_installation and test_support.packaging_targets.
+Bind test_support.polythene_support via test_support.polythene_facade to retain
+the action-local PolytheneRootfs, polythene_cmd, polythene_exec and polythene_rootfs.
 """
 
 from __future__ import annotations

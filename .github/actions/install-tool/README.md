@@ -132,26 +132,30 @@ Two patterns exist, and this action serves only the second.
       bin-dir: ${{ github.workspace }}/.ci-tools
   - shell: bash
     env:
-      SCCACHE_BIN: ${{ steps.sccache.outputs.posix-path }}
+      SCCACHE_BIN: ${{ steps.sccache.outputs.path }}
     run: |
       printf 'RUSTC_WRAPPER=%s\n' "$SCCACHE_BIN" >> "$GITHUB_ENV"
   ```
 
-  Pass `outputs.path` to native tools (Cargo, `pwsh`) and `outputs.posix-path`
-  to Bash. Installation owns the executable only: `SCCACHE_*`, `RUSTC_WRAPPER`,
+  `RUSTC_WRAPPER` is read by Cargo, so it takes `outputs.path`, the native
+  form: on Windows `outputs.posix-path` is `/d/...`, which Cargo and a later
+  `pwsh` step cannot execute. Reserve `outputs.posix-path` for direct Bash use.
+  Installation owns the executable only: `SCCACHE_*`, `RUSTC_WRAPPER`,
   credentials, server start-up and statistics stay with the caller.
 
 The manifest pins sccache at 0.12.0 and 0.17.0, each resolved by exact version
 and independently of the other. 0.12.0 covers Linux (musl) and Windows on both
-architectures, and both macOS targets; 0.17.0 has no Windows ARM64 archive, and
-asking for it fails before any download.
+architectures, and both macOS targets; the manifest has no Windows ARM64 entry
+for 0.17.0, so asking for it fails before any download.
 
 ## Cache trust boundary
 
-A warm call runs the installed binary's `--version` and nothing more. **That
-probe does not authenticate restored bytes**: a binary restored from a cache
-that someone could write to answers `--version` however it was produced. The
-digest check applies only to what this action downloads.
+A warm call runs the installed binary's `--version` and nothing more, and only
+when the manifest supplies `version-args`; for a tool that cannot be asked,
+such as `dylint-link`, an existing executable is accepted without being run.
+**That probe does not authenticate restored bytes**: a binary restored from a
+cache that someone could write to answers `--version` however it was produced.
+The digest check applies only to what this action downloads.
 
 So a consumer that caches `bin-dir` must keep the cache in a trusted scope (the
 restore on pull requests, the save on `main`), and must change the cache key
@@ -162,11 +166,13 @@ own keys and are untouched.
 
 ## Replacing an installed binary
 
-The extracted binary is asked for its version in staging, before it goes near
-`bin-dir`, and is then installed through a temporary file beside the target and
-renamed into place. A wrong digest, a missing member or a binary that fails its
-own version check therefore leaves whatever was installed before exactly as it
-was. A failed probe reports `install-tool.install=probe-failed`.
+Where the manifest supplies `version-args`, the extracted binary is asked for
+its version in staging, before it goes near `bin-dir`; a tool that cannot be
+asked skips that probe and keeps the digest and member checks. It is then
+installed through a temporary file beside the target and renamed into place. A
+wrong digest, a missing member or a binary that fails its own version check
+therefore leaves whatever was installed before exactly as it was. A failed
+probe reports `install-tool.install=probe-failed`.
 
 ## Metrics
 

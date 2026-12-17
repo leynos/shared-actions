@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import typing as typ
+from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
 import pytest
@@ -196,26 +197,28 @@ class TestSccacheVersions:
             if entry["name"] == "sccache"
         }
 
-        assert versions == {"0.12.0", "0.17.0"}
+        assert versions == {"0.12.0", "0.17.0"}, versions
 
     def test_0_12_0_covers_every_runner_and_is_sidecar_checked(self) -> None:
         """Six triples, each digest cross-checked against Mozilla's sidecar."""
         targets = self._targets("0.12.0")
 
-        assert {target["triple"] for target in targets} == TRIPLES
-        assert {target["sidecar-verified"] for target in targets} == {"true"}
+        triples = {target["triple"] for target in targets}
+        assert triples == TRIPLES, triples
+        sidecars = {target["sidecar-verified"] for target in targets}
+        assert sidecars == {"true"}, sidecars
 
     def test_0_17_0_is_unchanged_by_the_second_pin(self) -> None:
         """The existing five targets stay, with no Windows ARM64 row invented."""
         triples = {target["triple"] for target in self._targets("0.17.0")}
 
-        assert triples == TRIPLES - {"aarch64-pc-windows-msvc"}
+        assert triples == TRIPLES - {"aarch64-pc-windows-msvc"}, triples
 
     def test_every_url_names_its_own_version_and_triple(self) -> None:
         """A 0.12.0 row cannot point at a 0.17.0 asset or another platform."""
         for version in ("0.12.0", "0.17.0"):
             for target in self._targets(version):
-                name = target["url"].rsplit("/", 1)[-1]
+                name = PurePosixPath(urlparse(target["url"]).path).name
                 assert f"sccache-v{version}-" in name, target["url"]
                 assert f"/v{version}/" in target["url"], target["url"]
                 assert target["member"].startswith(f"sccache-v{version}-"), target
@@ -228,7 +231,7 @@ class TestSccacheVersions:
             for target in self._targets(version)
         ]
 
-        assert len(digests) == len(set(digests))
+        assert len(digests) == len(set(digests)), "a digest is shared"
 
 
 class TestUrls:

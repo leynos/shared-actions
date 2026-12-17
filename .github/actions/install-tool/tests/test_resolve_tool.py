@@ -236,12 +236,12 @@ class TestSeveralVersionsOfOneTool:
         _c, old = resolve(manifest, "twin", "0.12.0", windows)
         _c, new = resolve(manifest, "twin", "0.17.0", windows)
 
-        assert old["status"] == new["status"] == "ok"
-        assert old["url"].endswith("/v0.12.0/twin-old.zip")
-        assert new["url"].endswith("/v0.17.0/twin-new.zip")
-        assert old["sha256"] != new["sha256"]
-        assert old["expected-version"] == "twin 0.12.0"
-        assert new["expected-version"] == "twin 0.17.0"
+        assert old["status"] == new["status"] == "ok", (old, new)
+        assert old["url"].endswith("/v0.12.0/twin-old.zip"), old["url"]
+        assert new["url"].endswith("/v0.17.0/twin-new.zip"), new["url"]
+        assert old["sha256"] != new["sha256"], "the versions shared one digest"
+        assert old["expected-version"] == "twin 0.12.0", old
+        assert new["expected-version"] == "twin 0.17.0", new
 
     def test_a_platform_one_version_lacks_is_refused_for_that_version_only(
         self, manifest: Path
@@ -251,10 +251,10 @@ class TestSeveralVersionsOfOneTool:
         _c, old = resolve(manifest, "twin", "0.12.0", arm)
         _c, new = resolve(manifest, "twin", "0.17.0", arm)
 
-        assert old["status"] == "ok"
-        assert old["extension"] == "tar.gz"
-        assert new["error-kind"] == "unsupported-target"
-        assert "0.17.0" in new["error-message"]
+        assert old["status"] == "ok", old
+        assert old["extension"] == "tar.gz", old
+        assert new["error-kind"] == "unsupported-target", new
+        assert "0.17.0" in new["error-message"], new
 
     def test_a_version_between_the_two_is_refused_and_both_are_listed(
         self, manifest: Path
@@ -262,8 +262,8 @@ class TestSeveralVersionsOfOneTool:
         """No nearest-version fallback, and the message names the choices."""
         _c, fields = resolve(manifest, "twin", "0.15.0")
 
-        assert fields["error-kind"] == "unknown-version"
-        assert "0.12.0, 0.17.0" in fields["error-message"]
+        assert fields["error-kind"] == "unknown-version", fields
+        assert "0.12.0, 0.17.0" in fields["error-message"], fields
 
 
 class TestFailures:
@@ -340,10 +340,10 @@ class TestAgainstTheRealManifest:
         )
 
         assert completed.returncode == 0, completed.stderr
-        assert fields["status"] == "ok"
-        assert fields["triple"] == triple
-        assert fields["expected-version"] == f"sccache {version}"
-        assert f"/v{version}/" in fields["url"]
+        assert fields["status"] == "ok", fields
+        assert fields["triple"] == triple, fields
+        assert fields["expected-version"] == f"sccache {version}", fields
+        assert f"/v{version}/" in fields["url"], fields
 
     def test_sccache_0_17_0_is_refused_on_windows_arm64(self) -> None:
         """No archive was pinned, so resolution fails before any download."""
@@ -374,8 +374,8 @@ class TestAgainstTheRealManifest:
             TOOL_MANIFEST_PATH, "sccache", "0.12.0", Runner(runner_os, runner_arch)
         )
 
-        assert fields["extension"] == extension
-        assert fields["member"] == f"sccache-v0.12.0-{member}"
+        assert fields["extension"] == extension, fields
+        assert fields["member"] == f"sccache-v0.12.0-{member}", fields
 
     def test_merman_fails_closed_on_linux_arm64(self) -> None:
         """Merman publishes no Linux ARM64 archive, so the resolver refuses."""

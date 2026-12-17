@@ -74,10 +74,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Ask the extracted binary for its version in staging and install it through a
-  temporary file and a rename, so a failed install no longer replaces a binary
-  that was already in place. A new `install-tool.install=probe-failed` value
-  reports it.
+- Where the manifest supplies `version-args`, ask the extracted binary for its
+  version in staging, and install it through a temporary file and a rename, so
+  a failed install no longer replaces a binary that was already in place. A new
+  `install-tool.install=probe-failed` value reports it.
 
 ### Fixed
 

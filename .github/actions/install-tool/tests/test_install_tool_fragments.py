@@ -185,7 +185,11 @@ class Archive(typ.NamedTuple):
 
 
 def _install(
-    tmp_path: Path, archive: Archive, **overrides: str
+    tmp_path: Path,
+    archive: Archive,
+    *,
+    install_env: dict[str, str] | None = None,
+    **overrides: str,
 ) -> tuple[Result, Result]:
     """Run probe, download and install against a local archive."""
     context = _context(tmp_path)
@@ -215,7 +219,10 @@ def _install(
     context.steps["download"] = download.outputs
 
     install = run_step(
-        step_by_name("Extract and install the binary"), context, tmp_path / "s3"
+        step_by_name("Extract and install the binary"),
+        context,
+        tmp_path / "s3",
+        extra_env=install_env,
     )
     return probe, install
 
@@ -366,7 +373,7 @@ class TestDownloadAndVerify:
         )
 
         assert install.returncode == 0, install.stderr
-        assert install.metrics["install-tool.install"] == "ok"
+        assert install.metrics["install-tool.install"] == "ok", install.metrics
         assert (tmp_path / "bin" / "widget").is_file()
 
     def test_installs_from_a_tarball_with_the_binary_at_the_root(
@@ -401,7 +408,7 @@ class TestDownloadAndVerify:
         )
 
         assert install.returncode == 0, install.stderr
-        assert install.metrics["install-tool.install"] == "ok"
+        assert install.metrics["install-tool.install"] == "ok", install.metrics
         assert (tmp_path / "bin" / "widget").is_file()
 
     def test_installs_from_a_zip(self, tmp_path: Path) -> None:
@@ -559,9 +566,10 @@ class TestPreviousBinarySurvivesAFailedInstall:
     @staticmethod
     def _assert_unchanged(previous: Path, before: str) -> None:
         """Assert the previous file is intact, byte for byte, with no litter."""
-        assert previous.read_text(encoding="utf-8") == before
-        assert previous.stat().st_mode & 0o111
-        assert [entry.name for entry in previous.parent.iterdir()] == ["widget"]
+        assert previous.read_text(encoding="utf-8") == before, "contents changed"
+        assert previous.stat().st_mode & 0o111, "no longer executable"
+        left = [entry.name for entry in previous.parent.iterdir()]
+        assert left == ["widget"], f"temporary files left behind: {left}"
 
     def test_replaces_a_stale_binary_with_the_pinned_one(self, tmp_path: Path) -> None:
         """The stale restored binary is the case this exists for."""
@@ -570,10 +578,12 @@ class TestPreviousBinarySurvivesAFailedInstall:
 
         probe, install = _install(tmp_path, Archive(archive, "widget", "tar.gz"))
 
-        assert probe.metrics["install-tool.cache"] == "stale"
+        assert probe.metrics["install-tool.cache"] == "stale", probe.metrics
         assert install.returncode == 0, install.stderr
-        assert "widget 1.2.3" in previous.read_text(encoding="utf-8")
-        assert [entry.name for entry in previous.parent.iterdir()] == ["widget"]
+        replaced = previous.read_text(encoding="utf-8")
+        assert "widget 1.2.3" in replaced, "the stale binary was not replaced"
+        left = [entry.name for entry in previous.parent.iterdir()]
+        assert left == ["widget"], f"temporary files left behind: {left}"
 
     def test_a_digest_mismatch_leaves_it_alone(self, tmp_path: Path) -> None:
         """Nothing was extracted, so nothing may have been touched."""
@@ -584,7 +594,7 @@ class TestPreviousBinarySurvivesAFailedInstall:
             tmp_path, Archive(archive, "widget", "tar.gz"), sha256="1" * 64
         )
 
-        assert download.metrics["install-tool.digest"] == "mismatch"
+        assert download.metrics["install-tool.digest"] == "mismatch", download.metrics
         self._assert_unchanged(previous, before)
 
     def test_a_missing_member_leaves_it_alone(self, tmp_path: Path) -> None:
@@ -596,7 +606,9 @@ class TestPreviousBinarySurvivesAFailedInstall:
 
         _probe, install = _install(tmp_path, Archive(archive, "widget", "tar.gz"))
 
-        assert install.metrics["install-tool.install"] == "missing-member"
+        assert install.metrics["install-tool.install"] == "missing-member", (
+            install.metrics
+        )
         self._assert_unchanged(previous, before)
 
     def test_a_failed_probe_leaves_it_alone(self, tmp_path: Path) -> None:
@@ -610,9 +622,11 @@ class TestPreviousBinarySurvivesAFailedInstall:
             **{"expected-version": "widget 9.9.9"},
         )
 
-        assert install.returncode != 0
-        assert install.metrics["install-tool.install"] == "probe-failed"
-        assert "is unchanged" in install.stderr
+        assert install.returncode != 0, "a failed probe was accepted"
+        assert install.metrics["install-tool.install"] == "probe-failed", (
+            install.metrics
+        )
+        assert "is unchanged" in install.stderr, install.stderr
         self._assert_unchanged(previous, before)
 
     def test_a_tool_that_cannot_be_asked_is_installed_unprobed(
@@ -628,4 +642,40 @@ class TestPreviousBinarySurvivesAFailedInstall:
         )
 
         assert install.returncode == 0, install.stderr
-        assert install.metrics["install-tool.install"] == "ok"
+        assert install.metrics["install-tool.install"] == "ok", install.metrics
+
+    @pytest.mark.parametrize("failing", ["install", "mv"])
+    def test_a_failure_at_the_install_or_rename_leaves_it_alone(
+        self, tmp_path: Path, failing: str
+    ) -> None:
+        """The copy and the rename are each allowed to fail, and neither may hurt.
+
+        A stub of the named command stands in for a full disk or a locked file.
+        For `mv` the temporary file has already been written when it fails, so
+        this is also the proof that it is removed again.
+        """
+        previous, before = self._previous(tmp_path)
+        archive = _tarball(tmp_path, "widget", _stub_binary(_source_dir(tmp_path)))
+        stub_dir = tmp_path / "failing-bin"
+        stub_dir.mkdir()
+        stub = stub_dir / failing
+        stub.write_text(
+            "#!/usr/bin/env bash\n"
+            + (
+                '/usr/bin/install "$@"; exit 1\n'
+                if failing == "install"
+                else "exit 1\n"
+            ),
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
+
+        _probe, install = _install(
+            tmp_path,
+            Archive(archive, "widget", "tar.gz"),
+            install_env={"PATH": f"{stub_dir}:{os.environ.get('PATH', '')}"},
+        )
+
+        assert install.returncode != 0, f"a failing {failing} was accepted"
+        assert install.metrics["install-tool.install"] == "failed", install.metrics
+        self._assert_unchanged(previous, before)

@@ -21,7 +21,7 @@ proves.
 | Input               | Default           | Meaning                                              |
 | ------------------- | ----------------- | ---------------------------------------------------- |
 | `tools`             | required          | Any of `kani`, `verus`, `z3`; `verus` adds `z3`.     |
-| `prover-tools-sha`  | `0576ff63…`       | Full 40-character SHA; a tag or branch is refused.   |
+| `prover-tools-sha`  | `74b3faf3…`       | Full 40-character SHA; a tag or branch is refused.   |
 | `repo-root`         | `.`               | Where `tools/*/VERSION` are read and `.verus` lives. |
 | `runner-image`      | required          | Image label, carried in the cache key.               |
 | `cache`             | `true`            | `false` restores and saves no cache.                 |
@@ -33,6 +33,16 @@ proves.
 
 A relative install directory is read from `repo-root`, as the tool reads it,
 not from the job's working directory.
+
+## glibc floor for the default Kani install
+
+The legacy Kani install, used when no snapshot pin applies, installs the 0.67.0
+Linux x86_64 frontend from `rust-prover-tools`' own release. It needs glibc
+2.39 or newer. Before it downloads anything, the installer refuses a glibc
+below 2.39, musl, and a host whose C library cannot be identified, with an
+error that names the required and detected versions and `--compile`. Select a
+runner with glibc 2.39 or newer, such as `ubuntu-24.04` or `ubuntu-latest`, for
+this path.
 
 Outputs: `verus-bin`, `z3-path` (for `VERUS_Z3_PATH`), `cache-hit`,
 `kani-snapshot` and `kani-snapshot-pin`.
@@ -60,7 +70,7 @@ gigabytes of toolchain, and an untracked copy would be picked up by a later
 
 `prover-tools-sha` must name a revision that has `kani snapshot`, which is
 `f3ac307ef81b3af63f56c7e4a4191e566314e242` or later (the estate default,
-`0576ff63…`, is later and has it). Before installing, the action probes
+`74b3faf3…`, is later and has it). Before installing, the action probes
 `prover-tools kani snapshot --help` and, if the command is missing, fails
 saying to raise `prover-tools-sha`. With a pin, the runner's `python3` must be
 3.11 or newer (the no-pin path has no such need). A pin that is unreadable, not

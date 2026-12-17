@@ -2008,6 +2008,29 @@ restate the same fields under different names.
 When this boundary changes, update `action.yml`, the README, the changelog, the
 users' guide and these tests together.
 
+## `install-prover-tools` action contract
+
+`.github/actions/install-prover-tools/action.yml` defaults `prover-tools-sha`
+to one reviewed `rust-prover-tools` revision, currently `74b3faf3…`. The
+default decides the installer and every digest it checks. A consumer that
+passes its own `prover-tools-sha` takes that revision's requirements instead:
+an older revision may install the quickinstall frontend, which needs only glibc
+2.16, and a revision before `f3ac307e` has no `kani snapshot`.
+
+The tests do not restate the revision. The plan tests in
+`tests/test_prover_plan.py` read it from `action.yml`. The manifest test in
+`tests/test_install_prover_tools_action.py` checks that the default is a full
+SHA and that the README input table and the newest "Repin the default"
+changelog bullet name the same first eight characters, so a default raised
+without its documentation fails. Raising the default therefore touches
+`action.yml`, the README table, the changelog bullet and this paragraph, which
+no test reads.
+
+The default revision installs the Kani 0.67.0 Linux x86_64 frontend from
+`rust-prover-tools`' immutable `kani-frontend-0.67.0-r1` release and refuses a
+host below glibc 2.39 before any download. A consumer job on the default legacy
+Kani path must run on Ubuntu 24.04 or newer.
+
 ## This repository's coverage publication
 
 The decision and what it costs are recorded in

@@ -223,7 +223,7 @@ def _assert_build_child_routing(
     """Check build arguments and copied controls at the child command boundary."""
     assert child.argv == (
         sys.executable,
-        str(project.build_script),
+        project.build_script.as_posix(),
         pkg_utils.DEFAULT_TARGET,
     ), "Build child must run the requested script and target"
     assert child.directory == project.project_dir, (
@@ -339,7 +339,7 @@ def test_package_consumer_reads_binary_from_frozen_external_root(
     packages = pkg_utils.package_project(consumer_project, build, config=config)
 
     child = consumer_tools.calls[-1]
-    assert child.argv == ("uv", "run", str(consumer_project.package_script)), (
+    assert child.argv == ("uv", "run", consumer_project.package_script.as_posix()), (
         "Package child must run the requested script"
     )
     assert child.directory == consumer_project.project_dir, (

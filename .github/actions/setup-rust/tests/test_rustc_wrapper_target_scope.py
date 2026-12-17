@@ -55,7 +55,15 @@ def test_owned_target_is_removed_after_build_scope(
 def test_build_failure_preserves_borrowed_and_sibling_outputs(
     project: Path, *, relative: bool
 ) -> None:
-    """An unwound failed build leaves borrowed data and removes owned partial data."""
+    """An unwound failed build leaves borrowed data and removes owned partial data.
+
+    Parameters
+    ----------
+    project : pathlib.Path
+        Temporary crate used to resolve owned and borrowed target roots.
+    relative : bool
+        Whether the borrowed target is selected with a crate-relative path.
+    """
     owner_project = project.parent / "borrowed-owner-project"
     with _build_target_scope(owner_project, None) as sibling:
         marker = sibling / "another-build"
@@ -90,7 +98,13 @@ def test_build_failure_preserves_borrowed_and_sibling_outputs(
 
 @pytest.mark.parametrize("target", ["D:build", "C:", "z:relative/path"])
 def test_drive_relative_target_is_rejected(target: str) -> None:
-    """The shared resolver rejects paths tied to a Windows per-drive cwd."""
+    """The shared resolver rejects paths tied to a Windows per-drive cwd.
+
+    Parameters
+    ----------
+    target : str
+        Drive-relative spelling to reject.
+    """
     with pytest.raises(ValueError, match="drive-relative Cargo target is ambiguous"):
         _resolve_target_root(
             Path("/workspace/crate"), target, Path("/workspace/target")
@@ -99,12 +113,24 @@ def test_drive_relative_target_is_rejected(target: str) -> None:
 
 @pytest.mark.parametrize("target", ["build", "../build", "D:/build", "/build"])
 def test_ordinary_target_shapes_are_preserved(target: str) -> None:
-    """The shared resolver leaves ordinary and absolute paths valid."""
+    """The shared resolver leaves ordinary and absolute paths valid.
+
+    Parameters
+    ----------
+    target : str
+        Non-drive-relative path accepted by the resolver.
+    """
     _resolve_target_root(Path("/workspace/crate"), target, Path("/workspace/target"))
 
 
 def test_target_resolver_rejects_symlink_into_tmp(project: Path) -> None:
-    """The shared resolved-path check rejects a target linked into /tmp."""
+    """The shared resolved-path check rejects a target linked into /tmp.
+
+    Parameters
+    ----------
+    project : pathlib.Path
+        Temporary crate directory in which to create the symlink.
+    """
     link = project / "temporary-link"
     link.symlink_to(Path("/") / "tmp", target_is_directory=True)
     with pytest.raises(
@@ -116,7 +142,13 @@ def test_target_resolver_rejects_symlink_into_tmp(project: Path) -> None:
 @PROPERTY_CASES
 @given(parts=PATH_PARTS)
 def test_relative_target_property_uses_project_not_pytest_cwd(parts: list[str]) -> None:
-    """A relative inherited target follows Cargo's project when it moves."""
+    """A relative inherited target follows Cargo's project when it moves.
+
+    Parameters
+    ----------
+    parts : list of str
+        Generated path components appended to a relative target.
+    """
     project = REPOSITORY / "target" / "property-project"
     relative = Path("..", "relative-build", *parts)
     first = _resolve_target_root(project, str(relative), project / "unused")
@@ -131,7 +163,13 @@ def test_relative_target_property_uses_project_not_pytest_cwd(parts: list[str]) 
 @PROPERTY_CASES
 @given(parts=PATH_PARTS)
 def test_absolute_target_property_is_independent_of_project(parts: list[str]) -> None:
-    """An absolute target is unchanged when the Cargo project moves."""
+    """An absolute target is unchanged when the Cargo project moves.
+
+    Parameters
+    ----------
+    parts : list of str
+        Generated suffix components beneath a shared absolute target root.
+    """
     root = REPOSITORY / "target" / "property-shared" / Path(*parts)
     project = REPOSITORY / "property-project"
     assert _resolve_target_root(project, str(root), project / "unused") == root, (
@@ -150,7 +188,15 @@ def test_absolute_target_property_is_independent_of_project(parts: list[str]) ->
 def test_generated_drive_relative_targets_are_rejected(
     drive: str, parts: list[str]
 ) -> None:
-    """Generated Windows drive-relative spellings are rejected on every host."""
+    """Generated Windows drive-relative spellings are rejected on every host.
+
+    Parameters
+    ----------
+    drive : str
+        Generated drive letter without a root separator.
+    parts : list of str
+        Generated path components following the drive prefix.
+    """
     with pytest.raises(ValueError, match="drive-relative Cargo target is ambiguous"):
         _resolve_target_root(
             REPOSITORY,
@@ -162,7 +208,13 @@ def test_generated_drive_relative_targets_are_rejected(
 @PROPERTY_CASES
 @given(parts=PATH_PARTS)
 def test_generated_temporary_targets_are_rejected(parts: list[str]) -> None:
-    """Every generated descendant of /tmp is rejected as a build target."""
+    """Every generated descendant of /tmp is rejected as a build target.
+
+    Parameters
+    ----------
+    parts : list of str
+        Generated path components beneath the temporary directory.
+    """
     root = Path("/") / "tmp" / Path(*parts)
     with pytest.raises(
         ValueError, match="integration Cargo target must be outside /tmp"
@@ -225,7 +277,7 @@ def test_cargo_build_uses_the_selected_target(
     project : pathlib.Path
         Minimal crate used for the real Cargo compilation.
     target_kind : str
-        Absolute, crate-relative or host-triple target layout to exercise.
+        Absolute, crate-relative or host-triple output layout to exercise.
     """
     selected = _selected_target(project, target_kind)
     inherited = {

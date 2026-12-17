@@ -4154,14 +4154,20 @@ Windows GNU targets require a matching MinGW linker. The AArch64 target checks
 for `aarch64-w64-mingw32-gcc` or Zig. The smoke tests skip a cross-target case
 when its required runtime or linker is unavailable.
 
-Packaging build children receive `CROSS_CONTAINER_ENGINE=podman` explicitly.
-The rust-build-release smoke-test helper starts its child mapping with
+Packaging build children receive `CROSS_CONTAINER_ENGINE=podman` explicitly. The
+`rust-build-release` smoke-test `run_script` helper passes the Plumbum
+environment and captured process environment to the shared child-environment
+builder. Process values override Plumbum values, and the fixture then sets the
+frozen target root. This helper supplies no container-engine default or
+override, so an inherited `CROSS_CONTAINER_ENGINE` value is preserved; when it
+is absent from both mappings, the variable remains unset.
+
+The separate `test_toolchain_sanitize.py` helper starts its child mapping with
 `CROSS_CONTAINER_ENGINE=docker`, overlays Plumbum's environment, then overlays
-the captured process environment, and finally sets the frozen target root. Thus
-a process value takes precedence over a Plumbum value, while the target root is
-always selected by the fixture. The child's existing container-engine value is
-retained by default in other helpers unless they pass an override. These
-helpers do not mutate their source mappings or the parent environment.
+the captured process environment, and finally sets the frozen target root.
+Therefore a Plumbum value overrides the Docker default, and a process value
+overrides both. Both helpers leave their source mappings and the parent
+environment unchanged.
 
 #### nfpm fixture installer
 

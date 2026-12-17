@@ -4180,6 +4180,16 @@ Private path calculation and validation are factored into
 helper names. `packaging_toolchain.py` owns the rustup installation lock. Its
 default path keeps one shared lock per user across workers; a caller can inject
 a lock path without changing the default identity or platform behaviour.
+
+On platforms with `fcntl`, the rust-build-release smoke modules import the
+shared `serialized_toolchain_use` fixture. It holds that same lock through
+`ensure_toolchain_ready` and the complete action invocation; the toolchain
+sanitization smoke also retains it through both explicit rustup installs. Keep
+locking at this outer boundary: adding another acquisition inside the runner or
+preparation callback would deadlock. Pure discovery and ownership checks do not
+install toolchains and need no additional lock. The existing fallback without
+`fcntl` remains unchanged.
+
 `test_support/packaging_environment.py` combines captured Plumbum values,
 captured process values and frozen package inputs, in that precedence order. It
 returns a copied mapping and leaves all three inputs unchanged. Capture the

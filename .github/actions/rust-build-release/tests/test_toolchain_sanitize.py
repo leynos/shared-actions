@@ -1,4 +1,8 @@
-"""Regression coverage for repo-declared toolchains and cross builds."""
+"""Exercise repo-declared toolchains and cross builds.
+
+Use ``_smoke_toolchain_scope`` to serialize explicit rustup installs and action
+execution against packaging's shared per-user lock.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,12 @@ import typing as typ
 from pathlib import Path
 
 import pytest
+from _smoke_toolchain_scope import (
+    serialized_toolchain_use as serialized_toolchain_use,
+)
+from _smoke_toolchain_scope import (
+    toolchain_lock as toolchain_lock,
+)
 from plumbum import local
 from plumbum.commands.processes import ProcessExecutionError, ProcessTimedOut
 

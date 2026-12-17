@@ -1,4 +1,8 @@
-"""Exercise rust-build-release target builds and toolchain failures."""
+"""Exercise rust-build-release target builds and toolchain failures.
+
+Use ``_smoke_toolchain_scope`` to hold preparation and action execution under
+packaging's shared per-user rustup lock without nested acquisitions.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +19,12 @@ from _smoke_support import (
     _cross_build_runtime_missing,
     _windows_aarch64_gnu_linker_missing,
     run_script,
+)
+from _smoke_toolchain_scope import (
+    serialized_toolchain_use as serialized_toolchain_use,
+)
+from _smoke_toolchain_scope import (
+    toolchain_lock as toolchain_lock,
 )
 
 if typ.TYPE_CHECKING:

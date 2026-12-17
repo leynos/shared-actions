@@ -4145,7 +4145,8 @@ children receive a copied environment with the selected target, leaving the
 parent environment intact. Preserve the inherited outer `RUSTC_WRAPPER`,
 `RUSTDOC`, and shared Cargo cache; use the workspace-wrapper spy to observe
 compiler calls while delegating any inherited workspace wrapper. Shell-only
-observers cover wrapper opt-out syntax without compiling.
+observers bind wrapper opt-out syntax to the action README without compiling;
+the separate Cargo probes retain the inherited admission wrappers.
 
 #### Shared packaging test support
 
@@ -4155,27 +4156,33 @@ command callbacks from each suite. The action-local `_packaging_utils` facade
 retains its command-provider seams and exposes the shared records and helpers.
 These APIs support tests and do not form part of the actions' runtime inputs.
 
-`test_support/packaging_targets.py` defines `PackagingConfig` metadata,
+`test_support/packaging_records.py` defines `PackagingConfig` metadata,
 `PackagingProject` source and entrypoint paths, and `BuildArtefacts` target and
-man-page paths. A source project has no `target_root` until a clone freezes
-one. Use `packaging_project_scope(project, owned_parent, *, inherited_target)`
-for a fixture that needs allocation and cleanup around its build/package
-children. The allocation parent must resolve outside both `/tmp` and the source
-project, including symlinks. A relative sibling such as `../build-scopes` is
-valid. Use `clone_packaging_project(clone_root, project, *, inherited_target)`
-when the caller already owns a source directory and manages its entire
-lifetime. Both routes validate the target and propagate filesystem errors.
-Invalid target selection or allocation raises `ValueError`. A
-`BuildArtefacts.man_page` path remains usable only while its target output
-survives, so retaining the record does not extend an owned scope's lifetime.
+man-page paths. `packaging_targets.py` preserves the existing imports as a
+compatibility facade. `packaging_lifecycle.py` owns cloning and source scopes;
+`packaging_manpages.py` discovers man pages; `packaging_outputs.py` normalizes
+formats, removes old packages and discovers generated packages. A source
+project has no `target_root` until a clone freezes one. Use
+`packaging_project_scope(project, owned_parent, *, inherited_target)` for a
+fixture that needs allocation and cleanup around its build/package children.
+The allocation parent must resolve outside both `/tmp` and the source project,
+including symlinks. A relative sibling such as `../build-scopes` is valid. Use
+`clone_packaging_project(clone_root, project, *, inherited_target)` when the
+caller already owns a source directory and manages its entire lifetime. Both
+routes validate the target and propagate filesystem errors. Invalid target
+selection or allocation raises `ValueError`. A `BuildArtefacts.man_page` path
+remains usable only while its target output survives, so retaining the record
+does not extend an owned scope's lifetime.
 
 Private path calculation and validation are factored into
 `test_support/packaging_paths.py` and retained through the existing target
-helper names. `test_support/packaging_environment.py` combines captured Plumbum
-values, captured process values and frozen package inputs, in that precedence
-order. It returns a copied mapping and leaves all three inputs unchanged.
-Capture the process mapping inside the nFPM scope to retain its provisioned
-`PATH`.
+helper names. `packaging_toolchain.py` owns the rustup installation lock. Its
+default path keeps one shared lock per user across workers; a caller can inject
+a lock path without changing the default identity or platform behaviour.
+`test_support/packaging_environment.py` combines captured Plumbum values,
+captured process values and frozen package inputs, in that precedence order. It
+returns a copied mapping and leaves all three inputs unchanged. Capture the
+process mapping inside the nFPM scope to retain its provisioned `PATH`.
 
 The facade's `package_project` returns immediately for an empty request. A
 nonempty request requires a frozen target before it deletes previous outputs or
@@ -4187,9 +4194,12 @@ success and failure.
 `test_support/nfpm_installation.py` owns release asset naming, checksum
 verification and the provisioned tool's `PATH` scope. The facade's
 `ensure_nfpm(project_dir)` supplies the selected version, host information and
-command callbacks. The four checksum exception types are described below.
-Download, extraction and installation errors otherwise retain their original
-command or filesystem failure types.
+command callbacks. It selects `NFPM_VERSION` from its captured environment at
+this composition boundary; release helpers receive the resulting version
+explicitly. An existing executable bypasses version selection and provisioning.
+The four checksum exception types are described below. Download, extraction and
+installation errors otherwise retain their original command or filesystem
+failure types.
 
 `test_support/polythene_support.py` owns the container root filesystem lifetime.
 `PolytheneOperations` supplies three callbacks for command output, isolated
@@ -4202,8 +4212,12 @@ yields its UID and store path. The path is valid only inside that context.
 Registry refresh, pull or execution failures of type `ProcessExecutionError` or
 `subprocess.CalledProcessError` become `IsolationUnavailableError`, as does a
 blank UID. Other failures propagate. The store is removed on normal exit and
-failure. `podman_available(*, executable, probe)` skips the probe when no
-executable is available. A failed status, `OSError`, `ProcessExecutionError` or
+failure. For an explicitly owned store, pass `temporary_directory_factory` in
+`PolytheneOperations`; the factory returns a context manager yielding a store
+string, and owns cleanup on every exit. Omitting it retains
+`tempfile.TemporaryDirectory` and the existing three-callback constructor.
+`podman_available(*, executable, probe)` skips the probe when no executable is
+available. A failed status, `OSError`, `ProcessExecutionError` or
 `ProcessTimedOut` produces `False`.
 
 The facade wrappers `polythene_cmd`, `polythene_exec` and `polythene_rootfs`

@@ -255,8 +255,8 @@ def test_child_overrides_have_priority_over_colliding_inherited_controls(
     assert (snapshot, process) == before, "Both captured inputs must remain unchanged"
 
 
-def test_permission_setup_uses_the_frozen_external_binary(tmp_path: Path) -> None:
-    """Permission setup finds real outputs even when the clone has no target dir.
+def test_binary_lookup_uses_the_frozen_external_root(tmp_path: Path) -> None:
+    """Binary lookup finds real outputs even when the clone has no target dir.
 
     Parameters
     ----------

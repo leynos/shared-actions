@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -94,35 +96,70 @@ def test_spy_delegates_without_replacing_the_compiler(
         assert not manager_log.exists(), "unconfigured manager must not be invoked"
 
 
-class TestDecliningAnInheritedWrapper:
-    """Prove documented wrapper opt-outs with shell-observed values.
+def _documented_wrapper_opt_outs() -> tuple[str, str]:
+    """Read and validate the documented step and root-lane opt-out forms."""
+    readme = Path(__file__).parents[1] / "README.md"
+    documentation = readme.read_text(encoding="utf-8")
+    step_value = re.search(
+        r"`RUSTC_WRAPPER: '([^']*)'` in the step's `env:`", documentation
+    )
+    root_command = re.search(r"`(sudo -E env RUSTC_WRAPPER= make test)`", documentation)
+    assert step_value is not None, "README must document an empty step wrapper"
+    assert root_command is not None, "README must document the root-lane opt-out"
+    assert step_value.group(1) == "", "The step opt-out must remain empty"
+    assert shlex.split(root_command.group(1)) == [
+        "sudo",
+        "-E",
+        "env",
+        "RUSTC_WRAPPER=",
+        "make",
+        "test",
+    ], "The root-lane example must retain its documented command shape"
+    return step_value.group(1), root_command.group(1)
 
-    The command-scoped assignments, empty environment value and restoration
-    case are exercised as Bash processes; no README text is used as a proxy
-    for runtime behaviour.
+
+class TestDecliningAnInheritedWrapper:
+    """Check documented wrapper opt-outs against shell-observed values.
+
+    The README supplies the empty step value and root-lane assignment. The
+    test substitutes a harmless observer for the documented build command and
+    checks Bash's environment scope without invoking sudo, Make or Cargo.
     """
 
     @pytest.mark.parametrize(
-        ("script", "expected"),
+        ("scenario", "expected"),
         [
-            ("observe", "inherited"),
-            ("RUSTC_WRAPPER='' observe", ""),
-            ("env RUSTC_WRAPPER= bash -c 'printf %s \"$RUSTC_WRAPPER\"'", ""),
-            ('RUSTC_WRAPPER=scoped observe; printf "|"; observe', "scoped|inherited"),
+            ("inherited", "inherited"),
+            ("step-empty", ""),
+            ("sudo-env-empty", ""),
+            ("command-and-restoration", "scoped|inherited"),
         ],
         ids=["inherited", "step-empty", "sudo-env-empty", "command-and-restoration"],
     )
-    def test_environment_scope(self, script: str, expected: str) -> None:
-        """Bash exposes the documented value and restores command assignments.
+    def test_environment_scope(self, scenario: str, expected: str) -> None:
+        """Observe inherited and README-documented wrapper assignments.
 
         Parameters
         ----------
-        script : str
-            Shell invocation equivalent to one documented step-scoped form.
+        scenario : str
+            Inherited, documented opt-out or command-local scope to exercise.
         expected : str
-            Value printed by the observer under the scoped environment.
+            Value printed by the observer under that shell scope.
         """
-        completed = subprocess.run(  # noqa: S603,TID251 - Bash observer never launches Cargo/rustc.
+        step_value, root_command = _documented_wrapper_opt_outs()
+        if scenario == "step-empty":
+            script = f"RUSTC_WRAPPER={shlex.quote(step_value)} observe"
+        elif scenario == "sudo-env-empty":
+            command_words = shlex.split(root_command)
+            observer = ["bash", "-c", 'printf %s "$RUSTC_WRAPPER"']
+            script = shlex.join([*command_words[2:-2], *observer])
+        elif scenario == "command-and-restoration":
+            script = 'RUSTC_WRAPPER=scoped observe; printf "|"; observe'
+        else:
+            script = "observe"
+
+        # The observer never launches Cargo/rustc.
+        completed = subprocess.run(  # noqa: S603,TID251
             [
                 requires_bash(),
                 "-c",

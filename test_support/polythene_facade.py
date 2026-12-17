@@ -225,8 +225,9 @@ class _FacadeOperations:
         Raises
         ------
         IsolationUnavailableError
-            Pull output has no UID or a pull/probe callback raises a wrapped
-            process error. Other exceptions, including timeouts, propagate.
+            Pull output has no UID, or a refresh, pull or probe callback raises
+            ``ProcessExecutionError`` or ``subprocess.CalledProcessError``.
+            Other exceptions, including timeouts, propagate.
         """
         current = self.dependencies()
         operations = polythene_support.PolytheneOperations(

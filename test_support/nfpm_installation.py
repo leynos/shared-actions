@@ -15,6 +15,11 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 
+def _selected_nfpm_version(default: str, environment: cabc.Mapping[str, str]) -> str:
+    """Select the pinned or explicitly configured NFPM release."""
+    return environment.get("NFPM_VERSION", default)
+
+
 class ChecksumMismatchError(RuntimeError):
     """Report that a downloaded NFPM archive differs from its manifest.
 

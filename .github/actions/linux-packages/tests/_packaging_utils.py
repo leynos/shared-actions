@@ -32,6 +32,7 @@ ChecksumDownloadError = _nfpm.ChecksumDownloadError
 ChecksumManifestEntryMissingError = _nfpm.ChecksumManifestEntryMissingError
 ChecksumMismatchError = _nfpm.ChecksumMismatchError
 ChecksumReadError = _nfpm.ChecksumReadError
+_selected_nfpm_version = _nfpm._selected_nfpm_version
 _nfpm_asset_name = _nfpm._nfpm_asset_name
 _verify_nfpm_archive = _nfpm._verify_nfpm_archive
 DEFAULT_CONFIG = _targets.DEFAULT_CONFIG
@@ -300,8 +301,8 @@ def ensure_nfpm(project_dir: Path, version: str = "v2.44.1") -> typ.Iterator[Pat
     project_dir : Path
         Project whose dist/.tools directory retains a downloaded executable.
     version : str, optional
-        Default release, pinned to v2.44.1. NFPM_VERSION overrides this value
-        when an executable must be provisioned.
+        Default release, pinned to v2.44.1. The facade's environment mapping
+        selects NFPM_VERSION when an executable must be provisioned.
 
     Yields
     ------
@@ -329,14 +330,17 @@ def ensure_nfpm(project_dir: Path, version: str = "v2.44.1") -> typ.Iterator[Pat
     In ``with ensure_nfpm(project_dir) as executable``, executable names the
     available tool. A configured NFPM_VERSION selects its release while the
     context restores the original PATH on exit.
+
+    Existing PATH executables bypass release selection and provisioning.
     """
     existing = shutil.which("nfpm")
     if existing is not None:
         yield Path(existing)
         return
 
-    # Allow overriding the pinned version in CI environments.
-    version = os.environ.get("NFPM_VERSION", version)
+    # Keep environment lookup at this facade boundary; release helpers receive
+    # the selected value explicitly and remain independent of process state.
+    version = _selected_nfpm_version(version, os.environ)
     host_arch = run_cmd(local["uname"]["-m"]).strip()
     host_os = run_cmd(local["uname"]["-s"]).strip()
     asset = _nfpm_asset_name(version, host_os=host_os, host_arch=host_arch)

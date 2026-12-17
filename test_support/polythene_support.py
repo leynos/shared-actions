@@ -39,6 +39,9 @@ class PolytheneOperations:
         Called as ``execute(polythene, uid, store, *cmd)`` and returns output.
     refresh : Callable[[str], None]
         Called as ``refresh(image)`` before pulling a registry image.
+    temporary_directory_factory : Callable[[], ContextManager[str]], optional
+        Own the temporary store and remove it on exit. When omitted, the scope
+        uses ``tempfile.TemporaryDirectory``.
 
     Attributes
     ----------
@@ -48,6 +51,8 @@ class PolytheneOperations:
         Callback for ``execute(polythene, uid, store, *cmd)``.
     refresh : Callable[[str], None]
         Callback for ``refresh(image)`` when image refresh is requested.
+    temporary_directory_factory : Callable[[], ContextManager[str]] or None
+        Optional store factory resolved lazily when the scope is entered.
 
     Notes
     -----
@@ -60,6 +65,9 @@ class PolytheneOperations:
     command: cabc.Callable[..., str]
     execute: cabc.Callable[..., str]
     refresh: cabc.Callable[[str], None]
+    temporary_directory_factory: (
+        cabc.Callable[[], contextlib.AbstractContextManager[str]] | None
+    ) = None
 
 
 def run_polythene(
@@ -125,6 +133,7 @@ def rootfs_scope(
     operations : PolytheneOperations
         Callbacks with positional inputs ``command(polythene, *args)``,
         ``execute(polythene, uid, store, *cmd)`` and ``refresh(image)``.
+        Its optional store factory defaults to ``tempfile.TemporaryDirectory``.
 
     Yields
     ------
@@ -149,30 +158,37 @@ def rootfs_scope(
        ) as (uid, store):
            operations.execute(polythene, uid, str(store), "some-command")
 
-    The store remains alive until the context exits.
     """
-    with tempfile.TemporaryDirectory() as store:
+    store_factory = operations.temporary_directory_factory
+    if store_factory is None:
+        store_factory = tempfile.TemporaryDirectory
+    with store_factory() as store:
         try:
             if refresh_registry_image:
                 operations.refresh(image)
-            pull_output = operations.command(polythene, "pull", image, "--store", store)
-        except (
-            ProcessExecutionError,
-            subprocess.CalledProcessError,
-        ) as exc:
-            raise IsolationUnavailableError(str(exc)) from exc
-        uid_lines = pull_output.splitlines()
-        uid = uid_lines[-1].strip() if uid_lines else ""
-        if not uid:
-            raise IsolationUnavailableError(IsolationUnavailableError.EMPTY_UID_MESSAGE)
-        try:
-            operations.execute(polythene, uid, store, "true")
+            uid = _pull_and_probe_rootfs(polythene, image, store, operations)
         except (
             ProcessExecutionError,
             subprocess.CalledProcessError,
         ) as exc:
             raise IsolationUnavailableError(str(exc)) from exc
         yield uid, Path(store)
+
+
+def _pull_and_probe_rootfs(
+    polythene: tuple[str, ...],
+    image: str,
+    store: str,
+    operations: PolytheneOperations,
+) -> str:
+    """Pull a usable UID and verify execution inside its live store."""
+    pull_output = operations.command(polythene, "pull", image, "--store", store)
+    uid_lines = pull_output.splitlines()
+    uid = uid_lines[-1].strip() if uid_lines else ""
+    if not uid:
+        raise IsolationUnavailableError(IsolationUnavailableError.EMPTY_UID_MESSAGE)
+    operations.execute(polythene, uid, store, "true")
+    return uid
 
 
 def podman_available(

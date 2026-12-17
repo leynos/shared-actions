@@ -185,7 +185,17 @@ def test_rootfs_execution_failure_becomes_isolation_error(failure: Exception) ->
 def test_rootfs_refreshes_before_pull() -> None:
     """Requested image refresh completes before the rootfs pull."""
     events: list[str] = []
-    command = mock.Mock(side_effect=lambda *_: events.append("pull") or "uid")
+    stores: list[Path] = []
+
+    def pull(_polythene: tuple[str, ...], *args: str) -> str:
+        """Capture the live store path passed to the pull callback."""
+        store_path = Path(args[-1])
+        stores.append(store_path)
+        assert store_path.is_dir(), "The pull callback must receive a live store"
+        events.append("pull")
+        return "uid"
+
+    command = mock.Mock(side_effect=pull)
     execute = mock.Mock(return_value="")
     refresh = mock.Mock(side_effect=lambda _image: events.append("refresh"))
     operations = PolytheneOperations(command=command, execute=execute, refresh=refresh)
@@ -204,8 +214,9 @@ def test_rootfs_refreshes_before_pull() -> None:
     assert command.call_args.args[2:4] == ("image:tag", "--store"), (
         "The pull callback must receive the requested image and store option"
     )
-    assert command.call_args.args[4].endswith("/"), (
-        "The pull callback must receive a temporary store path"
+    assert len(stores) == 1, "The pull callback must receive one temporary store"
+    assert not stores[0].exists(), (
+        "The temporary rootfs store must be removed after scope exit"
     )
 
 

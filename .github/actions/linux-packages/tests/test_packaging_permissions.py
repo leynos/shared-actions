@@ -1,4 +1,9 @@
-"""Check package executable permissions using test-owned build copies."""
+"""Check packaging with disposable copies and qualify harness ownership.
+
+This module owns each copied binary's lifetime. Its cleanup assertions qualify
+the test harness; product permission normalization is observed separately at
+the nFPM invocation boundary in ``test_package_binary_permissions``.
+"""
 
 from __future__ import annotations
 
@@ -168,7 +173,7 @@ def test_package_failure_cleans_owned_binary_without_changing_borrowed_file(
 def _assert_failed_package_is_scoped(
     project_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Prove failure cleanup is confined to the test-owned target root."""
+    """Check harness cleanup is confined to its test-owned target root."""
     source = project_root / "source"
     source.mkdir()
     borrowed_root = project_root / "borrowed-output"

@@ -4157,13 +4157,9 @@ command callbacks from each suite. The action-local `_packaging_utils` facade
 retains its command-provider seams and exposes the shared records and helpers.
 These APIs support tests and do not form part of the actions' runtime inputs.
 
-`test_support/packaging_records.py` defines `PackagingConfig` metadata,
-`PackagingProject` source and entrypoint paths, and `BuildArtefacts` target and
-man-page paths. `packaging_targets.py` preserves the existing imports as a
-compatibility facade. `packaging_lifecycle.py` owns cloning and source scopes;
-`packaging_manpages.py` discovers man pages; `packaging_outputs.py` normalizes
-formats, removes old packages and discovers generated packages. A source
-project has no `target_root` until a clone freezes one. Use
+See the [packaging modules](repository-layout.md#packaging-test-support) for
+the module ownership map. A source project has no `target_root` until a clone
+freezes one. Use
 `packaging_project_scope(project, owned_parent, *, inherited_target)` for a
 fixture that needs allocation and cleanup around its build/package children.
 The allocation parent must resolve outside both `/tmp` and the source project,
@@ -4175,11 +4171,10 @@ selection or allocation raises `ValueError`. A `BuildArtefacts.man_page` path
 remains usable only while its target output survives, so retaining the record
 does not extend an owned scope's lifetime.
 
-Private path calculation and validation are factored into
-`test_support/packaging_paths.py` and retained through the existing target
-helper names. `packaging_toolchain.py` owns the rustup installation lock. Its
-default path keeps one shared lock per user across workers; a caller can inject
-a lock path without changing the default identity or platform behaviour.
+Use the existing target helper names for private path calculation and
+validation. The default rustup lock path keeps one shared lock per user across
+workers; a caller can inject a lock path without changing the default identity
+or platform behaviour.
 
 On platforms with `fcntl`, the rust-build-release smoke modules import the
 shared `serialized_toolchain_use` fixture. It holds that same lock through

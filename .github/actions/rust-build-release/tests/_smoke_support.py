@@ -182,7 +182,7 @@ def run_script(
         Positional arguments forwarded to the script.
     target_root : Path or None
         Target directory selected before the build. ``None`` is an error because
-        artifact inspection must use the same root as Cargo.
+        artefact inspection must use the same root as Cargo.
     cwd : Path or None, optional
         Project directory used as the child's working directory.
 

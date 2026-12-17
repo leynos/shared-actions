@@ -1,4 +1,4 @@
-"""Cross-worker rustup installation serialisation."""
+"""Cross-worker rustup installation serialization."""
 
 from __future__ import annotations
 
@@ -8,10 +8,13 @@ import tempfile
 import typing as typ
 from pathlib import Path
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 
 @contextlib.contextmanager
-def _toolchain_install_lock(*, lock_path: Path | None = None) -> typ.Iterator[None]:
-    """Serialise rustup toolchain use across xdist workers.
+def _toolchain_install_lock(*, lock_path: Path | None = None) -> cabc.Iterator[None]:
+    """Serialize rustup toolchain use across xdist workers.
 
     Concurrent ``rustup toolchain install`` runs of one toolchain race on the
     shared ``~/.rustup`` directory ("Directory not empty"), so workers take an

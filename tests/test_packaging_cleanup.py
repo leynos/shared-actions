@@ -67,7 +67,14 @@ def test_owned_cleanup_reraises_after_bounded_windows_retries() -> None:
 def test_owned_cleanup_does_not_retry_sharing_code_off_windows(
     platform: str,
 ) -> None:
-    """A WinError-shaped exception is retried only on Windows."""
+    """A Windows-shaped sharing error is not retried on other platforms.
+
+    Parameters
+    ----------
+    platform : str
+        Linux or macOS platform simulation verifying that Windows-shaped
+        errors do not trigger retries elsewhere.
+    """
     error = _SharingViolationError("sharing error outside Windows")
     attempts = 0
 

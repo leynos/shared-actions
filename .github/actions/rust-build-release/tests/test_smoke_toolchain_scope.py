@@ -51,7 +51,18 @@ def _lock_is_available(
 def toolchain_lock(
     tmp_path: Path,
 ) -> cabc.Iterator[_OwnedLockProvider]:
-    """Inject an isolated real lock and prove autouse teardown releases it."""
+    """Inject an isolated real lock and prove autouse teardown releases it.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Pytest-owned directory for the isolated lock file.
+
+    Yields
+    ------
+    _OwnedLockProvider
+        Provider for the real rustup lock implementation at the isolated path.
+    """
     pytest.importorskip("fcntl")
     provider = _OwnedLockProvider(tmp_path / "shared-rustup.lock")
     yield provider
@@ -86,7 +97,16 @@ def _invoke_smoke_callbacks(
 def test_smoke_callbacks_share_lock_until_scope_exit(
     *, action_failure: bool, toolchain_lock: _OwnedLockProvider
 ) -> None:
-    """Hold the real lock across preparation and action, including errors."""
+    """Hold the real lock across preparation and action, including errors.
+
+    Parameters
+    ----------
+    action_failure : bool
+        Select successful action execution or a controlled action error.
+    toolchain_lock : _OwnedLockProvider
+        Injected provider for the isolated real rustup lock held by the
+        autouse smoke fixture across both callbacks.
+    """
     phases: list[str] = []
 
     def prepare() -> None:

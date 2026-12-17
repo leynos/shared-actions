@@ -83,7 +83,15 @@ def _configure_install(
 def test_ensure_nfpm_default_ignores_ambient_version(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The pinned provider never asks the ambient mapping for NFPM_VERSION."""
+    """The pinned provider never asks the ambient mapping for NFPM_VERSION.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replaces installer dependencies with deterministic test doubles.
+    tmp_path : Path
+        Temporary project root that retains the provisioned executable.
+    """
     environment = _RejectAmbientVersion(PATH="original-path", NFPM_VERSION="v9.8.7")
     installed: list[tuple[str, str]] = []
     _configure_install(monkeypatch, environment, installed)
@@ -103,7 +111,15 @@ def test_ensure_nfpm_default_ignores_ambient_version(
 def test_ensure_nfpm_resolves_provider_when_context_is_entered(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A lazy provider sees the fixture mapping at provisioning time."""
+    """A lazy provider sees the fixture mapping at provisioning time.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replaces installer dependencies with deterministic test doubles.
+    tmp_path : Path
+        Temporary project root that retains the provisioned executable.
+    """
     environment = {"PATH": "original-path", "NFPM_VERSION": "v2.44.1"}
     installed: list[tuple[str, str]] = []
     _configure_install(monkeypatch, environment, installed)
@@ -131,7 +147,15 @@ def test_ensure_nfpm_resolves_provider_when_context_is_entered(
 def test_ensure_nfpm_accepts_explicit_version_string(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Existing callers can still select a concrete release string."""
+    """Existing callers can still select a concrete release string.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replaces installer dependencies with deterministic test doubles.
+    tmp_path : Path
+        Temporary project root that retains the provisioned executable.
+    """
     environment = {"PATH": "original-path"}
     installed: list[tuple[str, str]] = []
     _configure_install(monkeypatch, environment, installed)
@@ -147,7 +171,13 @@ def test_ensure_nfpm_accepts_explicit_version_string(
 def test_packaging_project_binds_nfpm_provider_lazily(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The shared fixture factory reads its environment only when selected."""
+    """The shared fixture factory reads its environment only when selected.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Supplies a controlled environment mapping to the fixture factory.
+    """
     environment = {"NFPM_VERSION": "v2.44.1"}
     monkeypatch.setattr(pkg_utils, "os", SimpleNamespace(environ=environment))
 
@@ -171,7 +201,15 @@ def _fail_existing_installation() -> None:
 def test_existing_nfpm_executable_bypasses_release_provisioning(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """An existing executable bypasses lazy selection and provisioning."""
+    """An existing executable bypasses lazy selection and provisioning.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replaces PATH lookup and makes provisioning operations fail if called.
+    tmp_path : Path
+        Temporary project root passed to the context manager.
+    """
     expected = Path("/usr/bin/nfpm")
     monkeypatch.setattr(
         pkg_utils, "shutil", SimpleNamespace(which=lambda _name: str(expected))
@@ -198,3 +236,83 @@ def test_existing_nfpm_executable_bypasses_release_provisioning(
         assert executable == expected, (
             "The existing executable must bypass selection and provisioning"
         )
+
+
+def test_retained_nfpm_reuses_executable_without_selecting_version(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A retained local executable is reused without host discovery.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replaces host and provisioning dependencies with controlled doubles.
+    tmp_path : Path
+        Temporary project root whose local executable persists across scopes.
+    """
+    environment = {"PATH": "original-path"}
+    installed: list[tuple[str, str]] = []
+    _configure_install(monkeypatch, environment, installed)
+    provider_calls: list[str] = []
+
+    def version_provider() -> str:
+        """Record selection and provide the first provisioning version."""
+        provider_calls.append("selected")
+        return "v8.7.6"
+
+    with pkg_utils.ensure_nfpm(tmp_path, version_provider) as executable:
+        nfpm_path = tmp_path / "dist" / ".tools" / "nfpm"
+        assert executable == nfpm_path, "Provisioning must use the retained local path"
+        assert environment["PATH"].startswith(nfpm_path.parent.as_posix()), (
+            "The executable directory must be scoped onto PATH while in use"
+        )
+        assert environment["PATH"].endswith("original-path"), (
+            "The original PATH entry must remain available inside the scope"
+        )
+    assert provider_calls == ["selected"], (
+        "The first missing executable must resolve its version provider once"
+    )
+    assert installed == [("v8.7.6", "nfpm_8.7.6_Linux_x86_64.tar.gz")], (
+        "The first context must provision the provider-selected release"
+    )
+    retained_bytes = nfpm_path.read_bytes()
+
+    def forbidden_version() -> str:
+        """Fail if reuse attempts release selection."""
+        message = "A retained executable must bypass version selection"
+        pytest.fail(message)
+
+    def forbidden_command(_command: _FakeBoundCommand) -> str:
+        """Fail if reuse probes host architecture or operating system."""
+        message = "A retained executable must bypass host discovery"
+        pytest.fail(message)
+
+    def forbidden_install(_path: Path, _version: str, _asset: str) -> None:
+        """Fail if reuse attempts release installation."""
+        message = "A retained executable must bypass release installation"
+        pytest.fail(message)
+
+    monkeypatch.setattr(pkg_utils, "run_cmd", forbidden_command)
+    monkeypatch.setattr(pkg_utils, "_install_nfpm_release", forbidden_install)
+
+    with pkg_utils.ensure_nfpm(tmp_path, forbidden_version) as executable:
+        assert executable == nfpm_path, "Reuse must select the existing project tool"
+        assert environment["PATH"].startswith(nfpm_path.parent.as_posix()), (
+            "The retained executable directory must be scoped onto PATH"
+        )
+        assert environment["PATH"].endswith("original-path"), (
+            "The original PATH entry must remain available inside the scope"
+        )
+        assert executable.read_bytes() == retained_bytes, (
+            "Reuse must leave the retained executable contents unchanged"
+        )
+
+    assert environment["PATH"] == "original-path", (
+        "Each scope must restore the fixture environment PATH"
+    )
+    assert installed == [("v8.7.6", "nfpm_8.7.6_Linux_x86_64.tar.gz")], (
+        "Reuse must not add another release installation"
+    )
+    assert nfpm_path.read_bytes() == retained_bytes, (
+        "The retained executable contents must persist after reuse"
+    )

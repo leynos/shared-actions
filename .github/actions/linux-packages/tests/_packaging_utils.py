@@ -348,15 +348,15 @@ def ensure_nfpm(
         yield Path(existing)
         return
 
-    if callable(version):
-        version = version()
-    host_arch = run_cmd(local["uname"]["-m"]).strip()
-    host_os = run_cmd(local["uname"]["-s"]).strip()
-    asset = _nfpm_asset_name(version, host_os=host_os, host_arch=host_arch)
     tools_dir = project_dir / "dist" / ".tools"
-    tools_dir.mkdir(parents=True, exist_ok=True)
     nfpm_path = tools_dir / "nfpm"
     if not nfpm_path.exists():
+        if callable(version):
+            version = version()
+        host_arch = run_cmd(local["uname"]["-m"]).strip()
+        host_os = run_cmd(local["uname"]["-s"]).strip()
+        asset = _nfpm_asset_name(version, host_os=host_os, host_arch=host_arch)
+        tools_dir.mkdir(parents=True, exist_ok=True)
         _install_nfpm_release(nfpm_path, version, asset)
 
     with _nfpm_path_scope(tools_dir):

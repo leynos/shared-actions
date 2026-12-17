@@ -16,10 +16,10 @@ if typ.TYPE_CHECKING:
 
 
 class _PackageMatcher(typ.Protocol):
-    """Find one package artifact from the candidate paths supplied by its caller."""
+    """Find one package artefact from the candidate paths supplied by its caller."""
 
     def __call__(self, paths: cabc.Iterable[Path], *, description: str) -> Path:
-        """Return the unique path or propagate the caller's artifact error."""
+        """Return the unique path or propagate the caller's artefact error."""
         ...
 
 

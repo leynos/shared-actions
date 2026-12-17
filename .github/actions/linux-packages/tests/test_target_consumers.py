@@ -154,7 +154,7 @@ def _available_nfpm(project_dir: Path) -> cabc.Iterator[Path]:
 
 @pytest.fixture
 def consumer_project(tmp_path: Path) -> pkg_utils.PackagingProject:
-    """Describe separate source and output roots containing no compiled artifacts.
+    """Describe separate source and output roots containing no compiled artefacts.
 
     Parameters
     ----------

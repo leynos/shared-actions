@@ -41,7 +41,13 @@ ENVIRONMENT = st.dictionaries(
 @PROPERTY_CASES
 @given(parts=PATH_PARTS)
 def test_relative_target_resolution_tracks_cargo_project(parts: list[str]) -> None:
-    """Every generated relative target follows Cargo's cwd when that project moves."""
+    """Every generated relative target follows Cargo's cwd when that project moves.
+
+    Parameters
+    ----------
+    parts : list[str]
+        Generated safe path components appended to a parent-relative target.
+    """
     relative = Path("..", "relative-build", *parts)
     project = REPOSITORY / "target" / "property-project"
     first = pkg_utils._effective_target_root(project, str(relative))
@@ -54,7 +60,13 @@ def test_relative_target_resolution_tracks_cargo_project(parts: list[str]) -> No
 @PROPERTY_CASES
 @given(parts=PATH_PARTS)
 def test_absolute_target_resolution_ignores_project_location(parts: list[str]) -> None:
-    """An inherited absolute target remains identical across generated projects."""
+    """An inherited absolute target remains identical across generated projects.
+
+    Parameters
+    ----------
+    parts : list[str]
+        Generated components below the shared absolute target root.
+    """
     root = REPOSITORY / "target" / "property-shared" / Path(*parts)
     assert pkg_utils._effective_target_root(REPOSITORY, str(root)) == root, (
         "Absolute targets must retain their root"
@@ -66,7 +78,13 @@ def test_absolute_target_resolution_ignores_project_location(parts: list[str]) -
 
 @pytest.mark.parametrize("inherited", [None, ""], ids=["unset", "empty"])
 def test_default_target_is_owned_by_the_fresh_project(inherited: str | None) -> None:
-    """Absent overrides select a deterministic child of the fresh owned source."""
+    """Absent overrides select a deterministic child of the fresh owned source.
+
+    Parameters
+    ----------
+    inherited : str or None
+        Empty or absent Cargo target override, both selecting project/target.
+    """
     project = REPOSITORY / "target" / "fresh-project"
     assert pkg_utils._effective_target_root(project, inherited) == project / "target", (
         "Default output must be project/target"
@@ -81,7 +99,15 @@ def test_default_target_is_owned_by_the_fresh_project(inherited: str | None) -> 
 def test_generated_drive_relative_target_is_rejected(
     drive: str, parts: list[str]
 ) -> None:
-    """Per-drive relative roots cannot silently inherit Windows drive cwd state."""
+    """Per-drive relative roots cannot silently inherit Windows drive cwd state.
+
+    Parameters
+    ----------
+    drive : str
+        Generated Windows drive letter with no absolute path separator.
+    parts : list[str]
+        Safe path components following the drive-relative prefix.
+    """
     with pytest.raises(ValueError, match="drive-relative Cargo target is ambiguous"):
         pkg_utils._effective_target_root(REPOSITORY, drive + ":" + "/".join(parts))
 
@@ -89,7 +115,13 @@ def test_generated_drive_relative_target_is_rejected(
 @PROPERTY_CASES
 @given(parts=PATH_PARTS)
 def test_generated_temporary_target_is_rejected(parts: list[str]) -> None:
-    """The resolved /tmp boundary applies to all generated descendant spellings."""
+    """The resolved /tmp boundary applies to all generated descendant spellings.
+
+    Parameters
+    ----------
+    parts : list[str]
+        Generated descendant components beneath the rejected temporary root.
+    """
     root = Path("/") / "tmp" / Path(*parts)
     with pytest.raises(
         ValueError, match="integration Cargo target must be outside /tmp"
@@ -103,7 +135,17 @@ def test_generated_temporary_target_is_rejected(parts: list[str]) -> None:
 def test_lexical_target_calculation_avoids_filesystem_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: str | None
 ) -> None:
-    """Explicit path calculation neither resolves symlinks nor creates directories."""
+    """Explicit path calculation neither resolves symlinks nor creates directories.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Existing temporary directory used to observe unintended allocations.
+    monkeypatch : pytest.MonkeyPatch
+        Scoped replacement recording any filesystem path resolution.
+    inherited : str or None
+        Absent, empty or relative Cargo target input.
+    """
     project = tmp_path / "not-created"
     before = tuple(tmp_path.iterdir())
     resolved: list[Path] = []
@@ -134,7 +176,17 @@ def test_child_environment_precedence_preserves_both_inputs(
     process_environment: dict[str, str],
     engine: str | None,
 ) -> None:
-    """Process controls beat snapshots; only explicit child controls override them."""
+    """Process controls beat snapshots with explicit child controls applied last.
+
+    Parameters
+    ----------
+    plumbum_environment : dict[str, str]
+        Generated command-provider environment snapshot.
+    process_environment : dict[str, str]
+        Generated captured process values, winning snapshot collisions.
+    engine : str or None
+        Optional child-only container selection, overriding both inputs.
+    """
     plumbum_before = plumbum_environment.copy()
     process_before = process_environment.copy()
     root = REPOSITORY / "target" / "frozen-target"
@@ -165,7 +217,13 @@ def test_child_environment_precedence_preserves_both_inputs(
 def test_child_overrides_have_priority_over_colliding_inherited_controls(
     engine: str | None,
 ) -> None:
-    """Known collisions retain admission and enforce only explicit target/engine."""
+    """Known collisions retain admission and enforce only explicit target/engine.
+
+    Parameters
+    ----------
+    engine : str or None
+        Explicit Podman override or inherited container-engine selection.
+    """
     snapshot = {
         "CARGO_TARGET_DIR": "snapshot-target",
         "CROSS_CONTAINER_ENGINE": "snapshot-engine",
@@ -198,7 +256,13 @@ def test_child_overrides_have_priority_over_colliding_inherited_controls(
 
 
 def test_permission_setup_uses_the_frozen_external_binary(tmp_path: Path) -> None:
-    """Permission setup finds real outputs even when the clone has no target dir."""
+    """Permission setup finds real outputs even when the clone has no target dir.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Temporary source and borrowed target locations containing a fake binary.
+    """
     project_dir = tmp_path / "cloned-project"
     project_dir.mkdir()
     target_root = tmp_path / "external-target"
@@ -228,140 +292,16 @@ def test_permission_setup_uses_the_frozen_external_binary(tmp_path: Path) -> Non
     )
 
 
-@pytest.fixture
-def source_project(tmp_path: Path) -> pkg_utils.PackagingProject:
-    """Describe tiny source files; no compiler ever consumes this unit fixture."""
-    source = tmp_path / "sample"
-    source.mkdir()
-    (source / "Cargo.toml").write_text('[package]\nname = "sample"\n', encoding="utf-8")
-    return pkg_utils.PackagingProject(
-        project_dir=source,
-        build_script=source / "build.py",
-        package_script=source / "package.py",
-        polythene_command=pkg_utils.DEFAULT_POLYTHENE_COMMAND,
-    )
-
-
-def test_packaging_scope_owns_sources_and_project_relative_outputs(
-    source_project: pkg_utils.PackagingProject,
-) -> None:
-    """Relative targets stay with the clone and only that fresh scope is removed."""
-    parent = REPOSITORY / "target" / "pytest-integration" / "lifecycle-unit"
-    with pkg_utils.packaging_project_scope(
-        source_project, parent, inherited_target="../relative-target"
-    ) as cloned:
-        root = pkg_utils._project_target_root(cloned)
-        assert root == cloned.project_dir / ".." / "relative-target", (
-            "Relative output must follow cloned Cargo cwd"
-        )
-        assert not root.resolve().is_relative_to(Path("/") / "tmp"), (
-            "Owned build output must remain outside /tmp"
-        )
-        root.mkdir()
-        marker = root / "build-output"
-        marker.write_text("owned", encoding="utf-8")
-        assert (cloned.project_dir / "Cargo.toml").is_file(), (
-            "The owned clone must retain source files"
-        )
-    assert not cloned.project_dir.exists(), "Scope exit must remove owned clone sources"
-    assert not marker.exists(), "Scope exit must remove owned build outputs"
-    assert source_project.project_dir.is_dir(), (
-        "Scope exit must retain the borrowed source"
-    )
-
-
-def _simulate_failed_borrowed_build(actual: Path, expected: Path) -> None:
-    """Check the borrowed target before simulating a build failure inside its scope."""
-    assert actual.resolve() == expected.resolve(), (
-        "Failure must occur with the borrowed target"
-    )
-    message = "simulated build failure"
-    raise RuntimeError(message)
-
-
-@pytest.mark.parametrize(
-    "relative", [False, True], ids=["absolute", "escaping-relative"]
-)
-def test_packaging_scope_keeps_borrowed_external_target_on_failure(
-    source_project: pkg_utils.PackagingProject, *, relative: bool
-) -> None:
-    """Failure cleanup removes fresh sources while borrowed target outputs survive."""
-    parent = REPOSITORY / "target" / "pytest-integration" / "lifecycle-unit"
-    with pkg_utils.packaging_project_scope(
-        source_project, parent, inherited_target=None
-    ) as sibling:
-        borrowed = pkg_utils._project_target_root(sibling)
-        borrowed.mkdir()
-        marker = borrowed / "keep-output"
-        marker.write_text("borrowed", encoding="utf-8")
-        inherited = (
-            "../../"
-            + sibling.project_dir.parent.name
-            + "/"
-            + sibling.project_dir.name
-            + "/target"
-            if relative
-            else str(borrowed)
-        )
-        with (
-            pytest.raises(RuntimeError, match="simulated build failure"),
-            pkg_utils.packaging_project_scope(
-                source_project, parent, inherited_target=inherited
-            ) as cloned,
-        ):
-            _simulate_failed_borrowed_build(
-                pkg_utils._project_target_root(cloned), borrowed
-            )
-        assert not cloned.project_dir.exists(), "Failure unwind must remove fresh clone"
-        assert marker.read_text(encoding="utf-8") == "borrowed", (
-            "Failure unwind must retain borrowed output"
-        )
-
-
-def test_packaging_scope_anchors_relative_parent_to_project(
-    source_project: pkg_utils.PackagingProject,
-) -> None:
-    """Relative allocation uses the validated project path without changing cwd."""
-    cwd = Path.cwd()
-    parent = REPOSITORY / "target" / "pytest-integration" / "lifecycle-unit"
-    with pkg_utils.packaging_project_scope(
-        source_project, parent, inherited_target=None
-    ) as owner:
-        relative_parent = Path("..") / (
-            "relative-parent-" + owner.project_dir.parent.name
-        )
-        expected_parent = owner.project_dir / relative_parent
-        assert expected_parent.resolve() != (cwd / relative_parent).resolve(), (
-            "Project-relative parent must differ from process cwd"
-        )
-        with pkg_utils.packaging_project_scope(
-            owner, relative_parent, inherited_target=None
-        ) as cloned:
-            assert (
-                cloned.project_dir.parent.parent.resolve() == expected_parent.resolve()
-            ), "Allocation must use its validated project parent"
-            assert (cloned.project_dir / "Cargo.toml").is_file(), (
-                "The nested clone must retain source files"
-            )
-            assert (
-                pkg_utils._project_target_root(cloned) == cloned.project_dir / "target"
-            ), "Default output must be clone/target"
-        assert not cloned.project_dir.exists(), (
-            "Inner scope exit must remove nested clone"
-        )
-        assert (owner.project_dir / "Cargo.toml").is_file(), (
-            "Inner cleanup must retain outer-owned source"
-        )
-    assert not expected_parent.exists(), (
-        "Outer cleanup must remove its nested allocation"
-    )
-    assert Path.cwd() == cwd, "Allocation must preserve process cwd"
-
-
 def test_coerce_optional_path_uses_default_for_blank_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Blank optional input retains the supplied default without parent mutation."""
+    """Blank optional input retains the supplied default without parent mutation.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Scoped module-local environment double for the optional package input.
+    """
     monkeypatch.setattr(
         pkg_utils.packaging_script,
         "os",

@@ -4147,6 +4147,81 @@ parent environment intact. Preserve the inherited outer `RUSTC_WRAPPER`,
 compiler calls while delegating any inherited workspace wrapper. Shell-only
 observers cover wrapper opt-out syntax without compiling.
 
+#### Shared packaging test support
+
+The repository-level `test_support/` package holds reusable fixture contracts
+for the action test suites. It receives paths, captured environments and
+command callbacks from each suite. The action-local `_packaging_utils` facade
+retains its command-provider seams and exposes the shared records and helpers.
+These APIs support tests and do not form part of the actions' runtime inputs.
+
+`test_support/packaging_targets.py` defines `PackagingConfig` metadata,
+`PackagingProject` source and entrypoint paths, and `BuildArtefacts` target and
+man-page paths. A source project has no `target_root` until a clone freezes
+one. Use `packaging_project_scope(project, owned_parent, *, inherited_target)`
+for a fixture that needs allocation and cleanup around its build/package
+children. The allocation parent must resolve outside both `/tmp` and the source
+project, including symlinks. A relative sibling such as `../build-scopes` is
+valid. Use `clone_packaging_project(clone_root, project, *, inherited_target)`
+when the caller already owns a source directory and manages its entire
+lifetime. Both routes validate the target and propagate filesystem errors.
+Invalid target selection or allocation raises `ValueError`. A
+`BuildArtefacts.man_page` path remains usable only while its target output
+survives, so retaining the record does not extend an owned scope's lifetime.
+
+Private path calculation and validation are factored into
+`test_support/packaging_paths.py` and retained through the existing target
+helper names. `test_support/packaging_environment.py` combines captured Plumbum
+values, captured process values and frozen package inputs, in that precedence
+order. It returns a copied mapping and leaves all three inputs unchanged.
+Capture the process mapping inside the nFPM scope to retain its provisioned
+`PATH`.
+
+The facade's `package_project` returns immediately for an empty request. A
+nonempty request requires a frozen target before it deletes previous outputs or
+provisions nFPM. Every package input is applied explicitly to its child,
+overriding exported process inputs while retaining the scoped nFPM `PATH`. The
+permission-checking test restores a borrowed executable's original mode on
+success and failure.
+
+`test_support/nfpm_installation.py` owns release asset naming, checksum
+verification and the provisioned tool's `PATH` scope. The facade's
+`ensure_nfpm(project_dir)` supplies the selected version, host information and
+command callbacks. The four checksum exception types are described below.
+Download, extraction and installation errors otherwise retain their original
+command or filesystem failure types.
+
+`test_support/polythene_support.py` owns the container root filesystem lifetime.
+`PolytheneOperations` supplies three callbacks for command output, isolated
+execution output and optional registry refresh. `run_polythene` passes the
+Polythene options and arguments to the caller's command runner and converts
+`subprocess.CalledProcessError` into Plumbum's `ProcessExecutionError`.
+`rootfs_scope(polythene, image, *, refresh_registry_image, operations)` pulls
+an image into an owned temporary store, checks execution with `true`, and
+yields its UID and store path. The path is valid only inside that context.
+Registry refresh, pull or execution failures of type `ProcessExecutionError` or
+`subprocess.CalledProcessError` become `IsolationUnavailableError`, as does a
+blank UID. Other failures propagate. The store is removed on normal exit and
+failure. `podman_available(*, executable, probe)` skips the probe when no
+executable is available. A failed status, `OSError`, `ProcessExecutionError` or
+`ProcessTimedOut` produces `False`.
+
+The facade wrappers `polythene_cmd`, `polythene_exec` and `polythene_rootfs`
+provide these operations to action-local fixtures.
+`test_support/polythene_facade.py` binds the wrappers to callbacks that resolve
+the current facade dependencies when used, retaining the command-provider test
+seams. Keep every isolated command inside the rootfs context, and finish all
+build/package children before their source scope closes. The direct
+shared-support tests exercise callback and cleanup boundaries using authored
+doubles, so they require no working container runtime.
+
+The `rust-build-release` suite keeps target discovery and child runners in
+`_smoke_support.py`. Build cases, packaging-scope contracts and capability
+selection tests live in separate collected modules. The `test_smoke.py` facade
+retains its helper exports for existing imports. Target discovery receives
+runtime and linker availability through the support module's probes, which the
+direct unit tests replace without launching builds.
+
 #### Cross-target smoke-test prerequisites
 
 The Linux cross-target smoke test requires Docker or Podman on a Linux host.

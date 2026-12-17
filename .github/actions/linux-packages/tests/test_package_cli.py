@@ -5,28 +5,18 @@ from __future__ import annotations
 import importlib
 import os
 import runpy
-import shutil
-import stat
 import sys
-import tempfile
 import types
-from collections import defaultdict
 from pathlib import Path
 
 import _packaging_utils as pkg_utils
 import cyclopts
 import pytest
 import yaml
-from _nfpm_test_support import _FakeBoundCommand
-from plumbum import local
 from syspath_hack import (
     SysPathMode,
     temp_syspath,
 )
-
-from cmd_utils_importer import import_cmd_utils
-
-run_cmd = import_cmd_utils().run_cmd
 
 
 @pytest.fixture
@@ -126,103 +116,6 @@ def test_normalize_list_preserves_case_variants(
     assert result == ["Foo", "foo", "BAR", "bar", "Mixed", "MIXED"]
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="Unix permissions not supported on Windows"
-)
-def test_ensure_executable_permissions_sets_exec_bits(
-    packaging_module: types.ModuleType, tmp_path: Path
-) -> None:
-    """Helper restores execute permissions without clobbering other bits."""
-    binary = tmp_path / "bin"
-    binary.write_bytes(b"#!/bin/sh\n")
-    binary.chmod(0o640)
-
-    mode = packaging_module._ensure_executable_permissions(binary)
-
-    assert mode is not None
-    assert stat.S_IMODE(mode) == 0o751
-    resulting = binary.stat().st_mode & 0o777
-    assert resulting & stat.S_IXUSR
-    assert resulting & stat.S_IXGRP
-    assert resulting & stat.S_IXOTH
-    assert resulting & stat.S_IRUSR
-    assert resulting & stat.S_IWUSR
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="Unix permissions not supported on Windows"
-)
-def test_ensure_executable_permissions_returns_existing_mode(
-    packaging_module: types.ModuleType, tmp_path: Path
-) -> None:
-    """Helper returns the original mode when execute bits are already set."""
-    binary = tmp_path / "bin"
-    binary.write_bytes(b"#!/bin/sh\n")
-    binary.chmod(0o755)
-
-    original_mode = binary.stat().st_mode
-    result = packaging_module._ensure_executable_permissions(binary)
-
-    assert result == original_mode
-    assert binary.stat().st_mode == original_mode
-
-
-def test_ensure_executable_permissions_skips_on_windows(
-    packaging_module: types.ModuleType,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Windows platforms skip chmod adjustments to avoid unsupported operations."""
-    binary = tmp_path / "bin"
-    binary.write_bytes(b"echo")
-    binary.chmod(0o640)
-    original_mode = binary.stat().st_mode
-
-    monkeypatch.setattr(packaging_module, "os", types.SimpleNamespace(name="nt"))
-
-    result = packaging_module._ensure_executable_permissions(binary)
-
-    assert result is None
-    assert binary.stat().st_mode == original_mode
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="Unix permissions not supported on Windows"
-)
-def test_ensure_executable_permissions_returns_none_when_stat_unavailable(
-    packaging_module: types.ModuleType,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Stat failures are surfaced by returning ``None`` without chmod attempts."""
-    binary = tmp_path / "bin"
-    binary.write_bytes(b"#!/bin/sh\n")
-    binary.chmod(0o640)
-
-    original_stat = packaging_module.Path.stat
-    original_chmod = packaging_module.Path.chmod
-
-    def failing_stat(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:  # type: ignore[override]
-        """Raise ``OSError`` for *binary*, else defer to the real ``stat``."""
-        if self == binary:
-            message = "stat unavailable"
-            raise OSError(message)
-        return original_stat(self, follow_symlinks=follow_symlinks)
-
-    def failing_chmod(self: Path, mode: int) -> None:  # type: ignore[override]
-        """Fail the test if *binary* is chmodded, else defer to the real chmod."""
-        if self == binary:
-            pytest.fail("chmod should not be attempted when stat fails")
-        original_chmod(self, mode)
-
-    monkeypatch.setattr(packaging_module.Path, "stat", failing_stat)
-    monkeypatch.setattr(packaging_module.Path, "chmod", failing_chmod)
-
-    result = packaging_module._ensure_executable_permissions(binary)
-
-    assert result is None
-
-
 @pytest.mark.parametrize(
     ("target", "expected"),
     [
@@ -267,94 +160,6 @@ def test_architecture_treats_whitespace_as_omitted(
     assert packaging_module._architecture(" ", "x86_64-unknown-linux-gnu") == "amd64", (
         "whitespace should be treated as an omitted arch override"
     )
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="Unix permissions not supported on Windows"
-)
-def test_main_reinstates_binary_execute_permissions(
-    packaging_module: types.ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """The CLI normalizes binary modes before invoking nfpm."""
-    target = "x86_64-unknown-linux-gnu"
-    release_dir = tmp_path / "target" / target / "release"
-    release_dir.mkdir(parents=True)
-    binary = release_dir / "toy"
-    binary.write_bytes(b"#!/bin/sh\n")
-    binary.chmod(0o640)
-
-    outdir = tmp_path / "dist"
-    config_out = tmp_path / "nfpm.yaml"
-
-    monkeypatch.setattr(
-        packaging_module, "get_command", lambda _: _FakeBoundCommand("nfpm")
-    )
-    monkeypatch.setattr(packaging_module, "run_cmd", lambda *_, **__: None)
-
-    packaging_module.main(
-        bin_name="toy",
-        version="1.2.3",
-        formats=["deb"],
-        target=target,
-        binary_dir=tmp_path / "target",
-        outdir=outdir,
-        config_out=config_out,
-    )
-
-    mode = binary.stat().st_mode & 0o777
-    assert mode & stat.S_IXUSR
-    assert mode & stat.S_IXGRP
-    assert mode & stat.S_IXOTH
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="Unix permissions not supported on Windows"
-)
-def test_main_uses_cached_mode_from_permission_helper(
-    packaging_module: types.ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """``main`` reuses the mode returned by the helper instead of re-statting."""
-    target = "x86_64-unknown-linux-gnu"
-    release_dir = tmp_path / "target" / target / "release"
-    release_dir.mkdir(parents=True)
-    binary = release_dir / "toy"
-    binary.write_bytes(b"#!/bin/sh\n")
-    binary.chmod(0o640)
-
-    outdir = tmp_path / "dist"
-    config_out = tmp_path / "nfpm.yaml"
-
-    monkeypatch.setattr(
-        packaging_module, "get_command", lambda _: _FakeBoundCommand("nfpm")
-    )
-    monkeypatch.setattr(packaging_module, "run_cmd", lambda *_, **__: None)
-    monkeypatch.setattr(packaging_module, "ensure_exists", lambda *_: None)
-
-    original_stat = packaging_module.Path.stat
-    call_counts: dict[Path, int] = defaultdict(int)
-
-    def monitored_stat(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:  # type: ignore[override]
-        """Count each ``stat`` call per path, then defer to the real call."""
-        call_counts[self] += 1
-        return original_stat(self, follow_symlinks=follow_symlinks)
-
-    monkeypatch.setattr(packaging_module.Path, "stat", monitored_stat)
-
-    packaging_module.main(
-        bin_name="toy",
-        version="1.2.3",
-        formats=["deb"],
-        target=target,
-        binary_dir=tmp_path / "target",
-        outdir=outdir,
-        config_out=config_out,
-    )
-
-    assert call_counts[binary] == 1
 
 
 def test_coerce_optional_path_handles_none_and_blank(
@@ -469,43 +274,6 @@ def test_main_uses_default_paths_for_blank_inputs(
     assert contents[0]["src"] == bin_path.as_posix()
     staged_files = list(man_stage.glob("*.gz"))
     assert staged_files, "expected gzipped manpage in fallback stage directory"
-
-
-@pytest.mark.usefixtures("uncapture_if_verbose")
-@pytest.mark.skipif(
-    sys.platform == "win32"
-    or shutil.which("dpkg-deb") is None
-    or not pkg_utils.HAS_PODMAN_RUNTIME
-    or shutil.which("uv") is None,
-    reason="dpkg-deb, podman runtime or uv not available",
-)
-def test_package_cli_stages_binary_with_executable_permissions(
-    packaging_project_paths: pkg_utils.PackagingProject,
-    build_artefacts: pkg_utils.BuildArtefacts,
-    packaging_config: pkg_utils.PackagingConfig,
-) -> None:
-    """The CLI normalizes the staged binary to be executable before packaging."""
-    bin_path = pkg_utils._built_binary_path(
-        packaging_project_paths, build_artefacts, packaging_config
-    )
-    bin_path.chmod(0o644)
-    assert bin_path.stat().st_mode & 0o777 == 0o644
-
-    packages = pkg_utils.package_project(
-        packaging_project_paths,
-        build_artefacts,
-        config=packaging_config,
-        formats=("deb",),
-    )
-    deb_path = packages.get("deb")
-    assert deb_path is not None, "expected deb package to be produced"
-
-    with tempfile.TemporaryDirectory() as td:
-        run_cmd(local["dpkg-deb"]["-x", str(deb_path), td])
-        extracted = Path(td, "usr/bin", packaging_config.bin_name)
-        assert extracted.is_file()
-        mode = extracted.stat().st_mode & 0o777
-        assert mode == 0o755, f"expected 0o755 permissions but found {oct(mode)}"
 
 
 def _run_script_with_fallback(

@@ -13,20 +13,37 @@ from pathlib import Path
 import pytest
 from plumbum.commands.processes import ProcessExecutionError
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 
 class _FakeBoundCommand:
     """Minimal plumbum-like command proxy for unit tests."""
 
-    def __init__(self, name: str, args: tuple[object, ...] = ()) -> None:
+    def __init__(
+        self,
+        name: str,
+        args: tuple[object, ...] = (),
+        *,
+        host_os: str = "Linux",
+        host_arch: str = "x86_64",
+    ) -> None:
         """Store the command *name* and the arguments bound so far."""
         self._name = name
         self._args = tuple(args)
+        self._host_os = host_os
+        self._host_arch = host_arch
 
     def __getitem__(self, args: object) -> _FakeBoundCommand:
         """Return a new command with *args* appended to the bound ones."""
         if not isinstance(args, tuple):
             args = (args,)
-        return _FakeBoundCommand(self._name, self._args + tuple(args))
+        return _FakeBoundCommand(
+            self._name,
+            self._args + tuple(args),
+            host_os=self._host_os,
+            host_arch=self._host_arch,
+        )
 
     def formulate(self) -> list[str]:
         """Return the argv, rendering paths in POSIX form."""
@@ -42,9 +59,14 @@ class _FakeBoundCommand:
 class _FakeLocal:
     """Lightweight shim emulating ``plumbum.local`` for unit tests."""
 
+    def __init__(self, *, host_os: str = "Linux", host_arch: str = "x86_64") -> None:
+        """Set explicit uname values for tests of platform selection."""
+        self.host_os = host_os
+        self.host_arch = host_arch
+
     def __getitem__(self, name: str) -> _FakeBoundCommand:
         """Return a command proxy for *name*."""
-        return _FakeBoundCommand(name)
+        return _FakeBoundCommand(name, host_os=self.host_os, host_arch=self.host_arch)
 
 
 def _write_fake_nfpm_download(
@@ -62,8 +84,10 @@ def _write_fake_nfpm_download(
 
 
 def _make_fake_run_cmd(
-    *, checksum_text: str | None = None, fail_checksums: bool = False
-) -> typ.Callable[..., str]:
+    *,
+    checksum_text: str | None = None,
+    fail_checksums: bool = False,
+) -> cabc.Callable[..., str]:
     """Return a ``run_cmd`` stub that emulates the nfpm download flow."""
 
     def fake_run_cmd(cmd: _FakeBoundCommand, *args: object, **kwargs: object) -> str:
@@ -72,9 +96,9 @@ def _make_fake_run_cmd(
         name = Path(argv[0]).name
         if name == "uname":
             if "-m" in argv:
-                return "x86_64"
+                return cmd._host_arch
             if "-s" in argv:
-                return "Linux"
+                return cmd._host_os
             pytest.fail(f"unexpected uname invocation: {argv}")
         if name == "curl":
             _write_fake_nfpm_download(

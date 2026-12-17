@@ -16,14 +16,46 @@ if typ.TYPE_CHECKING:
 
 
 class IsolationUnavailableError(RuntimeError):
-    """Raised when container isolation cannot be established."""
+    """Report that the Polythene rootfs could not provide isolation.
+
+    Attributes
+    ----------
+    EMPTY_UID_MESSAGE : str
+        Diagnostic used when a pull command returns no usable UID.
+    """
 
     EMPTY_UID_MESSAGE = "polythene pull returned empty uid"
 
 
 @dc.dataclass(frozen=True)
 class PolytheneOperations:
-    """Keep the facade's command, execution and optional image-refresh callbacks."""
+    """Bundle callbacks used to pull and execute inside a Polythene rootfs.
+
+    Parameters
+    ----------
+    command : Callable[..., str]
+        Called as ``command(polythene, *args)`` and returns standard output.
+    execute : Callable[..., str]
+        Called as ``execute(polythene, uid, store, *cmd)`` and returns output.
+    refresh : Callable[[str], None]
+        Called as ``refresh(image)`` before pulling a registry image.
+
+    Attributes
+    ----------
+    command : Callable[..., str]
+        Callback for ``command(polythene, *args)``.
+    execute : Callable[..., str]
+        Callback for ``execute(polythene, uid, store, *cmd)``.
+    refresh : Callable[[str], None]
+        Callback for ``refresh(image)`` when image refresh is requested.
+
+    Notes
+    -----
+    ``rootfs_scope`` converts ``ProcessExecutionError`` and
+    ``subprocess.CalledProcessError`` from refresh, pull or execution into
+    ``IsolationUnavailableError``. Other exceptions, including timeout
+    exceptions, propagate.
+    """
 
     command: cabc.Callable[..., str]
     execute: cabc.Callable[..., str]
@@ -36,7 +68,34 @@ def run_polythene(
     *,
     run_command: cabc.Callable[[cabc.Sequence[str | Path]], str],
 ) -> str:
-    """Execute Polythene through the caller's command runner and error boundary."""
+    """Run Polythene through the supplied child-command adapter.
+
+    Parameters
+    ----------
+    polythene : tuple[str, ...]
+        Executable and fixed Polythene options.
+    args : tuple[str, ...]
+        Arguments appended after ``uv run`` and the Polythene command.
+    run_command : Callable[[Sequence[str | Path]], str]
+        Execute the complete argument sequence and return standard output.
+
+    Returns
+    -------
+    str
+        Standard output from the child command.
+
+    Raises
+    ------
+    ProcessExecutionError
+        If ``run_command`` raises ``subprocess.CalledProcessError``. The
+        original exception is retained as the cause. Other exceptions
+        propagate unchanged.
+
+    Examples
+    --------
+    ``run_polythene(("polythene",), ("--version",), run_command=runner)``
+    passes ``["uv", "run", "polythene", "--version"]`` to ``runner``.
+    """
     try:
         return run_command(["uv", "run", *polythene, *args])
     except subprocess.CalledProcessError as exc:
@@ -53,7 +112,45 @@ def rootfs_scope(
     refresh_registry_image: bool,
     operations: PolytheneOperations,
 ) -> typ.Iterator[tuple[str, Path]]:
-    """Own the exported rootfs until the caller finishes its isolated commands."""
+    """Pull and own a rootfs for the duration of isolated child commands.
+
+    Parameters
+    ----------
+    polythene : tuple[str, ...]
+        Polythene command and fixed options.
+    image : str
+        Image to pull and check.
+    refresh_registry_image : bool
+        Refresh the registry image before pulling when true.
+    operations : PolytheneOperations
+        Callbacks with positional inputs ``command(polythene, *args)``,
+        ``execute(polythene, uid, store, *cmd)`` and ``refresh(image)``.
+
+    Yields
+    ------
+    tuple[str, Path]
+        The pulled UID and temporary store path. Both are valid only inside
+        the context; the exported rootfs store is removed on exit.
+
+    Raises
+    ------
+    IsolationUnavailableError
+        If pull output has no UID, or a pull/execution callback raises
+        ``ProcessExecutionError`` or ``subprocess.CalledProcessError``. Wrapped
+        process failures from refresh, pull and execution retain their message
+        and cause. Other exceptions, including timeout exceptions, propagate.
+
+    Examples
+    --------
+    .. code-block:: python
+
+       with rootfs_scope(
+           polythene, image, refresh_registry_image=False, operations=ops
+       ) as (uid, store):
+           operations.execute(polythene, uid, str(store), "some-command")
+
+    The store remains alive until the context exits.
+    """
     with tempfile.TemporaryDirectory() as store:
         try:
             if refresh_registry_image:
@@ -62,9 +159,10 @@ def rootfs_scope(
         except (
             ProcessExecutionError,
             subprocess.CalledProcessError,
-        ) as exc:  # pragma: no cover - exercised in CI only
+        ) as exc:
             raise IsolationUnavailableError(str(exc)) from exc
-        uid = pull_output.splitlines()[-1].strip()
+        uid_lines = pull_output.splitlines()
+        uid = uid_lines[-1].strip() if uid_lines else ""
         if not uid:
             raise IsolationUnavailableError(IsolationUnavailableError.EMPTY_UID_MESSAGE)
         try:
@@ -72,7 +170,7 @@ def rootfs_scope(
         except (
             ProcessExecutionError,
             subprocess.CalledProcessError,
-        ) as exc:  # pragma: no cover - exercised in CI only
+        ) as exc:
             raise IsolationUnavailableError(str(exc)) from exc
         yield uid, Path(store)
 
@@ -80,7 +178,26 @@ def rootfs_scope(
 def podman_available(
     *, executable: str | None, probe: cabc.Callable[[str], int]
 ) -> bool:
-    """Probe the caller's Podman runtime through its explicit command callback."""
+    """Return whether the selected Podman executable passes the supplied probe.
+
+    Parameters
+    ----------
+    executable : str or None
+        Resolved Podman executable path. ``None`` means Podman is absent and
+        skips the probe.
+    probe : Callable[[str], int]
+        Run the availability check for the executable and return its status.
+
+    Returns
+    -------
+    bool
+        True only when the executable exists and the probe returns zero.
+
+    Notes
+    -----
+    An absent executable, nonzero status, ``OSError``,
+    ``ProcessExecutionError`` or ``ProcessTimedOut`` returns false.
+    """
     if executable is None:
         return False
     try:

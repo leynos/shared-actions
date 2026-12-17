@@ -16,38 +16,99 @@ if typ.TYPE_CHECKING:
 
 
 class ChecksumMismatchError(RuntimeError):
-    """Raised when nfpm checksum validation fails."""
+    """Report that a downloaded NFPM archive differs from its manifest.
+
+    Parameters
+    ----------
+    expected : str
+        SHA-256 digest recorded in the checksum manifest.
+    actual : str
+        SHA-256 digest computed from the downloaded archive.
+
+    Notes
+    -----
+    Both digest values are retained in the exception message. The class does
+    not expose them as separate attributes.
+    """
 
     def __init__(self, expected: str, actual: str) -> None:
-        """Name the *expected* and *actual* digests in the message."""
+        """Create a checksum error containing both digest values.
+
+        Parameters
+        ----------
+        expected : str
+            Digest expected from the release manifest.
+        actual : str
+            Digest computed from the downloaded archive.
+        """
         super().__init__(
             f"nfpm checksum mismatch: expected {expected} but computed {actual}"
         )
 
 
 class ChecksumDownloadError(RuntimeError):
-    """Raised when the nfpm checksum manifest cannot be downloaded."""
+    """Report a failure downloading the NFPM checksum manifest.
+
+    Attributes
+    ----------
+    url : str
+        Release URL requested for the manifest.
+    """
 
     def __init__(self, url: str) -> None:
-        """Keep *url* and name it in the error message."""
+        """Create a manifest download error.
+
+        Parameters
+        ----------
+        url : str
+            Manifest URL that failed to download.
+        """
         self.url = url
         super().__init__(f"failed to download nfpm checksums from {url}")
 
 
 class ChecksumReadError(RuntimeError):
-    """Raised when the nfpm checksum manifest cannot be read from disk."""
+    """Report a failure reading the downloaded NFPM checksum manifest.
+
+    Attributes
+    ----------
+    url : str
+        Release URL associated with the unreadable manifest.
+    """
 
     def __init__(self, url: str) -> None:
-        """Keep *url* and name it in the error message."""
+        """Create a manifest read error.
+
+        Parameters
+        ----------
+        url : str
+            Manifest URL associated with the failed read.
+        """
         self.url = url
         super().__init__(f"failed to read nfpm checksums from {url}")
 
 
 class ChecksumManifestEntryMissingError(RuntimeError):
-    """Raised when the nfpm manifest does not contain the expected asset entry."""
+    """Report that the release manifest lacks the required archive entry.
+
+    Attributes
+    ----------
+    url : str
+        Release URL from which the manifest was downloaded.
+    asset : str
+        Archive filename whose checksum entry was not found.
+    """
 
     def __init__(self, url: str, asset: str) -> None:
-        """Keep *url* and *asset*, and name both in the error message."""
+        """Create an error for a missing archive entry.
+
+        Parameters
+        ----------
+        url : str
+            Manifest URL checked for the archive digest.
+        asset : str
+            Expected archive filename absent from the manifest.
+        """
         self.url = url
         self.asset = asset
         super().__init__(f"nfpm checksum manifest missing entry for {asset} from {url}")

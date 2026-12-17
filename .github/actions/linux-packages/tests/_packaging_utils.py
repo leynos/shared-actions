@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import dataclasses as dc
 import os
 import shutil
 import sys
@@ -20,6 +19,14 @@ add_to_syspath(Path(__file__).resolve().parents[4])
 from test_support import nfpm_installation as _nfpm
 from test_support import packaging_targets as _targets
 from test_support import polythene_support as _polythene
+from test_support.packaging_environment import (
+    _package_child_environment,
+)
+from test_support.polythene_facade import _Dependencies as _PolytheneDependencies
+from test_support.polythene_facade import make_polythene_facade
+from test_support.polythene_support import (
+    IsolationUnavailableError as IsolationUnavailableError,
+)
 
 ChecksumDownloadError = _nfpm.ChecksumDownloadError
 ChecksumManifestEntryMissingError = _nfpm.ChecksumManifestEntryMissingError
@@ -45,7 +52,6 @@ _toolchain_install_lock = _targets._toolchain_install_lock
 _validate_target_root = _targets._validate_target_root
 clone_packaging_project = _targets.clone_packaging_project
 packaging_project_scope = _targets.packaging_project_scope
-IsolationUnavailableError = _polythene.IsolationUnavailableError
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -86,7 +92,14 @@ HAS_PODMAN_RUNTIME: typ.Final[bool] = _podman_runtime_available()
 
 
 def packaging_project() -> PackagingProject:
-    """Return the filesystem layout for the packaging fixtures."""
+    """Describe the repository packaging source and its child entrypoints.
+
+    Returns
+    -------
+    PackagingProject
+        Uncloned source metadata with no frozen target root. Consumers must
+        clone or enter an owned project scope before building or packaging.
+    """
     return _targets._packaging_project(
         Path(__file__).resolve(), DEFAULT_POLYTHENE_COMMAND
     )
@@ -104,36 +117,36 @@ def build_release_artefacts(
     Parameters
     ----------
     project : PackagingProject
-        Owned clone with a validated frozen root; keep it alive until return.
-        Borrowed targets remain available after its source scope closes.
+        Clone with a validated root. Keep its source scope alive through use.
     target : str
         Rust target triple passed to the build script.
     environment : Mapping[str, str]
-        Captured child controls, copied without changing parent state. Merge
-        Plumbum then process values before calling; build overrides target/engine.
+        Captured child controls. Process values override Plumbum snapshots;
+        build routing overrides the target root and selects Podman.
     config : PackagingConfig, optional
         Package metadata used to locate the generated man page.
 
     Returns
     -------
     BuildArtefacts
-        The target triple and man page found under the frozen target root.
+        Target triple and man page under the frozen root. The caller must keep
+        its owner alive while consuming the returned path.
 
     Raises
     ------
     ValueError
-        The project has no frozen target root.
+        No frozen target root is available.
     FileNotFoundError
-        No generated man page exists under that root.
+        No generated man page exists under the frozen root.
     RuntimeError
-        Legacy build outputs contain multiple matching man pages.
+        Multiple legacy man-page matches exist.
     ProcessExecutionError
-        Toolchain installation or the build command fails.
+        Toolchain installation or build command fails.
 
     Examples
     --------
-    With environment=controls, the child retains admission controls and uses
-    project.target_root for compilation and man-page lookup.
+    Given captured compiler controls, the build child receives them plus the
+    frozen ``project.target_root`` used for compilation and lookup.
     """
     target_root = _project_target_root(project)
     with local.cwd(project.project_dir):
@@ -175,39 +188,39 @@ def package_project(
     Parameters
     ----------
     project : PackagingProject
-        Owned clone with a validated frozen root; keep it alive until return.
-        Borrowed targets remain available after its source scope closes.
+        Clone with a validated root. Keep its source scope alive through use.
     build : BuildArtefacts
         Target triple and generated man page from the completed build.
     config : PackagingConfig, optional
         Package metadata used by the child script and output lookup.
     formats : Iterable[str], optional
-        Requested formats. Nonblank values are stripped, lowercased and
-        deduplicated while preserving their first occurrence.
+        Requested formats; blank entries are dropped and values are
+        normalized and deduplicated in first-seen order.
 
     Returns
     -------
     dict[str, Path]
-        Generated package paths keyed by format. Empty normalized input returns
-        an empty mapping before any packaging command is invoked.
+        Package paths keyed by format. Empty normalized input returns an empty
+        mapping without resolving a target or invoking tools.
 
     Raises
     ------
     ValueError
-        A nonempty packaging request uses a project without a frozen target.
+        A nonempty request has no frozen target root.
     ProcessExecutionError
-        Packaging fails; NFPM errors documented by ensure_nfpm also propagate.
+        Packaging or nFPM provisioning fails; its checksum errors also propagate.
     typer.Exit
-        A requested package output cannot be found uniquely.
+        A requested package output cannot be matched uniquely.
 
     Examples
     --------
-    For formats=(" DEB ", "deb"), package_project requests one deb package and
-    returns its path under the "deb" key.
+    ``formats=(" DEB ", "deb")`` requests one deb package and returns its path
+    under the ``"deb"`` key.
     """
     ordered_formats = _normalized_package_formats(formats)
     if not ordered_formats:
         return {}
+    target_root = _project_target_root(project)
 
     with local.cwd(project.project_dir):
         _remove_previous_packages(project.project_dir, config)
@@ -221,64 +234,25 @@ def package_project(
                 "INPUT_FORMATS": "\n".join(ordered_formats),
                 "INPUT_MAN_PATHS": build.man_page.as_posix(),
                 "INPUT_MAN_SECTION": "1",
-                "INPUT_BINARY_DIR": str(_project_target_root(project)),
+                "INPUT_BINARY_DIR": str(target_root),
                 "INPUT_OUTDIR": "dist",
                 "INPUT_CONFIG_PATH": "dist/nfpm.yaml",
             }
             with local.env(**env_vars):
-                run_cmd(local["uv"]["run", project.package_script.as_posix()])
+                child_environment = _package_child_environment(
+                    local.env, os.environ, env_vars
+                )
+                run_cmd(
+                    local["uv"]["run", project.package_script.as_posix()],
+                    env=child_environment,
+                )
 
         return _packaged_outputs(project.project_dir, config, ordered_formats)
-
-
-@dc.dataclass(slots=True)
-class PolytheneRootfs:
-    """Descriptor for an exported polythene root filesystem."""
-
-    command: Command
-    uid: str
-    store: Path
-
-    def exec(self, *cmd: str) -> str:
-        """Execute ``cmd`` inside the rootfs via polythene."""
-        return polythene_exec(self.command, self.uid, self.store.as_posix(), *cmd)
-
-    @property
-    def root(self) -> Path:
-        """Filesystem path to the exported root."""
-        return self.store / self.uid
-
-
-def polythene_cmd(polythene: Command, *args: str) -> str:
-    """Execute ``polythene`` with ``uv run`` and return its output."""
-    return _polythene.run_polythene(polythene, args, run_command=_run_tool_command)
-
-
-def polythene_exec(polythene: Command, uid: str, store: str, *cmd: str) -> str:
-    """Run a command inside the exported rootfs identified by ``uid``."""
-    return polythene_cmd(polythene, "exec", uid, "--store", store, "--", *cmd)
 
 
 def _refresh_registry_image(image: str) -> None:
     """Refresh an image through the facade's current command dependencies."""
     run_cmd(local["podman"]["pull", image])
-
-
-@contextlib.contextmanager
-def polythene_rootfs(
-    polythene: Command, image: str, *, refresh_registry_image: bool = False
-) -> typ.Iterator[PolytheneRootfs]:
-    """Yield an exported rootfs, optionally refreshing its registry image first."""
-    operations = _polythene.PolytheneOperations(
-        command=polythene_cmd, execute=polythene_exec, refresh=_refresh_registry_image
-    )
-    with _polythene.rootfs_scope(
-        polythene,
-        image,
-        refresh_registry_image=refresh_registry_image,
-        operations=operations,
-    ) as (uid, store):
-        yield PolytheneRootfs(command=polythene, uid=uid, store=store)
 
 
 def _packaged_outputs(
@@ -394,3 +368,20 @@ __all__ = sorted(
     ],
     key=str.casefold,
 )
+
+
+def _polythene_dependencies() -> _PolytheneDependencies:
+    """Resolve Polythene callbacks from the current facade globals."""
+    return _PolytheneDependencies(
+        command=polythene_cmd,
+        execute=polythene_exec,
+        run_tool_command=_run_tool_command,
+        refresh_registry_image=_refresh_registry_image,
+    )
+
+
+_polythene_facade = make_polythene_facade(_polythene_dependencies)
+PolytheneRootfs = _polythene_facade.rootfs_type
+polythene_cmd = _polythene_facade.command
+polythene_exec = _polythene_facade.execute
+polythene_rootfs = _polythene_facade.rootfs

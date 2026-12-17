@@ -99,7 +99,7 @@ class TestDecliningAnInheritedWrapper:
 
     The command-scoped assignments, empty environment value and restoration
     case are exercised as Bash processes; no README text is used as a proxy
-    for runtime behavior.
+    for runtime behaviour.
     """
 
     @pytest.mark.parametrize(

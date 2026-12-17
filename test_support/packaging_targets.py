@@ -8,7 +8,16 @@ import os
 import shutil
 import tempfile
 import typing as typ
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
+
+from test_support.packaging_paths import (
+    _effective_target_root,
+    _validate_owned_parent,
+    _validate_target_root,
+)
+from test_support.packaging_paths import (
+    _reject_drive_relative_target as _reject_drive_relative_target,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -24,7 +33,19 @@ class _PackageMatcher(typ.Protocol):
 
 @dc.dataclass(frozen=True, slots=True)
 class PackagingConfig:
-    """Static metadata describing the sample packaging project."""
+    """Static package metadata shared by packaging test consumers.
+
+    Attributes
+    ----------
+    name : str
+        Cargo package and package-file stem.
+    bin_name : str
+        Executable installed into the package.
+    version : str
+        Upstream package version.
+    release : str
+        Distribution package release number.
+    """
 
     name: str
     bin_name: str
@@ -37,7 +58,22 @@ Command = tuple[str, ...]
 
 @dc.dataclass(frozen=True, slots=True)
 class PackagingProject:
-    """Resolved filesystem paths required for packaging tests."""
+    """Source and entrypoint paths shared by build and package consumers.
+
+    Attributes
+    ----------
+    project_dir : Path
+        Source tree used as the child working directory.
+    build_script : Path
+        Entrypoint that builds the project under ``target_root``.
+    package_script : Path
+        Entrypoint that packages the binary under ``target_root``.
+    polythene_command : Command
+        Executable and fixed options for isolated packaging commands.
+    target_root : Path or None
+        Frozen validated Cargo output root. Original project descriptions leave
+        it unset; ``clone_packaging_project`` assigns it to the owned clone.
+    """
 
     project_dir: Path
     build_script: Path
@@ -48,7 +84,17 @@ class PackagingProject:
 
 @dc.dataclass(frozen=True, slots=True)
 class BuildArtefacts:
-    """Details about build outputs needed for packaging tests."""
+    """Build outputs passed from the build consumer to package consumers.
+
+    Attributes
+    ----------
+    target : str
+        Rust target triple used to build the executable.
+    man_page : Path
+        Path discovered under the target root. This record does not own or
+        extend the file's lifetime: callers must keep its filesystem owner and
+        any enclosing source scope alive while consuming the path.
+    """
 
     target: str
     man_page: Path
@@ -63,34 +109,6 @@ DEFAULT_CONFIG: typ.Final[PackagingConfig] = PackagingConfig(
     version="0.1.0",
     release="1",
 )
-
-
-def _reject_drive_relative_target(inherited: str) -> None:
-    """Reject drive-relative targets whose meaning depends on Windows cwd state."""
-    windows_path = PureWindowsPath(inherited)
-    if windows_path.drive and not windows_path.root:
-        message = f"drive-relative Cargo target is ambiguous: {inherited}"
-        raise ValueError(message)
-
-
-def _effective_target_root(project_dir: Path, inherited: str | None) -> Path:
-    """Calculate Cargo's lexical target without filesystem or environment access."""
-    if inherited:
-        _reject_drive_relative_target(inherited)
-        candidate = Path(inherited)
-        root = candidate if candidate.is_absolute() else project_dir / candidate
-    else:
-        root = project_dir / "target"
-    return root
-
-
-def _validate_target_root(root: Path) -> None:
-    """Resolve symlinks before rejecting a target inside temporary storage."""
-    if root.resolve().is_relative_to(
-        Path("/tmp").resolve(),  # noqa: S108 - fixed rejection boundary, no allocation.
-    ):
-        message = f"integration Cargo target must be outside /tmp: {root}"
-        raise ValueError(message)
 
 
 def _project_target_root(project: PackagingProject) -> Path:
@@ -184,8 +202,9 @@ def packaging_project_scope(
     project : PackagingProject
         Original source paths and build/package entrypoints to clone.
     owned_parent : Path
-        Repository-owned allocation parent that must resolve outside /tmp.
-        Relative parents are anchored to ``project.project_dir``.
+        Repository-owned allocation parent that must resolve outside /tmp and
+        outside ``project.project_dir``. Relative parents are anchored to the
+        project; sibling paths such as ``../build-scopes`` are valid.
     inherited_target : str or None
         Explicit target override captured by the fixture composition root.
         Relative values use the cloned Cargo project's working directory.
@@ -212,8 +231,7 @@ def packaging_project_scope(
         pass
     ```
     """
-    validated_parent = _effective_target_root(project.project_dir, str(owned_parent))
-    _validate_target_root(validated_parent)
+    validated_parent = _validate_owned_parent(project.project_dir, owned_parent)
     validated_parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix="packaging-source-", dir=validated_parent

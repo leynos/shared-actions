@@ -32,12 +32,36 @@ if sys.platform == "win32":
 def run_script(
     script: Path, *args: str, target_root: Path | None, cwd: Path | None = None
 ) -> RunResult:
-    """Execute *script* with the fixture root only in its child environment.
+    """Execute a build script with its frozen root in the child environment.
 
-    ```python
-    result = run_script(script, target, target_root=Path("/build/shared"), cwd=project)
-    # Only the child receives the target-root override; result retains stderr.
-    ```
+    Parameters
+    ----------
+    script : Path
+        Build script to execute.
+    *args : str
+        Positional arguments forwarded to the script.
+    target_root : Path or None
+        Required Cargo target directory selected before the build. ``None``
+        raises ``ValueError`` because artifact discovery must share Cargo's root.
+    cwd : Path or None, optional
+        Project directory used as the child's working directory.
+
+    Returns
+    -------
+    RunResult
+        Captured child exit status, standard output and error text.
+
+    Raises
+    ------
+    ValueError
+        If ``target_root`` is ``None``.
+
+    Examples
+    --------
+    The ``CARGO_TARGET_DIR`` override reaches only the child process, while
+    ``run_script`` preserves the parent environment:
+
+    ``run_script(script, target, target_root=Path("/build/shared"), cwd=project)``
     """
     if target_root is None:
         message = "integration project target root was not frozen"

@@ -146,6 +146,142 @@ jobs:
           fi
           echo "the second call reused the installed tool"
 
+  installs-sccache-0-12-0:
+    # sccache 0.12.0 is pinned for consumers that own their cache lifecycle
+    # (rstest-bdd), and is installed for real, cold then warm, on every Linux
+    # and Windows architecture Mozilla publishes it for. GitHub-hosted runners
+    # only: the repository is public, hosted minutes are free, and the
+    # `windows-11-arm` and `ubuntu-24.04-arm` images are the only way to prove
+    # the Arm archives on real hardware. A separate job from the matrix above
+    # because that one's Linux legs follow the paid Ubicloud placement rule.
+    #
+    # The bin directory contains a space, so a quoting slip in the action fails
+    # here rather than in a consumer. Windows ARM64 is the one platform where
+    # Mozilla ships a tarball and no zip, so that leg proves Git Bash's GNU tar
+    # reads it.
+    name: installs-sccache-0-12-0 (${{ matrix.platform }}, sccache ${{ matrix.version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-latest
+            version: 0.12.0
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            version: 0.12.0
+          # The zip pinned for Windows x86_64, extracted by bsdtar.
+          - platform: windows-x64
+            runner: windows-latest
+            version: 0.12.0
+          - platform: windows-arm64
+            runner: windows-11-arm
+            version: 0.12.0
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install sccache
+        id: first
+        uses: ./.github/actions/install-tool
+        with:
+          tool: sccache
+          version: ${{ matrix.version }}
+          bin-dir: ${{ runner.temp }}/install tool bin
+
+      - name: Verify the first call installed it
+        shell: bash
+        env:
+          INSTALLED_PATH: ${{ steps.first.outputs.path }}
+          POSIX_PATH: ${{ steps.first.outputs.posix-path }}
+          CACHE_HIT: ${{ steps.first.outputs.cache-hit }}
+          VERSION: ${{ matrix.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          if [[ "$CACHE_HIT" != false ]]; then
+            echo "::error::the first call reported a cache hit on a clean runner" >&2
+            exit 1
+          fi
+          if [[ ! -x "$POSIX_PATH" ]]; then
+            echo "::error::posix-path ${POSIX_PATH} is not executable" >&2
+            exit 1
+          fi
+          case "$PLATFORM" in
+            windows*)
+              # A native path that the runner and pwsh understand, ending in
+              # .exe, beside a POSIX one for bash.
+              if [[ ! "$INSTALLED_PATH" =~ ^[A-Za-z]:\\ || "$INSTALLED_PATH" != *.exe ]]; then
+                echo "::error::path ${INSTALLED_PATH} is not a native .exe path" >&2
+                exit 1
+              fi
+              if [[ "$POSIX_PATH" != /* ]]; then
+                echo "::error::posix-path ${POSIX_PATH} is not POSIX form" >&2
+                exit 1
+              fi
+              ;;
+            *)
+              if [[ "$INSTALLED_PATH" != "$POSIX_PATH" ]]; then
+                echo "::error::path and posix-path differ on a POSIX runner" >&2
+                exit 1
+              fi
+              ;;
+          esac
+          # Found by name, through the PATH the action extended, because a
+          # caller's next step depends on that.
+          reported="$(sccache --version 2>&1 || true)"
+          echo "reported: ${reported}"
+          case "$reported" in
+            *"sccache ${VERSION}"*) echo "the installed tool reports the pinned version" ;;
+            *)
+              echo "::error::expected sccache ${VERSION}, got ${reported}" >&2
+              exit 1 ;;
+          esac
+          # A fingerprint of the file, compared after the second call: a warm
+          # call that downloaded and reinstalled would replace it.
+          {
+            echo "FIRST_MTIME=$(stat -c %Y "$POSIX_PATH")"
+            echo "FIRST_SHA=$(sha256sum < "$POSIX_PATH" | awk '{print $1}')"
+          } >> "$GITHUB_ENV"
+
+      - name: Install sccache again
+        id: second
+        uses: ./.github/actions/install-tool
+        with:
+          tool: sccache
+          version: ${{ matrix.version }}
+          bin-dir: ${{ runner.temp }}/install tool bin
+
+      - name: Verify the second call was a cache hit and downloaded nothing
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.second.outputs.cache-hit }}
+          FIRST_PATH: ${{ steps.first.outputs.path }}
+          SECOND_PATH: ${{ steps.second.outputs.path }}
+          POSIX_PATH: ${{ steps.second.outputs.posix-path }}
+        run: |
+          set -euo pipefail
+          if [[ "$CACHE_HIT" != true ]]; then
+            echo "::error::the second call did not report a cache hit" >&2
+            exit 1
+          fi
+          if [[ "$FIRST_PATH" != "$SECOND_PATH" ]]; then
+            echo "::error::two calls disagreed about the path" >&2
+            exit 1
+          fi
+          # The download step runs only when the probe finds nothing usable,
+          # so an untouched file is the evidence that no archive was fetched.
+          mtime="$(stat -c %Y "$POSIX_PATH")"
+          sha="$(sha256sum < "$POSIX_PATH" | awk '{print $1}')"
+          if [[ "$mtime" != "$FIRST_MTIME" || "$sha" != "$FIRST_SHA" ]]; then
+            echo "::error::the second call rewrote the installed file" >&2
+            exit 1
+          fi
+          echo "the second call reused the installed tool"
+
   refuses-an-unpinned-version:
     # A version outside the manifest must fail closed rather than reach for
     # whatever is newest, which is the failure mode this action exists to end.

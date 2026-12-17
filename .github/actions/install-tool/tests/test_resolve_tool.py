@@ -67,6 +67,41 @@ version-args = ["--version"]
   sha256 = "1111222233334444555566667777888811112222333344445555666677778888"
   member = "brisk-2.0.0/brisk"
   sidecar-verified = "true"
+
+# Two versions of one tool, the older publishing a Windows ARM64 tarball the
+# newer does not, so each version must be resolved on its own entries.
+[[tool]]
+name = "twin"
+version = "0.12.0"
+binary = "twin"
+version-args = ["--version"]
+
+  [[tool.target]]
+  triple = "aarch64-pc-windows-msvc"
+  url = "https://github.com/example/twin/releases/download/v0.12.0/twin-arm.tar.gz"
+  sha256 = "3333444455556666777788889999aaaa3333444455556666777788889999aaaa"
+  member = "twin-0.12.0/twin.exe"
+  sidecar-verified = "true"
+
+  [[tool.target]]
+  triple = "x86_64-pc-windows-msvc"
+  url = "https://github.com/example/twin/releases/download/v0.12.0/twin-old.zip"
+  sha256 = "4444555566667777888899990000bbbb4444555566667777888899990000bbbb"
+  member = "twin-0.12.0/twin.exe"
+  sidecar-verified = "true"
+
+[[tool]]
+name = "twin"
+version = "0.17.0"
+binary = "twin"
+version-args = ["--version"]
+
+  [[tool.target]]
+  triple = "x86_64-pc-windows-msvc"
+  url = "https://github.com/example/twin/releases/download/v0.17.0/twin-new.zip"
+  sha256 = "5555666677778888999900001111cccc5555666677778888999900001111cccc"
+  member = "twin-0.17.0/twin.exe"
+  sidecar-verified = "true"
 """
 
 
@@ -192,6 +227,45 @@ class TestResolution:
         assert fields["sidecar-verified"] == "true"
 
 
+class TestSeveralVersionsOfOneTool:
+    """Versions resolve independently, by exact match."""
+
+    def test_each_version_resolves_to_its_own_archive(self, manifest: Path) -> None:
+        """Neither version borrows the other's url, digest or member."""
+        windows = Runner("Windows", "X64")
+        _c, old = resolve(manifest, "twin", "0.12.0", windows)
+        _c, new = resolve(manifest, "twin", "0.17.0", windows)
+
+        assert old["status"] == new["status"] == "ok", (old, new)
+        assert old["url"].endswith("/v0.12.0/twin-old.zip"), old["url"]
+        assert new["url"].endswith("/v0.17.0/twin-new.zip"), new["url"]
+        assert old["sha256"] != new["sha256"], "the versions shared one digest"
+        assert old["expected-version"] == "twin 0.12.0", old
+        assert new["expected-version"] == "twin 0.17.0", new
+
+    def test_a_platform_one_version_lacks_is_refused_for_that_version_only(
+        self, manifest: Path
+    ) -> None:
+        """The older version serves ARM64 and the newer one must not inherit it."""
+        arm = Runner("Windows", "ARM64")
+        _c, old = resolve(manifest, "twin", "0.12.0", arm)
+        _c, new = resolve(manifest, "twin", "0.17.0", arm)
+
+        assert old["status"] == "ok", old
+        assert old["extension"] == "tar.gz", old
+        assert new["error-kind"] == "unsupported-target", new
+        assert "0.17.0" in new["error-message"], new
+
+    def test_a_version_between_the_two_is_refused_and_both_are_listed(
+        self, manifest: Path
+    ) -> None:
+        """No nearest-version fallback, and the message names the choices."""
+        _c, fields = resolve(manifest, "twin", "0.15.0")
+
+        assert fields["error-kind"] == "unknown-version", fields
+        assert "0.12.0, 0.17.0" in fields["error-message"], fields
+
+
 class TestFailures:
     """Every failure is data, and names what to do about it."""
 
@@ -248,20 +322,60 @@ class TestAgainstTheRealManifest:
     """The shipped manifest, resolved for every runner it claims to serve."""
 
     @pytest.mark.parametrize(
-        ("runner_os", "runner_arch", "triple"),
-        [(os, arch, triple) for (os, arch), triple in SUPPORTED_RUNNERS.items()],
+        ("version", "runner_os", "runner_arch", "triple"),
+        [
+            (version, os, arch, triple)
+            for version in ("0.12.0", "0.17.0")
+            for (os, arch), triple in SUPPORTED_RUNNERS.items()
+            # 0.17.0 was never pinned for Windows ARM64; refused below.
+            if (version, os, arch) != ("0.17.0", "Windows", "ARM64")
+        ],
     )
     def test_sccache_resolves_on_every_supported_runner(
-        self, runner_os: str, runner_arch: str, triple: str
+        self, version: str, runner_os: str, runner_arch: str, triple: str
     ) -> None:
-        """Only sccache is offered on every runner the action resolves."""
+        """Every supported runner resolves sccache, at both pins."""
         completed, fields = resolve(
-            TOOL_MANIFEST_PATH, "sccache", "0.17.0", Runner(runner_os, runner_arch)
+            TOOL_MANIFEST_PATH, "sccache", version, Runner(runner_os, runner_arch)
         )
 
         assert completed.returncode == 0, completed.stderr
-        assert fields["status"] == "ok"
-        assert fields["triple"] == triple
+        assert fields["status"] == "ok", fields
+        assert fields["triple"] == triple, fields
+        assert fields["expected-version"] == f"sccache {version}", fields
+        assert f"/v{version}/" in fields["url"], fields
+
+    def test_sccache_0_17_0_is_refused_on_windows_arm64(self) -> None:
+        """No archive was pinned, so resolution fails before any download."""
+        _completed, fields = resolve(
+            TOOL_MANIFEST_PATH, "sccache", "0.17.0", Runner("Windows", "ARM64")
+        )
+
+        assert fields["error-kind"] == "unsupported-target", fields
+
+    @pytest.mark.parametrize(
+        ("runner_os", "runner_arch", "extension", "member"),
+        [
+            ("Linux", "X64", "tar.gz", "x86_64-unknown-linux-musl/sccache"),
+            ("Linux", "ARM64", "tar.gz", "aarch64-unknown-linux-musl/sccache"),
+            ("Windows", "X64", "zip", "x86_64-pc-windows-msvc/sccache.exe"),
+            ("Windows", "ARM64", "tar.gz", "aarch64-pc-windows-msvc/sccache.exe"),
+        ],
+    )
+    def test_sccache_0_12_0_archive_shapes(
+        self, runner_os: str, runner_arch: str, extension: str, member: str
+    ) -> None:
+        """Format and member were read from Mozilla's v0.12.0 assets, not inferred.
+
+        Linux is musl on both architectures; Windows ARM64 is a tarball because
+        no zip is published for it.
+        """
+        _completed, fields = resolve(
+            TOOL_MANIFEST_PATH, "sccache", "0.12.0", Runner(runner_os, runner_arch)
+        )
+
+        assert fields["extension"] == extension, fields
+        assert fields["member"] == f"sccache-v0.12.0-{member}", fields
 
     def test_merman_fails_closed_on_linux_arm64(self) -> None:
         """Merman publishes no Linux ARM64 archive, so the resolver refuses."""

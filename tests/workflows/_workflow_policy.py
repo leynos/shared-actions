@@ -109,6 +109,11 @@ HOSTED_LINUX_EXEMPTIONS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-install-prover-tools.yml", "refuses-an-unpinned-revision"): (
         "Fails closed before any download; a hosted runner is enough."
     ),
+    ("test-install-tool.yml", "installs-sccache-0-12-0"): (
+        "A free proof that sccache 0.12.0 really installs, cold then warm, on "
+        "each Linux and Windows architecture, including the Arm archives that "
+        "only real Arm hardware can prove; nothing waits on it."
+    ),
     ("test-setup-rust-sccache.yml", "exports-the-wrapper"): (
         "The job proves setup-rust's GitHub-hosted arm: a local sccache "
         "directory the action caches. On Ubicloud the action selects the "
@@ -161,6 +166,11 @@ HOSTED_LINUX_EXEMPTIONS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
 #: not named here could take it and bypass both the Ubicloud and the
 #: fork-fallback contracts.
 HOSTED_ARM_LINUX_JOBS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
+    ("test-install-tool.yml", "installs-sccache-0-12-0"): (
+        "The aarch64 musl sccache archive is proved only on real Arm hardware, "
+        "and this repository has measured no Ubicloud Arm shape. The job's "
+        "other legs are GitHub-hosted too."
+    ),
     ("test-install-makeutil.yml", "install-makeutil"): (
         "The aarch64 musl binary and its digest are proved only on real Arm "
         "hardware, and this repository has measured no Ubicloud Arm shape. "

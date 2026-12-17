@@ -1003,6 +1003,15 @@ other ways of invoking it. Extending `install-tool` to trees would change its
 contract for every tool it serves, so setup-rust holds its own digest table,
 `MOLD_DIGESTS`, in the script.
 
+sccache is the one tool pinned at two versions. 0.12.0 sits beside 0.17.0 for
+consumers that pin it, and the resolver selects by exact version, so neither
+shadows the other. 0.12.0's assets were read, not inferred: Windows x86_64
+ships a zip and a tarball (the zip is pinned), Windows ARM64 ships a tarball
+only, and 0.17.0 deliberately has no Windows ARM64 row. To bump a tool, add a
+new entry rather than editing the old one, download every archive, compare
+against the sidecar and stop on disagreement, then extend the real-install
+matrix in `test-install-tool.yml`.
+
 Rules to keep:
 
 - **The pinned digest is the trust anchor, computed from an independent

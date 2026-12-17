@@ -41,6 +41,7 @@ TARGETS = {
     ("macOS", "X64"): "x86_64-apple-darwin",
     ("macOS", "ARM64"): "aarch64-apple-darwin",
     ("Windows", "X64"): "x86_64-pc-windows-msvc",
+    ("Windows", "ARM64"): "aarch64-pc-windows-msvc",
 }
 
 #: Archive extensions this repository knows how to extract. The extractor is

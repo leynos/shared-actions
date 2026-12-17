@@ -12,6 +12,10 @@ import yaml
 ACTION = Path(__file__).resolve().parents[1] / "action.yml"
 PINNED = re.compile(r"^[^@]+@[0-9a-f]{40}$")
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
+#: The rust-prover-tools revision every consumer gets when it passes no
+#: `prover-tools-sha`. Raising the default means changing this in the same
+#: commit, so a revert or an unreviewed edit of `action.yml` fails here.
+ESTATE_REVISION = "74b3faf341f0f95199730e199d9f914e4fc1a125"
 
 
 @pytest.fixture(scope="module")
@@ -29,6 +33,16 @@ def test_the_default_pin_is_a_full_sha(manifest: dict[str, typ.Any]) -> None:
     """The estate revision is immutable by construction."""
     default = manifest["inputs"]["prover-tools-sha"]["default"]
     assert FULL_SHA.fullmatch(default), default
+
+
+def test_the_default_pin_is_the_reviewed_estate_revision(
+    manifest: dict[str, typ.Any],
+) -> None:
+    """The default moves only together with this constant."""
+    default = manifest["inputs"]["prover-tools-sha"]["default"]
+    assert default == ESTATE_REVISION, (
+        "the default prover-tools-sha must be the reviewed estate revision"
+    )
 
 
 def test_every_third_party_step_is_pinned_by_sha(manifest: dict[str, typ.Any]) -> None:

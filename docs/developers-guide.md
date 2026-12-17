@@ -2008,6 +2008,22 @@ restate the same fields under different names.
 When this boundary changes, update `action.yml`, the README, the changelog, the
 users' guide and these tests together.
 
+## `install-prover-tools` action contract
+
+`.github/actions/install-prover-tools/action.yml` defaults `prover-tools-sha`
+to one reviewed `rust-prover-tools` revision. The default decides the installer
+and every digest it checks, so it moves only in a commit that also changes
+`ESTATE_REVISION` in
+`.github/actions/install-prover-tools/tests/test_install_prover_tools_action.py`
+and the SHA in `tests/test_prover_plan.py`; the manifest test fails when the
+two disagree or when the default stops being a full SHA. The README and the
+changelog name the revision by its first eight characters.
+
+The revision installs the Kani 0.67.0 Linux x86_64 frontend from
+`rust-prover-tools`' immutable release and refuses a host below glibc 2.39
+before any download. A consumer job on that path must run on Ubuntu 24.04 or
+newer.
+
 ## This repository's coverage publication
 
 The decision and what it costs are recorded in

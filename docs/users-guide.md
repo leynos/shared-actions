@@ -23,6 +23,8 @@ documents how to use the `install-nixie` action.
   – platform support, cache ownership, and the pinned `cargo-binstall`.
 - [`install-makeutil` README](../.github/actions/install-makeutil/README.md) –
   inputs, outputs, verification and cache behaviour.
+- [`install-prover-tools` README](../.github/actions/install-prover-tools/README.md)
+  – Kani, Verus and Z3 through a pinned `rust-prover-tools` revision.
 - [Migrating to verified prebuilt CI tools](./migrating-to-verified-prebuilt-tools.md)
   – upgrade guidance for the `install-whitaker` and `generate-coverage`
   verified prebuilt tool installation.
@@ -1155,6 +1157,30 @@ Each run writes one `install-makeutil.result` line to the job summary, over
 and `stale`. `stale` means the cache restored an entry that was then rejected,
 whether its replacement succeeded or failed, which distinguishes cache
 degradation from an ordinary miss. A failure is also annotated with `::error`.
+
+## `install-prover-tools` action
+
+The `install-prover-tools` composite action installs Kani, Verus and Z3 through
+`leynos/rust-prover-tools`, pinned by full commit SHA, and caches the
+digest-checked archives. It installs only; the consumer's Makefile keeps the
+targets that run proofs.
+
+```yaml
+- name: Install the prover tools
+  uses: leynos/shared-actions/.github/actions/install-prover-tools@<sha>
+  with:
+    tools: kani verus
+    runner-image: ubuntu2404
+```
+
+Without `prover-tools-sha` the action uses the estate revision, `74b3faf3…`.
+Pass a full 40-character SHA to pin another; a tag or branch is refused. That
+revision installs the Kani 0.67.0 Linux x86_64 frontend from
+`rust-prover-tools`' own immutable release, which needs glibc 2.39 or newer:
+the installer refuses an older glibc, musl, or an unidentified C library before
+it downloads anything, naming the required and detected versions and
+`--compile`. Run this path on `ubuntu-24.04` or `ubuntu-latest`. See the README
+for the inputs, outputs and Kani snapshot support.
 
 ## `generate-coverage` action
 

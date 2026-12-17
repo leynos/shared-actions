@@ -34,6 +34,16 @@ proves.
 A relative install directory is read from `repo-root`, as the tool reads it,
 not from the job's working directory.
 
+## glibc floor for the default Kani install
+
+The legacy Kani install, used when no snapshot pin applies, installs the 0.67.0
+Linux x86_64 frontend from `rust-prover-tools`' own release. It needs glibc
+2.39 or newer. Before it downloads anything, the installer refuses a glibc
+below 2.39, musl, and a host whose C library cannot be identified, with an
+error that names the required and detected versions and `--compile`. Select a
+runner with glibc 2.39 or newer, such as `ubuntu-24.04` or `ubuntu-latest`, for
+this path.
+
 Outputs: `verus-bin`, `z3-path` (for `VERUS_Z3_PATH`), `cache-hit`,
 `kani-snapshot` and `kani-snapshot-pin`.
 

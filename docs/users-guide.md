@@ -1174,13 +1174,16 @@ targets that run proofs.
 ```
 
 Without `prover-tools-sha` the action uses the estate revision, `74b3faf3…`.
-Pass a full 40-character SHA to pin another; a tag or branch is refused. That
-revision installs the Kani 0.67.0 Linux x86_64 frontend from
-`rust-prover-tools`' own immutable release, which needs glibc 2.39 or newer:
-the installer refuses an older glibc, musl, or an unidentified C library before
-it downloads anything, naming the required and detected versions and
-`--compile`. Run this path on `ubuntu-24.04` or `ubuntu-latest`. See the README
-for the inputs, outputs and Kani snapshot support.
+Pass a full 40-character SHA to pin another; a tag or branch is refused. For
+the default legacy Kani path, the one used when no `tools/kani/snapshot.toml`
+pin applies, that revision installs the Kani 0.67.0 Linux x86_64 frontend from
+`rust-prover-tools`' own immutable `kani-frontend-0.67.0-r1` release. That
+frontend needs glibc 2.39 or newer: the installer refuses an older glibc, musl,
+or an unidentified C library before it downloads anything, naming the required
+and detected versions and `--compile`. Run this path on `ubuntu-24.04` or
+`ubuntu-latest`. The floor does not apply to the snapshot path, to Verus or Z3
+alone, or to a pin that selects a revision with other requirements. See the
+README for the inputs, outputs and Kani snapshot support.
 
 ## `generate-coverage` action
 

@@ -9,6 +9,10 @@ this file.
   installs Kani through `prover-tools kani snapshot install` and `check` (inputs
   `kani-snapshot` and `github-token`; outputs `kani-snapshot` and
   `kani-snapshot-pin`). Without a pin the action is unchanged.
+- Repin the default `rust-prover-tools` revision to `74b3faf3`, which installs
+  the Kani 0.67.0 Linux x86_64 frontend from that repository's immutable
+  `kani-frontend-0.67.0-r1` release instead of the quickinstall asset, and
+  refuses a host with glibc older than 2.39 before it downloads anything.
 - Repin the default `rust-prover-tools` revision to `0576ff63`, which carries
   the republished Kani 0.67.0 frontend digest (quickinstall replaced the asset
   in place on 2026-12-14).

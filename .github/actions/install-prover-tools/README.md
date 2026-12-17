@@ -21,7 +21,7 @@ proves.
 | Input               | Default           | Meaning                                              |
 | ------------------- | ----------------- | ---------------------------------------------------- |
 | `tools`             | required          | Any of `kani`, `verus`, `z3`; `verus` adds `z3`.     |
-| `prover-tools-sha`  | `0576ff63…`       | Full 40-character SHA; a tag or branch is refused.   |
+| `prover-tools-sha`  | `74b3faf3…`       | Full 40-character SHA; a tag or branch is refused.   |
 | `repo-root`         | `.`               | Where `tools/*/VERSION` are read and `.verus` lives. |
 | `runner-image`      | required          | Image label, carried in the cache key.               |
 | `cache`             | `true`            | `false` restores and saves no cache.                 |
@@ -60,7 +60,7 @@ gigabytes of toolchain, and an untracked copy would be picked up by a later
 
 `prover-tools-sha` must name a revision that has `kani snapshot`, which is
 `f3ac307ef81b3af63f56c7e4a4191e566314e242` or later (the estate default,
-`0576ff63…`, is later and has it). Before installing, the action probes
+`74b3faf3…`, is later and has it). Before installing, the action probes
 `prover-tools kani snapshot --help` and, if the command is missing, fails
 saying to raise `prover-tools-sha`. With a pin, the runner's `python3` must be
 3.11 or newer (the no-pin path has no such need). A pin that is unreadable, not

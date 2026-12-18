@@ -122,7 +122,7 @@ def test_pull_failures_become_isolation_errors(failure: Exception) -> None:
     refresh = mock.Mock()
     operations = PolytheneOperations(command=command, execute=execute, refresh=refresh)
     with (
-        pytest.raises(IsolationUnavailableError, match="failed") as raised,
+        pytest.raises(IsolationUnavailableError) as raised,
         rootfs_scope(
             ("polythene",),
             "image:tag",
@@ -131,6 +131,9 @@ def test_pull_failures_become_isolation_errors(failure: Exception) -> None:
         ),
     ):
         pytest.fail("A failed pull must not yield a rootfs")
+    assert str(raised.value) == str(failure), (
+        "The wrapped pull failure must retain the complete original diagnostic"
+    )
     assert raised.value.__cause__ is failure, (
         "The original pull failure must remain the cause"
     )
@@ -166,7 +169,7 @@ def test_rootfs_execution_failure_becomes_isolation_error(failure: Exception) ->
         refresh=mock.Mock(),
     )
     with (
-        pytest.raises(IsolationUnavailableError, match="failed") as raised,
+        pytest.raises(IsolationUnavailableError) as raised,
         rootfs_scope(
             ("polythene",),
             "image:tag",
@@ -175,6 +178,9 @@ def test_rootfs_execution_failure_becomes_isolation_error(failure: Exception) ->
         ),
     ):
         pytest.fail("A rootfs that cannot execute true must not be yielded")
+    assert str(raised.value) == str(failure), (
+        "The wrapped execution failure must retain the complete original diagnostic"
+    )
     assert raised.value.__cause__ is failure, (
         "The execution failure must remain the cause"
     )

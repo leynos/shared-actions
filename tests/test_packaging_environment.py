@@ -1,8 +1,8 @@
 """Check independent package-environment precedence without ambient inputs.
 
-The fixed example and generated cases exercise the three-mapping merge in
-``test_support.packaging_environment`` used by the package child composition.
-They verify precedence, input preservation and independent output mappings.
+The fixed example and generated cases capture caller-selected Plumbum/process
+controls before applying frozen inputs through the package child composition
+helper. They verify precedence, input preservation and independent outputs.
 """
 
 from __future__ import annotations
@@ -36,7 +36,11 @@ def test_frozen_inputs_override_divergent_process_and_plumbum_mappings() -> None
     }
     originals = (plumbum.copy(), process.copy(), frozen.copy())
 
-    child = _package_child_environment(plumbum, process, frozen)
+    captured = PackagingEnvironment({**plumbum, **process}, lambda _name: None)
+    child = _package_child_environment(captured.process_environment, frozen)
+    assert child is not captured.process_environment, (
+        "The child must be independent of its captured controls"
+    )
 
     assert child == {
         **frozen,
@@ -105,7 +109,11 @@ def test_generated_environment_merge_preserves_precedence_and_inputs(
     }
     originals = (plumbum.copy(), process.copy(), frozen.copy())
 
-    child = _package_child_environment(plumbum, process, frozen)
+    captured = PackagingEnvironment({**plumbum, **process}, lambda _name: None)
+    child = _package_child_environment(captured.process_environment, frozen)
+    assert child is not captured.process_environment, (
+        "The child must be independent of its captured controls"
+    )
 
     assert child == {**plumbum, **process, **frozen}, (
         "Generated overlapping keys must follow frozen, process, then Plumbum priority"

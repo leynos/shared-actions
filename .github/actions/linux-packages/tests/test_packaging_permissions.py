@@ -91,15 +91,7 @@ def _package_without_execute_permission(
     )
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32"
-    or shutil.which("dpkg-deb") is None
-    or not pkg_utils.HAS_PODMAN_RUNTIME
-    or shutil.which("uv") is None,
-    reason=(
-        f"Linux package tools required. {pkg_utils.PODMAN_RUNTIME_RESULT.diagnostic}"
-    ),
-)
+@pytest.mark.usefixtures("require_deb_package_tools")
 @pytest.mark.usefixtures("uncapture_if_verbose")
 def test_package_cli_stages_binary_with_executable_permissions(
     packaging_project_paths: pkg_utils.PackagingProject,
@@ -220,7 +212,7 @@ def _assert_failed_package_is_scoped(
         yield Path("nfpm")
 
     def fail_package(*_args: object, **_kwargs: object) -> str:
-        """Raise at the real package child boundary after input composition."""
+        """Raise at the package-child adapter after input composition."""
         raise ProcessExecutionError(
             ["uv", "run", project.package_script.as_posix()],
             1,
@@ -229,7 +221,7 @@ def _assert_failed_package_is_scoped(
         )
 
     monkeypatch.setattr(pkg_utils, "ensure_nfpm", available_nfpm)
-    monkeypatch.setattr(pkg_utils, "run_cmd", fail_package)
+    monkeypatch.setattr(pkg_utils, "_run_package_child", fail_package)
     with (
         pytest.raises(ProcessExecutionError, match="simulated package failure"),
         _owned_binary_project(project, build, config) as owned,

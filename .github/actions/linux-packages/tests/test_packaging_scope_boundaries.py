@@ -141,7 +141,7 @@ def test_package_resolution_fails_before_deletion_or_nfpm(
     monkeypatch.setattr(pkg_utils, "ensure_nfpm", forbidden_nfpm)
     monkeypatch.setattr(
         pkg_utils,
-        "run_cmd",
+        "_run_package_child",
         lambda *_args, **_kwargs: pytest.fail("No child command is expected"),
     )
 

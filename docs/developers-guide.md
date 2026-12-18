@@ -4102,8 +4102,10 @@ keeps that source tree alive until its build and package children finish; only
 the allocated directory is cleaned, while inherited targets outside it are
 borrowed.
 
-`clone_packaging_project` removes stale clone-local `target` and `dist`
-outputs, validates the selected root, and freezes it on the cloned project.
+`clone_packaging_project` copies sources, validates the selected root, and
+freezes it on the cloned project. It preserves any copied output directories.
+`packaging_project_scope` then explicitly calls `_remove_cloned_outputs` to
+remove stale clone-local `target` and `dist` before yielding the project.
 Resolve `CARGO_TARGET_DIR` from the Cargo project's working directory. For
 example, if the cloned project is
 `target/pytest-integration/main/packaging-source-a1b2/rust-toy-app`, an
@@ -4172,9 +4174,13 @@ remains usable only while its target output survives, so retaining the record
 does not extend an owned scope's lifetime.
 
 Use the existing target helper names for private path calculation and
-validation. The default rustup lock path keeps one shared lock per user across
-workers; a caller can inject a lock path without changing the default identity
-or platform behaviour.
+validation. `build_release_artefacts` intentionally chooses the shared helper's
+default rustup lock at this fixture composition boundary. The helper derives
+its identity lazily from the inherited temporary directory and user ID, so
+workers within an invocation share it. Invocations with different temporary
+directories have different default identities. Direct users of the helper can
+supply `lock_path` when they need an explicit shared identity. The platform
+fallback remains the same.
 
 On platforms with `fcntl`, the rust-build-release smoke modules import the
 shared `serialized_toolchain_use` fixture. It holds that same lock through
@@ -4185,14 +4191,19 @@ preparation callback would deadlock. Pure discovery and ownership checks do not
 install toolchains and need no additional lock. The existing fallback without
 `fcntl` remains unchanged.
 
-`test_support/packaging_environment.py` combines captured Plumbum values,
-captured process values and frozen package inputs, in that precedence order. It
-returns a copied mapping and leaves all three inputs unchanged. Capture the
-process mapping at the fixture composition root. `PackagingEnvironment` groups
-its immutable snapshot with an executable lookup bound to the captured `PATH`.
-`package_project` copies the controls for the nFPM scope, preserving its
-provisioned `PATH` without changing the parent process. `PackagingRequest`
-groups package metadata and requested output formats.
+`test_support/packaging_environment.py` overlays frozen package inputs on
+explicitly captured controls and leaves both mappings unchanged. A fixture can
+combine Plumbum and fresh process values before capturing that mapping at its
+composition root. `PackagingEnvironment` groups its immutable snapshot with an
+executable lookup bound to the captured `PATH`. `package_project` copies only
+the explicitly captured controls for the nFPM scope, preserving its provisioned
+`PATH` without changing the parent process. It does not read or enter Plumbum's
+ambient environment. The native `run_package_child` boundary supplies the
+complete environment to `subprocess.Popen`, so Plumbum cannot reintroduce
+ambient-only values. Tool lookup uses the captured lookup callable; environment
+values stay out of command arguments and logs. A fixture needing Plumbum-only
+controls must capture them at its edge. `PackagingRequest` groups package
+metadata and requested output formats.
 
 The facade's `package_project(project, build, environment=..., request=...)`
 returns immediately for an empty format request. A nonempty request requires a
@@ -4240,8 +4251,11 @@ running a process. A zero status produces `AVAILABLE`; another status produces
 `ProcessTimedOut` produce `FAILED` with the original exception object. Other
 exceptions propagate. Packaging tests keep the runtime optional and include the
 result's diagnostic in their skip reasons, so absence, a nonzero status and a
-timeout or I/O failure remain distinguishable. The compatibility flag
-`HAS_PODMAN_RUNTIME` remains true only for `AVAILABLE`.
+timeout or I/O failure remain distinguishable. The module-scoped
+`require_deb_package_tools` and `require_rpm_package_tools` fixtures perform
+capability checks only when an integration test requests them. Importing the
+packaging helper performs no executable lookup or Podman process invocation.
+Unsupported platforms and missing host tools skip before probing the runtime.
 
 The facade wrappers `polythene_cmd`, `polythene_exec` and `polythene_rootfs`
 provide these operations to action-local fixtures.

@@ -145,6 +145,17 @@ class _ConsumerTools:
             return ""
         pytest.fail("The consumer invoked an unexpected external tool")
 
+    def package(
+        self,
+        project: pkg_utils.PackagingProject,
+        env: cabc.Mapping[str, str],
+        _lookup: cabc.Callable[[str], str | None],
+    ) -> str:
+        """Observe the explicit package-child transport using the same recorder."""
+        return self.run(
+            self.local["uv"]["run", project.package_script.as_posix()], env=env
+        )
+
 
 @contextlib.contextmanager
 def _available_nfpm(
@@ -200,6 +211,7 @@ def consumer_tools(
     tools = _ConsumerTools(consumer_project)
     monkeypatch.setattr(pkg_utils, "local", tools.local)
     monkeypatch.setattr(pkg_utils, "run_cmd", tools.run)
+    monkeypatch.setattr(pkg_utils, "_run_package_child", tools.package)
     monkeypatch.setattr(pkg_utils, "_toolchain_install_lock", contextlib.nullcontext)
     monkeypatch.setattr(pkg_utils, "ensure_nfpm", _available_nfpm)
     return tools

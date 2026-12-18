@@ -24,6 +24,7 @@ add_to_syspath(Path(__file__).resolve().parents[4])
 from test_support import nfpm_installation as _nfpm
 from test_support import packaging_targets as _targets
 from test_support import polythene_support as _polythene
+from test_support.packaging_commands import run_package_child as _run_package_child
 from test_support.packaging_environment import (
     PackagingEnvironment as PackagingEnvironment,
 )
@@ -93,10 +94,6 @@ def _probe_podman_runtime(
             run_cmd(local[executable]["info"], method="run", timeout=timeout).returncode
         ),
     )
-
-
-PODMAN_RUNTIME_RESULT: typ.Final = _probe_podman_runtime()
-HAS_PODMAN_RUNTIME: typ.Final[bool] = PODMAN_RUNTIME_RESULT.available
 
 
 def packaging_project(
@@ -201,7 +198,10 @@ def package_project(
     environment: PackagingEnvironment,
     request: PackagingRequest = DEFAULT_REQUEST,
 ) -> dict[str, Path]:
-    """Package the built project using its frozen external output root.
+    """Remove earlier package outputs, then package the built project.
+
+    Before running the child, remove existing .deb and .rpm outputs from
+    project.project_dir/dist for this package name.
 
     Parameters
     ----------
@@ -227,6 +227,8 @@ def package_project(
         A nonempty request has no frozen target root.
     ProcessExecutionError
         Packaging or nFPM provisioning fails; its checksum errors also propagate.
+    OSError
+        Tool lookup, output removal or creating the package child fails.
     typer.Exit
         A requested package output cannot be matched uniquely.
 
@@ -255,14 +257,10 @@ def package_project(
             env_vars = _package_input_variables(
                 target_root, build, PackagingRequest(config, tuple(ordered_formats))
             )
-            with local.env(**env_vars):
-                child_environment = _package_child_environment(
-                    local.env, process_environment, env_vars
-                )
-                run_cmd(
-                    local["uv"]["run", project.package_script.as_posix()],
-                    env=child_environment,
-                )
+            child_environment = _package_child_environment(
+                process_environment, env_vars
+            )
+            _run_package_child(project, child_environment, environment.find_executable)
 
         return _packaged_outputs(project.project_dir, config, ordered_formats)
 

@@ -182,8 +182,8 @@ def _assert_package_invocation(
     assert child_environment["CUSTOM_PROCESS_CONTROL"] == "preserved", (
         "Unrelated process controls must reach the package child"
     )
-    assert child_environment["CUSTOM_LOCAL_CONTROL"] == "retained", (
-        "Plumbum-only controls must reach the package child"
+    assert "CUSTOM_LOCAL_CONTROL" not in child_environment, (
+        "Uncaptured Plumbum controls must not reach the package child"
     )
 
 
@@ -207,9 +207,14 @@ def test_package_command_freezes_inputs_after_process_and_local_overrides(
     local_double = _Local(local_environment)
     calls: list[tuple[_Command, dict[str, str], Path]] = []
 
-    def fake_run_cmd(command: _Command, *, env: cabc.Mapping[str, str]) -> str:
+    def fake_package_child(
+        _project: pkg_utils.PackagingProject,
+        env: cabc.Mapping[str, str],
+        _lookup: cabc.Callable[[str], str | None],
+    ) -> str:
         """Record the explicit child environment and provide one package result."""
         assert local_double.directory == source, "Package child must use project cwd"
+        command = _Command(("uv", "run", project.package_script.as_posix()))
         calls.append((command, dict(env), local_double.directory))
         dist = source / "dist"
         dist.mkdir(exist_ok=True)
@@ -234,7 +239,7 @@ def test_package_command_freezes_inputs_after_process_and_local_overrides(
     monkeypatch.setattr(
         pkg_utils, "os", SimpleNamespace(environ=_ForbiddenAmbient()), raising=False
     )
-    monkeypatch.setattr(pkg_utils, "run_cmd", fake_run_cmd)
+    monkeypatch.setattr(pkg_utils, "_run_package_child", fake_package_child)
     monkeypatch.setattr(pkg_utils, "ensure_nfpm", fake_ensure_nfpm)
     process_before = process_environment.copy()
     local_before = local_environment.copy()
@@ -333,4 +338,52 @@ def test_polythene_facades_keep_rootfs_callbacks_isolated(tmp_path: Path) -> Non
     )
     assert second_handle.exec("true") == "second-tool", (
         "The second handle must use the second facade's callback"
+    )
+
+
+def test_package_child_ignores_later_ambient_environment_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Changing uncaptured ambient state cannot change the package child controls.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Source and frozen build-output paths for two identical package requests.
+    monkeypatch : pytest.MonkeyPatch
+        Injects a child observer and optional tool/output boundaries.
+    """
+    case = _package_case(tmp_path)
+    local_double = _Local({"AMBIENT_ONLY": "first"})
+    children: list[dict[str, str]] = []
+
+    def run_command(
+        _project: pkg_utils.PackagingProject,
+        env: cabc.Mapping[str, str],
+        _lookup: cabc.Callable[[str], str | None],
+    ) -> str:
+        """Observe the effective environment without executing a package child."""
+        children.append(dict(env))
+        return ""
+
+    @contextlib.contextmanager
+    def available_nfpm(*_args: object, **_kwargs: object) -> cabc.Iterator[Path]:
+        """Provide the optional tool without changing the environment."""
+        yield Path("nfpm")
+
+    monkeypatch.setattr(pkg_utils, "local", local_double)
+    monkeypatch.setattr(pkg_utils, "_run_package_child", run_command)
+    monkeypatch.setattr(pkg_utils, "ensure_nfpm", available_nfpm)
+    monkeypatch.setattr(pkg_utils, "_packaged_outputs", lambda *_args: {})
+    environment = pkg_utils.PackagingEnvironment(
+        {"PATH": "captured-tools"},
+        lambda _name: "nfpm",
+    )
+    for value in ("first", "second"):
+        local_double.env["AMBIENT_ONLY"] = value
+        pkg_utils.package_project(case.project, case.build, environment=environment)
+    assert len(children) == 2, "Both package requests must reach the child boundary"
+    assert children[0] == children[1], "Ambient changes must not affect child controls"
+    assert "AMBIENT_ONLY" not in children[0], (
+        "Only captured controls may reach the child"
     )

@@ -5,16 +5,19 @@ from __future__ import annotations
 import functools
 import os
 import shutil
+import sys
 import typing as typ
 from pathlib import Path
 
 import pytest
+from _packaging_prerequisites import require_package_tools
 from _packaging_utils import (
     DEFAULT_CONFIG,
     DEFAULT_TARGET,
     BuildArtefacts,
     PackagingConfig,
     PackagingProject,
+    _probe_podman_runtime,
     build_release_artefacts,
     package_project,
     packaging_project,
@@ -132,4 +135,26 @@ def packaged_artefacts(
             functools.partial(shutil.which, path=process_environment.get("PATH", "")),
         ),
         request=PackagingRequest(packaging_config, ("deb", "rpm")),
+    )
+
+
+@pytest.fixture(scope="module")
+def require_deb_package_tools() -> None:
+    """Skip Debian integration work when its optional host tools are unavailable."""
+    require_package_tools(
+        ("dpkg-deb", "uv"),
+        platform=sys.platform,
+        find_executable=shutil.which,
+        probe_runtime=_probe_podman_runtime,
+    )
+
+
+@pytest.fixture(scope="module")
+def require_rpm_package_tools() -> None:
+    """Skip RPM integration work when its optional host tools are unavailable."""
+    require_package_tools(
+        ("uv",),
+        platform=sys.platform,
+        find_executable=shutil.which,
+        probe_runtime=_probe_podman_runtime,
     )

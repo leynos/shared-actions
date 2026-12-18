@@ -49,20 +49,20 @@ def clone_packaging_project(
     ValueError
         The selected target is drive-relative or resolves under /tmp.
     OSError
-        Source copying or removal of stale clone-local outputs fails.
+        Copying source files or validating the selected target fails.
 
     Notes
     -----
     The caller owns clone_root until every build/package child has finished.
-    Existing target and dist children of the fresh clone are removed. A target
-    outside that owned scope is borrowed and can be retained safely afterwards.
+    Existing target and dist children are copied unchanged. A target outside
+    that owned scope is borrowed and can be retained safely afterwards.
     Validation resolves symlinks without allocating the selected target.
 
     Examples
     --------
     Using inherited_target="/cache/shared" freezes /cache/shared even when the
-    new clone is under /repo/owned/project. Removing the owned clone leaves
-    that borrowed cache available for subsequent callers.
+    new clone is under /repo/owned/project. The copied source outputs remain
+    available until the caller explicitly removes them.
     """
     destination = clone_root / project.project_dir.name
     shutil.copytree(
@@ -71,17 +71,21 @@ def clone_packaging_project(
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns(".cache", ".uv-cache"),
     )
+    target_root = _effective_target_root(destination, inherited_target)
+    _validate_target_root(target_root)
+    return dc.replace(project, project_dir=destination, target_root=target_root)
+
+
+def _remove_cloned_outputs(project: PackagingProject) -> None:
+    """Remove copied target and dist outputs from the cloned project only."""
     for leftover in ("target", "dist"):
-        stale_path = destination / leftover
+        stale_path = project.project_dir / leftover
         if not stale_path.exists():
             continue
         if stale_path.is_dir():
             shutil.rmtree(stale_path)
         else:
             stale_path.unlink()
-    target_root = _effective_target_root(destination, inherited_target)
-    _validate_target_root(target_root)
-    return dc.replace(project, project_dir=destination, target_root=target_root)
 
 
 @contextlib.contextmanager
@@ -134,7 +138,11 @@ def packaging_project_scope(
     )
     owned = Path(temporary.name)
     try:
-        yield clone_packaging_project(owned, project, inherited_target=inherited_target)
+        cloned = clone_packaging_project(
+            owned, project, inherited_target=inherited_target
+        )
+        _remove_cloned_outputs(cloned)
+        yield cloned
     finally:
         _cleanup_owned_source(temporary.cleanup)
 

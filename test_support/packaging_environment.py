@@ -22,7 +22,7 @@ class PackagingEnvironment:
     process_environment : Mapping[str, str]
         Process controls copied into an immutable snapshot.
     find_executable : Callable[[str], str or None]
-        Resolve nFPM from the composition root's captured PATH.
+        Resolve package tools from the composition root's captured PATH.
     """
 
     process_environment: cabc.Mapping[str, str]
@@ -58,13 +58,11 @@ def _package_input_variables(
 
 
 def _package_child_environment(
-    plumbum_environment: cabc.Mapping[str, str],
     process_environment: cabc.Mapping[str, str],
     frozen_inputs: cabc.Mapping[str, str],
 ) -> dict[str, str]:
-    """Merge Plumbum, process and frozen inputs in that precedence order."""
+    """Overlay frozen package inputs on the explicitly captured process controls."""
     return {
-        **{key: str(value) for key, value in plumbum_environment.items()},
         **{key: str(value) for key, value in process_environment.items()},
         **{key: str(value) for key, value in frozen_inputs.items()},
     }

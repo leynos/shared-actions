@@ -18,6 +18,15 @@ if typ.TYPE_CHECKING:
     import pytest
 
 
+class _ForbiddenAmbient:
+    """Reject every attempted read of an ambient process environment."""
+
+    def __iter__(self) -> typ.NoReturn:
+        """Fail if the package boundary tries to merge ambient values."""
+        message = "package_project must use its injected process environment"
+        raise AssertionError(message)
+
+
 class _Command:
     """Represent a command without invoking or resolving an external tool."""
 
@@ -145,6 +154,39 @@ def _inherited_environments(
     return process_environment, local_environment
 
 
+def _assert_package_invocation(
+    case: _PackageCase, calls: list[tuple[_Command, dict[str, str], Path]]
+) -> None:
+    """Check the recorded child invocation and environment precedence."""
+    project = case.project
+    source = project.project_dir
+    frozen_inputs = case.frozen_inputs
+    assert len(calls) == 1, "A package request must execute exactly one package child"
+    command, child_environment, child_cwd = calls[0]
+    assert command.argv == ("uv", "run", project.package_script.as_posix()), (
+        "Package invocation arguments must remain unchanged"
+    )
+    assert child_cwd == source, "Package execution must stay in the source directory"
+    assert all(
+        child_environment[key] == value for key, value in frozen_inputs.items()
+    ), "Every frozen package input must override process and Plumbum values"
+    assert child_environment["PATH"] == "nfpm-tools:process-path", (
+        "The scoped nFPM path must retain the inherited process PATH"
+    )
+    assert child_environment["RUSTC_WRAPPER"] == "process-wrapper", (
+        "The fresh process wrapper must override the stale Plumbum snapshot"
+    )
+    assert child_environment["RUSTDOC"] == "process-rustdoc", (
+        "The fresh process rustdoc must override the stale Plumbum snapshot"
+    )
+    assert child_environment["CUSTOM_PROCESS_CONTROL"] == "preserved", (
+        "Unrelated process controls must reach the package child"
+    )
+    assert child_environment["CUSTOM_LOCAL_CONTROL"] == "retained", (
+        "Plumbum-only controls must reach the package child"
+    )
+
+
 def test_package_command_freezes_inputs_after_process_and_local_overrides(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -176,82 +218,89 @@ def test_package_command_freezes_inputs_after_process_and_local_overrides(
         return ""
 
     @contextlib.contextmanager
-    def fake_ensure_nfpm(_project_dir: Path, _version: object) -> cabc.Iterator[Path]:
+    def fake_ensure_nfpm(
+        _project_dir: Path,
+        _version: object,
+        *,
+        process_environment: dict[str, str],
+        find_executable: cabc.Callable[[str], str | None],
+    ) -> cabc.Iterator[Path]:
         """Expose nFPM's scoped process PATH to the child invocation."""
+        assert find_executable("nfpm") is None, "The injected lookup must reach nFPM"
         with _nfpm_path_scope(process_environment, "nfpm-tools:process-path"):
             yield Path("nfpm")
 
     monkeypatch.setattr(pkg_utils, "local", local_double)
-    monkeypatch.setattr(pkg_utils, "os", SimpleNamespace(environ=process_environment))
+    monkeypatch.setattr(
+        pkg_utils, "os", SimpleNamespace(environ=_ForbiddenAmbient()), raising=False
+    )
     monkeypatch.setattr(pkg_utils, "run_cmd", fake_run_cmd)
     monkeypatch.setattr(pkg_utils, "ensure_nfpm", fake_ensure_nfpm)
     process_before = process_environment.copy()
     local_before = local_environment.copy()
 
-    packages = pkg_utils.package_project(project, build, config=config)
+    packages = pkg_utils.package_project(
+        project,
+        build,
+        environment=pkg_utils.PackagingEnvironment(
+            process_environment,
+            lambda _name: None,
+        ),
+        request=pkg_utils.PackagingRequest(config),
+    )
 
     assert packages["deb"].read_bytes() == b"package", (
         "Package lookup must find the output created by the child"
     )
-    assert len(calls) == 1, "A package request must execute exactly one package child"
-    command, child_environment, child_cwd = calls[0]
-    assert command.argv == ("uv", "run", project.package_script.as_posix()), (
-        "Package invocation arguments must remain unchanged"
-    )
-    assert child_cwd == source, "Package execution must stay in the source directory"
-    assert all(
-        child_environment[key] == value for key, value in frozen_inputs.items()
-    ), "Every frozen package input must override process and Plumbum values"
-    assert child_environment["PATH"] == "nfpm-tools:process-path", (
-        "The scoped nFPM path must retain the inherited process PATH"
-    )
-    assert child_environment["RUSTC_WRAPPER"] == "process-wrapper", (
-        "The fresh process wrapper must override the stale Plumbum snapshot"
-    )
-    assert child_environment["RUSTDOC"] == "process-rustdoc", (
-        "The fresh process rustdoc must override the stale Plumbum snapshot"
-    )
-    assert child_environment["CUSTOM_PROCESS_CONTROL"] == "preserved", (
-        "Unrelated process controls must reach the package child"
-    )
-    assert child_environment["CUSTOM_LOCAL_CONTROL"] == "retained", (
-        "Plumbum-only controls must reach the package child"
-    )
+    _assert_package_invocation(case, calls)
     assert process_environment == process_before, "The nFPM PATH scope must unwind"
     assert local_double.env == local_before, "The Plumbum input scope must unwind"
 
 
-def test_polythene_rootfs_handle_keeps_late_bound_exec_seam(
+def test_polythene_rootfs_handle_keeps_explicit_exec_dependency(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A rootfs handle resolves the current facade function after construction.
+    """A constructed handle keeps its explicitly supplied execution dependency.
 
     Parameters
     ----------
     tmp_path : Path
-        Provides a synthetic store and exported root path.
+        Synthetic store and exported root path.
     monkeypatch : pytest.MonkeyPatch
-        Replaces the module-level execution callback after handle construction.
+        Replaces an unrelated facade attribute to expose accidental global lookup.
     """
-    handle = pkg_utils.PolytheneRootfs(
-        command=("polythene",), uid="sample", store=tmp_path
-    )
-    assert handle.root == tmp_path / "sample", "Root must use the store and UID"
     observed: list[tuple[object, ...]] = []
 
-    def replacement(*arguments: object) -> str:
-        """Capture the replacement callback invocation and return its result."""
-        observed.append(arguments)
-        return "replacement"
+    def run_tool(arguments: cabc.Sequence[str | Path]) -> str:
+        """Record the explicit invocation and return its result."""
+        observed.append(tuple(arguments))
+        return "captured"
 
-    monkeypatch.setattr(pkg_utils, "polythene_exec", replacement)
-
-    assert handle.exec("true") == "replacement", (
-        "The handle must use the current facade execution callback"
+    facade = make_polythene_facade(
+        _Dependencies(
+            run_tool_command=run_tool,
+            refresh_registry_image=lambda _image: None,
+        )
     )
-    assert observed == [(("polythene",), "sample", tmp_path.as_posix(), "true")], (
-        "The callback must receive command, UID, store and child arguments"
+    handle = facade.rootfs_type(command=("polythene",), uid="sample", store=tmp_path)
+    assert handle.root == tmp_path / "sample", "Root must use the store and UID"
+    monkeypatch.setattr(pkg_utils, "polythene_exec", lambda *_args: "replacement")
+    assert handle.exec("true") == "captured", (
+        "The captured dependency must remain bound"
     )
+    assert observed == [
+        (
+            "uv",
+            "run",
+            "polythene",
+            "exec",
+            "sample",
+            "--store",
+            tmp_path.as_posix(),
+            "--",
+            "true",
+        )
+    ], "The callback must receive command, UID, store and child arguments"
 
 
 def test_polythene_facades_keep_rootfs_callbacks_isolated(tmp_path: Path) -> None:
@@ -263,19 +312,15 @@ def test_polythene_facades_keep_rootfs_callbacks_isolated(tmp_path: Path) -> Non
         Temporary store shared by independent handles.
     """
     first = _Dependencies(
-        command=lambda *_args: "first-command",
-        execute=lambda *_args: "first-execute",
         run_tool_command=lambda _args: "first-tool",
         refresh_registry_image=lambda _image: None,
     )
     second = _Dependencies(
-        command=lambda *_args: "second-command",
-        execute=lambda *_args: "second-execute",
         run_tool_command=lambda _args: "second-tool",
         refresh_registry_image=lambda _image: None,
     )
-    first_facade = make_polythene_facade(lambda: first)
-    second_facade = make_polythene_facade(lambda: second)
+    first_facade = make_polythene_facade(first)
+    second_facade = make_polythene_facade(second)
     first_handle = first_facade.rootfs_type(
         command=("polythene",), uid="first", store=tmp_path
     )
@@ -283,9 +328,9 @@ def test_polythene_facades_keep_rootfs_callbacks_isolated(tmp_path: Path) -> Non
         command=("polythene",), uid="second", store=tmp_path
     )
 
-    assert first_handle.exec("true") == "first-execute", (
+    assert first_handle.exec("true") == "first-tool", (
         "The first handle must use the first facade's callback"
     )
-    assert second_handle.exec("true") == "second-execute", (
+    assert second_handle.exec("true") == "second-tool", (
         "The second handle must use the second facade's callback"
     )

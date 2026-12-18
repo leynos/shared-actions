@@ -148,7 +148,7 @@ class _ConsumerTools:
 
 @contextlib.contextmanager
 def _available_nfpm(
-    project_dir: Path, _version: str | cabc.Callable[[], str]
+    project_dir: Path, _version: str | cabc.Callable[[], str], **_dependencies: object
 ) -> cabc.Iterator[Path]:
     """Supply the packaging prerequisite without installing tools or changing PATH."""
     yield project_dir / "nfpm"
@@ -338,7 +338,15 @@ def test_package_consumer_reads_binary_from_frozen_external_root(
     before = dict(os.environ)
     child_before = consumer_tools.local.env.copy()
 
-    packages = pkg_utils.package_project(consumer_project, build, config=config)
+    packages = pkg_utils.package_project(
+        consumer_project,
+        build,
+        environment=pkg_utils.PackagingEnvironment(
+            dict(os.environ),
+            lambda _name: "nfpm",
+        ),
+        request=pkg_utils.PackagingRequest(config),
+    )
 
     child = consumer_tools.calls[-1]
     assert child.argv == ("uv", "run", consumer_project.package_script.as_posix()), (

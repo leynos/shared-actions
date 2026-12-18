@@ -94,11 +94,32 @@ DEFAULT_CONFIG: typ.Final[PackagingConfig] = PackagingConfig(
     release="1",
 )
 
+
+@dc.dataclass(frozen=True, slots=True)
+class PackagingRequest:
+    """Package metadata and output formats for one packaging operation.
+
+    Parameters
+    ----------
+    config : PackagingConfig, optional
+        Metadata used by both the package child and output discovery.
+    formats : tuple[str, ...], optional
+        Requested formats, normalized by the package execution boundary.
+    """
+
+    config: PackagingConfig = DEFAULT_CONFIG
+    formats: tuple[str, ...] = ("deb",)
+
+
+DEFAULT_REQUEST: typ.Final[PackagingRequest] = PackagingRequest()
+
 __all__ = [
     "DEFAULT_CONFIG",
+    "DEFAULT_REQUEST",
     "DEFAULT_TARGET",
     "BuildArtefacts",
     "Command",
     "PackagingConfig",
     "PackagingProject",
+    "PackagingRequest",
 ]

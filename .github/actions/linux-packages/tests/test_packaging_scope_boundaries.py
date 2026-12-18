@@ -145,11 +145,22 @@ def test_package_resolution_fails_before_deletion_or_nfpm(
         lambda *_args, **_kwargs: pytest.fail("No child command is expected"),
     )
 
-    assert pkg_utils.package_project(project, build, formats=("", "  ")) == {}, (
-        "An empty format request must remain a no-op without a frozen root"
-    )
+    assert (
+        pkg_utils.package_project(
+            project,
+            build,
+            environment=pkg_utils.PackagingEnvironment({}, lambda _name: None),
+            request=pkg_utils.PackagingRequest(formats=("", "  ")),
+        )
+        == {}
+    ), "An empty format request must remain a no-op without a frozen root"
     with pytest.raises(ValueError, match="before resolving their target root"):
-        pkg_utils.package_project(project, build, formats=("deb",))
+        pkg_utils.package_project(
+            project,
+            build,
+            environment=pkg_utils.PackagingEnvironment({}, lambda _name: None),
+            request=pkg_utils.PackagingRequest(formats=("deb",)),
+        )
     assert prior.read_bytes() == b"previous result", (
         "Root validation must precede deletion of previous packages"
     )

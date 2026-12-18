@@ -226,7 +226,7 @@ def run_script(
 
 
 _packaging_utils = _import_packaging_utils()
-BASE_PROJECT = _packaging_utils.packaging_project()
+BASE_PROJECT = _packaging_utils.packaging_project(process_environment=dict(os.environ))
 TOOLCHAIN_VERSION = (
     (Path(__file__).resolve().parents[1] / "TOOLCHAIN_VERSION")
     .read_text(encoding="utf-8")

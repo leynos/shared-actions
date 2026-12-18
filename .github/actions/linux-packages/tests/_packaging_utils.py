@@ -1,14 +1,14 @@
 """Compose packaging fixtures for Linux package and Rust release tests.
 
 Delegate to test_support.nfpm_installation and test_support.packaging_targets.
-Bind test_support.polythene_support via test_support.polythene_facade to retain
-the action-local PolytheneRootfs, polythene_cmd, polythene_exec and polythene_rootfs.
+Bind Polythene wrappers to captured command and refresh callbacks. Fixture
+composition roots supply process controls and executable lookup explicitly.
 """
 
 from __future__ import annotations
 
 import contextlib
-import os
+import functools
 import shutil
 import sys
 import typing as typ
@@ -25,8 +25,13 @@ from test_support import nfpm_installation as _nfpm
 from test_support import packaging_targets as _targets
 from test_support import polythene_support as _polythene
 from test_support.packaging_environment import (
-    _package_child_environment,
+    PackagingEnvironment as PackagingEnvironment,
 )
+from test_support.packaging_environment import (
+    _package_child_environment,
+    _package_input_variables,
+)
+from test_support.packaging_records import DEFAULT_REQUEST, PackagingRequest
 from test_support.polythene_facade import _Dependencies as _PolytheneDependencies
 from test_support.polythene_facade import make_polythene_facade
 from test_support.polythene_support import (
@@ -38,8 +43,6 @@ ChecksumManifestEntryMissingError = _nfpm.ChecksumManifestEntryMissingError
 ChecksumMismatchError = _nfpm.ChecksumMismatchError
 ChecksumReadError = _nfpm.ChecksumReadError
 _selected_nfpm_version = _nfpm._selected_nfpm_version
-_nfpm_asset_name = _nfpm._nfpm_asset_name
-_verify_nfpm_archive = _nfpm._verify_nfpm_archive
 DEFAULT_CONFIG = _targets.DEFAULT_CONFIG
 DEFAULT_TARGET = _targets.DEFAULT_TARGET
 BuildArtefacts = _targets.BuildArtefacts
@@ -49,14 +52,10 @@ PackagingProject = _targets.PackagingProject
 _build_child_environment = _targets._build_child_environment
 _built_binary_path = _targets._built_binary_path
 _effective_target_root = _targets._effective_target_root
-_normalized_package_formats = _targets._normalized_package_formats
 _project_target_root = _targets._project_target_root
 _reject_drive_relative_target = _targets._reject_drive_relative_target
-_remove_previous_packages = _targets._remove_previous_packages
-_resolve_man_page = _targets._resolve_man_page
 _toolchain_install_lock = _targets._toolchain_install_lock
 _validate_target_root = _targets._validate_target_root
-clone_packaging_project = _targets.clone_packaging_project
 packaging_project_scope = _targets.packaging_project_scope
 
 if typ.TYPE_CHECKING:
@@ -97,8 +96,15 @@ def _podman_runtime_available(timeout: float = 5.0) -> bool:
 HAS_PODMAN_RUNTIME: typ.Final[bool] = _podman_runtime_available()
 
 
-def packaging_project() -> PackagingProject:
+def packaging_project(
+    *, process_environment: cabc.Mapping[str, str]
+) -> PackagingProject:
     """Compose packaging sources and their lazy release-selection dependency.
+
+    Parameters
+    ----------
+    process_environment : Mapping[str, str]
+        Captured controls copied into the lazy release-selection provider.
 
     Returns
     -------
@@ -106,10 +112,11 @@ def packaging_project() -> PackagingProject:
         Uncloned sources with a lazy NFPM provider and no frozen target root.
         Keep a cloned source scope alive while building or packaging.
     """
+    environment = dict(process_environment)
     return _targets._packaging_project(
         Path(__file__).resolve(),
         DEFAULT_POLYTHENE_COMMAND,
-        nfpm_version_provider=lambda: _selected_nfpm_version("v2.44.1", os.environ),
+        nfpm_version_provider=lambda: _selected_nfpm_version("v2.44.1", environment),
     )
 
 
@@ -153,8 +160,8 @@ def build_release_artefacts(
 
     Examples
     --------
-    Given captured compiler controls, the build child receives them plus the
-    frozen ``project.target_root`` used for compilation and lookup.
+    ``environment={"RUSTDOC": "managed-rustdoc"}`` forwards the documentation
+    wrapper while selecting the project's frozen root.
     """
     target_root = _project_target_root(project)
     with local.cwd(project.project_dir):
@@ -180,7 +187,7 @@ def build_release_artefacts(
                     container_engine="podman",
                 ),
             )
-        man_src = _resolve_man_page(target_root, target, config)
+        man_src = _targets._resolve_man_page(target_root, target, config)
     return BuildArtefacts(target=target, man_page=man_src)
 
 
@@ -188,8 +195,8 @@ def package_project(
     project: PackagingProject,
     build: BuildArtefacts,
     *,
-    config: PackagingConfig = DEFAULT_CONFIG,
-    formats: typ.Iterable[str] = ("deb",),
+    environment: PackagingEnvironment,
+    request: PackagingRequest = DEFAULT_REQUEST,
 ) -> dict[str, Path]:
     """Package the built project using its frozen external output root.
 
@@ -199,11 +206,11 @@ def package_project(
         Clone with a validated root. Keep its source scope alive through use.
     build : BuildArtefacts
         Target triple and generated man page from the completed build.
-    config : PackagingConfig, optional
-        Package metadata used by the child script and output lookup.
-    formats : Iterable[str], optional
-        Requested formats; blank entries are dropped and values are
-        normalized and deduplicated in first-seen order.
+    environment : PackagingEnvironment
+        Immutable process controls and executable lookup supplied by the fixture.
+    request : PackagingRequest, optional
+        Package metadata and formats; blank formats are dropped and duplicates
+        are removed in first-seen order.
 
     Returns
     -------
@@ -222,35 +229,32 @@ def package_project(
 
     Examples
     --------
-    ``formats=(" DEB ", "deb")`` requests one deb package and returns its path
-    under the ``"deb"`` key.
+    ``PackagingRequest(formats=(" DEB ", "deb"))`` requests one deb package
+    and returns its path under the ``"deb"`` key.
     """
-    ordered_formats = _normalized_package_formats(formats)
+    ordered_formats = _targets._normalized_package_formats(request.formats)
     if not ordered_formats:
         return {}
     target_root = _project_target_root(project)
 
+    process_environment = dict(environment.process_environment)
+    config = request.config
     with local.cwd(project.project_dir):
-        _remove_previous_packages(project.project_dir, config)
+        _targets._remove_previous_packages(project.project_dir, config)
         provider = project.nfpm_version_provider
         version = _nfpm._default_nfpm_version if provider is None else provider
-        with ensure_nfpm(project.project_dir, version):
-            env_vars = {
-                "INPUT_PACKAGE_NAME": config.name,
-                "INPUT_BIN_NAME": config.bin_name,
-                "INPUT_TARGET": build.target,
-                "INPUT_VERSION": config.version,
-                "INPUT_RELEASE": config.release,
-                "INPUT_FORMATS": "\n".join(ordered_formats),
-                "INPUT_MAN_PATHS": build.man_page.as_posix(),
-                "INPUT_MAN_SECTION": "1",
-                "INPUT_BINARY_DIR": str(target_root),
-                "INPUT_OUTDIR": "dist",
-                "INPUT_CONFIG_PATH": "dist/nfpm.yaml",
-            }
+        with ensure_nfpm(
+            project.project_dir,
+            version,
+            process_environment=process_environment,
+            find_executable=environment.find_executable,
+        ):
+            env_vars = _package_input_variables(
+                target_root, build, PackagingRequest(config, tuple(ordered_formats))
+            )
             with local.env(**env_vars):
                 child_environment = _package_child_environment(
-                    local.env, os.environ, env_vars
+                    local.env, process_environment, env_vars
                 )
                 run_cmd(
                     local["uv"]["run", project.package_script.as_posix()],
@@ -260,51 +264,57 @@ def package_project(
         return _packaged_outputs(project.project_dir, config, ordered_formats)
 
 
-def _refresh_registry_image(image: str) -> None:
+def _refresh_registry_image(image: str, *, runner: cabc.Callable[..., str]) -> None:
     """Refresh an image through the facade's current command dependencies."""
-    run_cmd(local["podman"]["pull", image])
+    runner(local["podman"]["pull", image])
 
 
 def _packaged_outputs(
     project_dir: Path, config: PackagingConfig, formats: typ.Iterable[str]
 ) -> dict[str, Path]:
-    """Use the facade's artifact matcher for the requested package outputs."""
+    """Use the facade's artefact matcher for the requested package outputs."""
     return _targets._packaged_outputs(
         project_dir, config, formats, matcher=unique_match
     )
 
 
-def _run_tool_command(arguments: cabc.Sequence[str | Path]) -> str:
-    """Build commands using the facade's current tool and runner dependencies."""
+def _run_tool_command(
+    arguments: cabc.Sequence[str | Path], *, runner: cabc.Callable[..., str]
+) -> str:
+    """Execute command words using the explicitly supplied runner."""
     executable, *args = arguments
-    return run_cmd(local[str(executable)][tuple(args)])
+    return runner(local[str(executable)][tuple(args)])
 
 
 def _read_nfpm_checksums(checks_url: str, sums_path: Path) -> str:
     """Read checksums through the facade's current command dependencies."""
     return _nfpm._read_nfpm_checksums(
-        checks_url, sums_path, run_command=_run_tool_command
+        checks_url,
+        sums_path,
+        run_command=functools.partial(_run_tool_command, runner=run_cmd),
     )
 
 
 def _install_nfpm_release(nfpm_path: Path, version: str, asset: str) -> None:
     """Install the selected release through the facade's current command runner."""
     _nfpm._install_nfpm_release(
-        nfpm_path, version, asset, run_command=_run_tool_command
+        nfpm_path,
+        version,
+        asset,
+        run_command=functools.partial(_run_tool_command, runner=run_cmd),
     )
 
 
-@contextlib.contextmanager
-def _nfpm_path_scope(tools_dir: Path) -> typ.Iterator[None]:
-    """Scope PATH through the facade's current environment dependency."""
-    with _nfpm._nfpm_path_scope(tools_dir, os.environ):
-        yield
+_nfpm_path_scope = _nfpm._nfpm_path_scope
 
 
 @contextlib.contextmanager
 def ensure_nfpm(
     project_dir: Path,
     version: str | cabc.Callable[[], str] = _nfpm._default_nfpm_version,
+    *,
+    process_environment: cabc.MutableMapping[str, str],
+    find_executable: cabc.Callable[[str], str | None],
 ) -> typ.Iterator[Path]:
     """Keep an NFPM executable available for the duration of a context.
 
@@ -315,6 +325,10 @@ def ensure_nfpm(
     version : str or Callable[[], str], optional
         Release or lazy provider, defaulting to the pinned v2.44.1 release.
         Providers run only when an executable must be provisioned.
+    process_environment : MutableMapping[str, str]
+        Explicit tool PATH mapping, restored when the scope exits.
+    find_executable : Callable[[str], str or None]
+        Resolve nFPM using the composition root's captured PATH.
 
     Yields
     ------
@@ -324,26 +338,18 @@ def ensure_nfpm(
     Raises
     ------
     ChecksumDownloadError, ChecksumReadError
-        The release checksum manifest cannot be downloaded or read.
+        Manifest download or reading fails.
     ChecksumManifestEntryMissingError, ChecksumMismatchError
-        The archive is missing from its manifest or has a different digest.
-    ProcessExecutionError
-        Archive download, extraction or installation fails.
-    OSError
-        Required filesystem operations fail.
-
-    Notes
-    -----
-    Existing executables bypass provisioning. Downloads are removed before
-    yielding; installed tools persist. PATH is restored on every context exit.
+        The archive is missing from its manifest or its digest differs.
+    ProcessExecutionError, OSError
+        Tool execution or filesystem operations fail.
 
     Examples
     --------
-    In ``with ensure_nfpm(project_dir) as executable``, executable names the
-    available tool. Pass a lazy version provider from the fixture composition
-    root to select NFPM_VERSION; the scope restores the original PATH on exit.
+    ``ensure_nfpm(project_dir, process_environment=env, find_executable=lookup)``
+    yields the available tool and restores ``env`` on context exit.
     """
-    existing = shutil.which("nfpm")
+    existing = find_executable("nfpm")
     if existing is not None:
         yield Path(existing)
         return
@@ -355,45 +361,22 @@ def ensure_nfpm(
             version = version()
         host_arch = run_cmd(local["uname"]["-m"]).strip()
         host_os = run_cmd(local["uname"]["-s"]).strip()
-        asset = _nfpm_asset_name(version, host_os=host_os, host_arch=host_arch)
+        asset = _nfpm._nfpm_asset_name(version, host_os=host_os, host_arch=host_arch)
         tools_dir.mkdir(parents=True, exist_ok=True)
         _install_nfpm_release(nfpm_path, version, asset)
 
-    with _nfpm_path_scope(tools_dir):
+    with _nfpm_path_scope(tools_dir, process_environment):
         yield nfpm_path
 
 
-__all__ = sorted(
-    [
-        *_targets.__all__,
-        *_nfpm.__all__,
-        *_polythene.__all__,
-        "build_release_artefacts",
-        "deb_arch_for_target",
-        "HAS_PODMAN_RUNTIME",
-        "ensure_nfpm",
-        "package_project",
-        "packaging_project",
-        "polythene_cmd",
-        "polythene_exec",
-        "polythene_rootfs",
-        "PolytheneRootfs",
-    ],
-    key=str.casefold,
-)
-
-
-def _polythene_dependencies() -> _PolytheneDependencies:
-    """Resolve Polythene callbacks from the current facade globals."""
-    return _PolytheneDependencies(
-        command=polythene_cmd,
-        execute=polythene_exec,
-        run_tool_command=_run_tool_command,
-        refresh_registry_image=_refresh_registry_image,
+_polythene_facade = make_polythene_facade(
+    _PolytheneDependencies(
+        run_tool_command=functools.partial(_run_tool_command, runner=run_cmd),
+        refresh_registry_image=functools.partial(
+            _refresh_registry_image, runner=run_cmd
+        ),
     )
-
-
-_polythene_facade = make_polythene_facade(_polythene_dependencies)
+)
 PolytheneRootfs = _polythene_facade.rootfs_type
 polythene_cmd = _polythene_facade.command
 polythene_exec = _polythene_facade.execute

@@ -11,7 +11,6 @@ import contextlib
 import dataclasses as dc
 import hashlib
 import os
-import types
 import typing as typ
 
 import _packaging_utils as pkg_utils
@@ -34,6 +33,37 @@ class _InstallerRig:
     monkeypatch: pytest.MonkeyPatch
     environment: dict[str, str]
     calls: list[list[str]] = dc.field(default_factory=list)
+
+    @staticmethod
+    def find_executable(_name: str) -> str | None:
+        """Model an NFPM executable that is absent from the host PATH."""
+        return None
+
+    def ensure_nfpm(
+        self,
+        project_dir: Path,
+        version: str | cabc.Callable[[], str] = DEFAULT_VERSION,
+    ) -> contextlib.AbstractContextManager[Path]:
+        """Create an NFPM scope with this fixture's explicit dependencies.
+
+        Parameters
+        ----------
+        project_dir : Path
+            Project directory used for the retained NFPM executable.
+        version : str or Callable, optional
+            Concrete release or lazy release provider.
+
+        Returns
+        -------
+        AbstractContextManager[Path]
+            Scope yielding the available executable and restoring PATH.
+        """
+        return pkg_utils.ensure_nfpm(
+            project_dir,
+            version,
+            process_environment=self.environment,
+            find_executable=self.find_executable,
+        )
 
     def stub_downloads(
         self, *, checksum_text: str | None = None, fail_checksums: bool = False
@@ -69,10 +99,6 @@ def installer(monkeypatch: pytest.MonkeyPatch) -> cabc.Iterator[_InstallerRig]:
     """
     parent_values = os.environ.get("PATH"), os.environ.get("NFPM_VERSION")
     environment = {"PATH": ORIGINAL_PATH}
-    monkeypatch.setattr(pkg_utils, "os", types.SimpleNamespace(environ=environment))
-    monkeypatch.setattr(
-        pkg_utils, "shutil", types.SimpleNamespace(which=lambda _name: None)
-    )
     monkeypatch.setattr(pkg_utils, "local", _FakeLocal())
     rig = _InstallerRig(monkeypatch, environment)
     rig.stub_downloads()
@@ -100,7 +126,7 @@ def test_ensure_nfpm_raises_when_checksum_download_fails(
     )
     with (
         pytest.raises(pkg_utils.ChecksumDownloadError) as raised,
-        pkg_utils.ensure_nfpm(tmp_path),
+        installer.ensure_nfpm(tmp_path),
     ):
         pass
     assert raised.value.url == checks_url, (
@@ -126,7 +152,7 @@ def test_ensure_nfpm_errors_when_checksum_entry_missing(
     installer.stub_downloads(checksum_text="deadbeef  other_asset.tar.gz\n")
     with (
         pytest.raises(pkg_utils.ChecksumManifestEntryMissingError) as raised,
-        pkg_utils.ensure_nfpm(tmp_path),
+        installer.ensure_nfpm(tmp_path),
     ):
         pass
     assert raised.value.asset == "nfpm_2.44.1_Linux_x86_64.tar.gz", (
@@ -181,7 +207,7 @@ def test_checksum_mismatch_prevents_archive_installation(
     installer.stub_downloads(checksum_text=f"{wrong_digest}  {asset}\n")
     with (
         pytest.raises(pkg_utils.ChecksumMismatchError) as raised,
-        pkg_utils.ensure_nfpm(tmp_path),
+        installer.ensure_nfpm(tmp_path),
     ):
         pass
     assert f"expected {wrong_digest}" in str(raised.value), (
@@ -218,7 +244,7 @@ def test_selected_version_controls_release_url_and_asset(
     installer.stub_downloads(checksum_text=f"{ARCHIVE_DIGEST}  {asset}\n")
     before = installer.environment.copy()
     tools = tmp_path / "dist" / ".tools"
-    with pkg_utils.ensure_nfpm(
+    with installer.ensure_nfpm(
         tmp_path,
         lambda: pkg_utils._selected_nfpm_version(
             DEFAULT_VERSION, installer.environment
@@ -268,7 +294,7 @@ def _exercise_path_scope(
     fail : bool
         Whether to raise after observing the scoped value.
     """
-    with pkg_utils._nfpm_path_scope(tools):
+    with pkg_utils._nfpm_path_scope(tools, environment):
         assert environment["PATH"] == expected, (
             "The active PATH must begin with the scoped tool directory"
         )
@@ -353,9 +379,12 @@ def test_ensure_nfpm_downloads_non_x86_64_asset(
         _FakeLocal(host_os=case.host_os, host_arch=case.host_arch),
     )
     installer.stub_downloads(checksum_text=f"{ARCHIVE_DIGEST}  {case.asset}\n")
-    with pkg_utils.ensure_nfpm(tmp_path):
+    with installer.ensure_nfpm(tmp_path):
         pass
-    expected_url = f"https://github.com/goreleaser/nfpm/releases/download/{DEFAULT_VERSION}/{case.asset}"
+    expected_url = (
+        f"https://github.com/goreleaser/nfpm/releases/download/"
+        f"{DEFAULT_VERSION}/{case.asset}"
+    )
     downloads = [command for command in installer.calls if command[0] == "curl"]
     assert [command[1] for command in downloads] == ["-fsSL", "-fsSL"], (
         "The installer must request the archive and checksum manifest"

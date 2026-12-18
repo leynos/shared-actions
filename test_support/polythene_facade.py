@@ -1,7 +1,7 @@
-"""Bind packaging wrappers to ``test_support.polythene_support``.
+"""Bind Polythene operations to immutable command dependencies.
 
-Add typed rootfs handles and lazy per-facade dependency lookup while preserving
-command, execution, tool-runner and registry-refresh seams for action tests.
+The facade owns wrapper construction; ``polythene_support`` owns rootfs
+process handling and temporary-store lifetime.
 """
 
 from __future__ import annotations
@@ -19,10 +19,8 @@ if typ.TYPE_CHECKING:
 
 @dc.dataclass(frozen=True, slots=True)
 class _Dependencies:
-    """Current command callbacks used by the packaging facade."""
+    """Immutable callbacks required by one Polythene facade."""
 
-    command: cabc.Callable[..., str]
-    execute: cabc.Callable[..., str]
     run_tool_command: cabc.Callable[[cabc.Sequence[str | Path]], str]
     refresh_registry_image: cabc.Callable[[str], None]
 
@@ -49,23 +47,19 @@ class _Execute(typ.Protocol):
 class PolytheneRootfs:
     """Descriptor for an exported rootfs owned by an active context.
 
-    Attributes
-    ----------
-    command : tuple[str, ...]
-        Executable and fixed Polythene options.
-    uid : str
-        Identifier returned by rootfs pull.
-    store : Path
-        Temporary store, valid only while its context is active.
-
     Parameters
     ----------
     command : tuple[str, ...]
         Executable and fixed options for Polythene.
     uid : str
-        Identifier returned by the rootfs pull operation.
+        Identifier returned by rootfs pull.
     store : Path
         Temporary store owned by the active rootfs context.
+
+    Examples
+    --------
+    A handle yielded by ``facade.rootfs(...)`` runs ``handle.exec("true")``
+    while its context keeps the store alive.
     """
 
     command: tuple[str, ...]
@@ -89,27 +83,36 @@ class PolytheneRootfs:
         ------
         NotImplementedError
             This unbound base handle was constructed directly. Use the handle
-            type supplied by ``make_polythene_facade``.
+            supplied by ``make_polythene_facade``.
         ProcessExecutionError
             The runner reports a nonzero process exit; other runner exceptions
             propagate unchanged.
+
+        Examples
+        --------
+        ``rootfs.exec("printf", "hello world")`` passes both arguments
+        separately to the captured Polythene execution callback.
         """
         return self._execute_command(*cmd)
 
     def _execute_command(self, *cmd: str) -> str:
-        """Run the current facade callback for this rootfs handle."""
+        """Reject execution on an unbound base handle."""
         message = "PolytheneRootfs must be created by a facade"
         raise NotImplementedError(message)
 
     @property
     def root(self) -> Path:
-        """Return the exported root path.
+        """Return the exported root path while its context remains active.
 
         Returns
         -------
         Path
-            The UID directory inside the temporary store, usable only while
-            its rootfs context remains active.
+            UID directory inside the temporary store owned by the active
+            rootfs context.
+
+        Examples
+        --------
+        ``rootfs.root`` identifies the exported directory for this handle.
         """
         return self.store / self.uid
 
@@ -130,7 +133,7 @@ class _Rootfs(typ.Protocol):
 
 @dc.dataclass(frozen=True, slots=True)
 class _Functions:
-    """Public wrappers created around the late-bound facade callbacks."""
+    """Public wrappers created around one facade's fixed dependencies."""
 
     rootfs_type: type[PolytheneRootfs]
     command: _Command
@@ -140,151 +143,121 @@ class _Functions:
 
 @dc.dataclass(frozen=True, slots=True)
 class _FacadeOperations:
-    """Keep typed wrapper operations bound to one facade's dependency provider."""
+    """Apply one immutable dependency set to the shared rootfs lifecycle."""
 
-    dependencies: cabc.Callable[[], _Dependencies]
-    rootfs_type: type[PolytheneRootfs]
+    dependencies: _Dependencies
 
     def command(self, polythene: tuple[str, ...], *args: str) -> str:
-        """Run Polythene and return its standard output.
-
-        Parameters
-        ----------
-        polythene : tuple[str, ...]
-            Executable and fixed command-line options.
-        *args : str
-            Arguments appended to the invocation.
-
-        Returns
-        -------
-        str
-            Standard output returned by the command adapter.
-
-        Raises
-        ------
-        ProcessExecutionError
-            If the runner reports a nonzero process exit. Other runner
-            exceptions propagate unchanged.
-        """
-        current = self.dependencies()
+        """Run Polythene through the explicitly supplied command adapter."""
         return polythene_support.run_polythene(
-            polythene, args, run_command=current.run_tool_command
+            polythene,
+            args,
+            run_command=self.dependencies.run_tool_command,
         )
 
     def execute(
         self, polythene: tuple[str, ...], uid: str, store: str, *cmd: str
     ) -> str:
-        """Run a command inside an exported Polythene rootfs.
+        """Run a command in a rootfs through the same command dependency."""
+        return self.command(polythene, "exec", uid, "--store", store, "--", *cmd)
 
-        Parameters
-        ----------
-        polythene : tuple[str, ...]
-            Executable and fixed command-line options.
-        uid : str
-            Identifier returned by the rootfs pull operation.
-        store : str
-            Store that owns the exported rootfs.
-        *cmd : str
-            Command and arguments to execute in the rootfs.
-
-        Returns
-        -------
-        str
-            Standard output returned by the command adapter.
-
-        Raises
-        ------
-        ProcessExecutionError
-            If the runner reports a nonzero process exit. Other runner
-            exceptions propagate unchanged.
-        """
-        return self.dependencies().command(
-            polythene, "exec", uid, "--store", store, "--", *cmd
-        )
-
-    @contextlib.contextmanager
-    def rootfs(
+    def rootfs_scope(
         self,
         polythene: tuple[str, ...],
         image: str,
         *,
-        refresh_registry_image: bool = False,
-    ) -> typ.Iterator[PolytheneRootfs]:
-        """Yield a verified exported rootfs for the duration of a context.
-
-        Parameters
-        ----------
-        polythene : tuple[str, ...]
-            Executable and fixed options.
-        image : str
-            Image passed to pull.
-        refresh_registry_image : bool, optional
-            Pull the image from its registry before export when true.
-
-        Yields
-        ------
-        PolytheneRootfs
-            Handle whose temporary store is valid only inside this context.
-
-        Raises
-        ------
-        IsolationUnavailableError
-            Pull output has no UID, or a refresh, pull or probe callback raises
-            ``ProcessExecutionError`` or ``subprocess.CalledProcessError``.
-            Other exceptions, including timeouts, propagate.
-        """
-        current = self.dependencies()
+        refresh_registry_image: bool,
+    ) -> contextlib.AbstractContextManager[tuple[str, Path]]:
+        """Pull and probe a rootfs with callbacks from this facade only."""
         operations = polythene_support.PolytheneOperations(
-            command=current.command,
-            execute=current.execute,
-            refresh=current.refresh_registry_image,
+            command=self.command,
+            execute=self.execute,
+            refresh=self.dependencies.refresh_registry_image,
         )
-        with polythene_support.rootfs_scope(
+        return polythene_support.rootfs_scope(
             polythene,
             image,
             refresh_registry_image=refresh_registry_image,
             operations=operations,
-        ) as (uid, store):
-            yield self.rootfs_type(
-                command=polythene,
-                uid=uid,
-                store=store,
-            )
+        )
 
 
-def make_polythene_facade(
-    dependencies: cabc.Callable[[], _Dependencies],
-) -> _Functions:
-    """Create public wrappers that resolve the current command seams on use.
+def make_polythene_facade(dependencies: _Dependencies) -> _Functions:
+    """Create wrappers that use the supplied immutable command callbacks.
 
     Parameters
     ----------
-    dependencies : Callable[[], _Dependencies]
-        Return the current command, execute, runner and refresh callbacks.
+    dependencies : _Dependencies
+        Tool-runner and registry-refresh callbacks for this facade.
 
     Returns
     -------
     _Functions
         Rootfs handle type and wrappers for command execution and scoped export.
+
+    Examples
+    --------
+    ``facade.command(("polythene",), "--version")`` runs the version command
+    through the runner captured by this facade.
     """
+    operations = _FacadeOperations(dependencies)
 
     class FacadeRootfs(PolytheneRootfs):
-        """Rootfs handle bound to this facade's current dependencies."""
+        """Rootfs handle bound to this facade's execution operation."""
 
         __slots__ = ()
 
         def _execute_command(self, *cmd: str) -> str:
-            """Resolve this facade's current execute callback on every call."""
-            return dependencies().execute(
+            """Run through the operation captured when the facade was built."""
+            return operations.execute(
                 self.command, self.uid, self.store.as_posix(), *cmd
             )
 
-    operations = _FacadeOperations(dependencies, FacadeRootfs)
+    @contextlib.contextmanager
+    def rootfs(
+        polythene: tuple[str, ...],
+        image: str,
+        *,
+        refresh_registry_image: bool = False,
+    ) -> typ.Iterator[PolytheneRootfs]:
+        """Yield a verified rootfs handle for its temporary-store lifetime.
+
+        Parameters
+        ----------
+        polythene : tuple[str, ...]
+            Executable and fixed Polythene options.
+        image : str
+            Image passed to pull and probe.
+        refresh_registry_image : bool, optional
+            Refresh the registry image first when true.
+
+        Yields
+        ------
+        PolytheneRootfs
+            Handle whose store is removed when this context exits.
+
+        Raises
+        ------
+        IsolationUnavailableError
+            Pull output has no UID, or refresh, pull or probe raises
+            ``ProcessExecutionError`` or ``subprocess.CalledProcessError``.
+            The wrapper's later ``exec`` calls occur outside this boundary.
+
+        Examples
+        --------
+        ``with facade.rootfs(("polythene",), image) as rootfs:`` yields a
+        verified handle whose store is released when the block exits.
+        """
+        with operations.rootfs_scope(
+            polythene, image, refresh_registry_image=refresh_registry_image
+        ) as (uid, store):
+            yield FacadeRootfs(command=polythene, uid=uid, store=store)
+
     return _Functions(
         rootfs_type=FacadeRootfs,
         command=operations.command,
         execute=operations.execute,
-        rootfs=operations.rootfs,
+        rootfs=rootfs,
     )
 
 

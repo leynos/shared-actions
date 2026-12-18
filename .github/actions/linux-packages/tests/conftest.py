@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import functools
 import os
+import shutil
 import typing as typ
 from pathlib import Path
 
@@ -20,6 +22,9 @@ from _packaging_utils import (
 )
 from _synthetic_project import SyntheticProject, make_synthetic_project
 from plumbum import local
+
+from test_support.packaging_environment import PackagingEnvironment
+from test_support.packaging_records import PackagingRequest
 
 IteratorNone = typ.Iterator[None]
 
@@ -66,7 +71,7 @@ def packaging_project_paths() -> typ.Iterator[PackagingProject]:
         Cloned sources outside /tmp with one frozen target root. Targets
         outside the owned source scope remain borrowed and are retained.
     """
-    base = packaging_project()
+    base = packaging_project(process_environment=dict(os.environ))
     repository = Path(__file__).resolve().parents[4]
     worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
     parent = repository / "target" / "pytest-integration" / worker
@@ -118,9 +123,13 @@ def packaged_artefacts(
     packaging_config: PackagingConfig,
 ) -> typ.Mapping[str, Path]:
     """Package the built project for all requested formats."""
+    process_environment = dict(os.environ)
     return package_project(
         packaging_project_paths,
         build_artefacts,
-        config=packaging_config,
-        formats=("deb", "rpm"),
+        environment=PackagingEnvironment(
+            process_environment,
+            functools.partial(shutil.which, path=process_environment.get("PATH", "")),
+        ),
+        request=PackagingRequest(packaging_config, ("deb", "rpm")),
     )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections.abc as cabc
 import dataclasses
+import functools
 import importlib
 import importlib.util
 import os
@@ -18,6 +19,8 @@ from plumbum.commands.processes import ProcessExecutionError
 from syspath_hack import prepend_to_syspath
 
 from cmd_utils_importer import import_cmd_utils
+from test_support.packaging_environment import PackagingEnvironment
+from test_support.packaging_records import PackagingRequest
 
 run_cmd = import_cmd_utils().run_cmd
 
@@ -561,7 +564,7 @@ def packaging_project_paths() -> cabc.Iterator[_PackagingProject]:
         Cloned sources outside /tmp with one frozen target root. Targets
         outside the owned source scope remain borrowed and are retained.
     """
-    base_project = _packaging_project()
+    base_project = _packaging_project(process_environment=dict(os.environ))
     repository = Path(__file__).resolve().parents[4]
     worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
     owned_parent = repository / "target" / "pytest-integration" / worker
@@ -613,11 +616,15 @@ def packaged_artefacts(
     packaging_config: _PackagingConfig,
 ) -> typ.Mapping[str, Path]:
     """Package the built project as both .deb and .rpm artefacts."""
+    process_environment = dict(os.environ)
     return _package_project(
         packaging_project_paths,
         build_artefacts,
-        config=packaging_config,
-        formats=("deb", "rpm"),
+        environment=PackagingEnvironment(
+            process_environment,
+            functools.partial(shutil.which, path=process_environment.get("PATH", "")),
+        ),
+        request=PackagingRequest(packaging_config, ("deb", "rpm")),
     )
 
 

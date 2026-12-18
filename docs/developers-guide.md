@@ -4188,28 +4188,35 @@ install toolchains and need no additional lock. The existing fallback without
 `test_support/packaging_environment.py` combines captured Plumbum values,
 captured process values and frozen package inputs, in that precedence order. It
 returns a copied mapping and leaves all three inputs unchanged. Capture the
-process mapping inside the nFPM scope to retain its provisioned `PATH`.
+process mapping at the fixture composition root. `PackagingEnvironment` groups
+its immutable snapshot with an executable lookup bound to the captured `PATH`.
+`package_project` copies the controls for the nFPM scope, preserving its
+provisioned `PATH` without changing the parent process. `PackagingRequest`
+groups package metadata and requested output formats.
 
-The facade's `package_project` returns immediately for an empty request. A
-nonempty request requires a frozen target before it deletes previous outputs or
-provisions nFPM. Every package input is applied explicitly to its child,
-overriding exported process inputs while retaining the scoped nFPM `PATH`. The
-permission-checking test copies a borrowed executable into a test-owned target
-before changing its mode. Success and failure cases retain the borrowed file's
-bytes and mode; this is a harness ownership guarantee, not product restoration.
+The facade's `package_project(project, build, environment=..., request=...)`
+returns immediately for an empty format request. A nonempty request requires a
+frozen target before it deletes previous outputs or provisions nFPM. Every
+package input is applied explicitly to its child, overriding exported process
+inputs while retaining the scoped nFPM `PATH`. The permission-checking test
+copies a borrowed executable into a test-owned target before changing its mode.
+Success and failure cases retain the borrowed file's bytes and mode; this is a
+harness ownership guarantee, not product restoration.
 
 `test_support/nfpm_installation.py` owns release asset naming, checksum
 verification and the provisioned tool's `PATH` scope. The facade's
-`packaging_project()` composition factory supplies a lazy `NFPM_VERSION`
-provider used by both packaging fixture suites. The project record carries this
-optional keyword-only provider through cloning. An omitted provider selects the
-pinned release. `ensure_nfpm(project_dir, version)` accepts an explicit release
-or lazy provider and reads no ambient `NFPM_VERSION`; it supplies the selected
-version, host information and command callbacks to the release helpers. An
-existing executable bypasses version selection and provisioning. The four
-checksum exception types are described below. Download, extraction and
-installation errors otherwise retain their original command or filesystem
-failure types.
+`packaging_project(process_environment=...)` composition factory captures the
+supplied mapping for a lazy `NFPM_VERSION` provider used by both fixture
+suites. Later changes to the caller's mapping cannot change that selection. The
+project record carries this optional keyword-only provider through cloning. An
+omitted provider selects the pinned release.
+`ensure_nfpm(project_dir, version, process_environment=…, find_executable=…)`
+accepts an explicit release or lazy provider, an isolated mutable environment
+mapping and an executable lookup. It supplies the selected version, host
+information and command callbacks to the release helpers. An existing
+executable bypasses version selection and provisioning. The four checksum
+exception types are described below. Download, extraction and installation
+errors otherwise retain their original command or filesystem failure types.
 
 `test_support/polythene_support.py` owns the container root filesystem lifetime.
 `PolytheneOperations` supplies three callbacks for command output, isolated
@@ -4232,12 +4239,14 @@ available. A failed status, `OSError`, `ProcessExecutionError` or
 
 The facade wrappers `polythene_cmd`, `polythene_exec` and `polythene_rootfs`
 provide these operations to action-local fixtures.
-`test_support/polythene_facade.py` binds the wrappers to callbacks that resolve
-the current facade dependencies when used, retaining the command-provider test
-seams. Keep every isolated command inside the rootfs context, and finish all
-build/package children before their source scope closes. The direct
-shared-support tests exercise callback and cleanup boundaries using authored
-doubles, so they require no working container runtime.
+`test_support/polythene_facade.py` binds its wrappers to a frozen dependency
+record containing the command runner and registry refresh callback. Rootfs
+handles retain their own facade's runner. Construct a new facade to inject test
+callbacks instead of changing module globals. Keep every isolated command
+inside the rootfs context, and finish all build/package children before their
+source scope closes. The direct shared-support tests exercise callback and
+cleanup boundaries using authored doubles, so they require no working container
+runtime.
 
 The `rust-build-release` suite keeps target discovery and child runners in
 `_smoke_support.py`. Build cases, packaging-scope contracts and capability

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses as dc
+import functools
+import os
 import shutil
 import stat
 import sys
@@ -77,8 +79,15 @@ def _package_without_execute_permission(
     assert stat.S_IMODE(owned.binary.stat().st_mode) == 0o644, (
         "The test-owned binary must start without execute bits"
     )
+    environment = dict(os.environ)
     return pkg_utils.package_project(
-        owned.project, build, config=config, formats=("deb",)
+        owned.project,
+        build,
+        environment=pkg_utils.PackagingEnvironment(
+            environment,
+            functools.partial(shutil.which, path=environment.get("PATH", "")),
+        ),
+        request=pkg_utils.PackagingRequest(config, ("deb",)),
     )
 
 
@@ -196,8 +205,16 @@ def _assert_failed_package_is_scoped(
     original_mode = stat.S_IMODE(borrowed.stat().st_mode)
 
     @contextlib.contextmanager
-    def available_nfpm(_project_dir: Path, _version: object) -> cabc.Iterator[Path]:
+    def available_nfpm(
+        _project_dir: Path,
+        _version: object,
+        *,
+        process_environment: cabc.MutableMapping[str, str],
+        find_executable: cabc.Callable[[str], str | None],
+    ) -> cabc.Iterator[Path]:
         """Satisfy the provisioning boundary without external commands."""
+        assert process_environment is not os.environ, "Provisioning needs a private map"
+        assert callable(find_executable), "Provisioning needs an executable lookup"
         yield Path("nfpm")
 
     def fail_package(*_args: object, **_kwargs: object) -> str:

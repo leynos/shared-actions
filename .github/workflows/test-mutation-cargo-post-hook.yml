@@ -32,7 +32,7 @@ jobs:
             > workflow-src/Cargo.lock
 
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@0724d40faefa28df83bb1228408b744d910ffe0a
+        uses: leynos/shared-actions/.github/actions/setup-rust@ac64ac454151aefe368a7dbcf5e36b199f895267
         with:
           cache-provider: 'github'
           install-binstall: 'false'

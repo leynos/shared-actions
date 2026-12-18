@@ -88,6 +88,9 @@ def test_package_child_receives_only_captured_environment(
         "Successful package output must be returned unchanged"
     )
     observed = json.loads(result_path.read_text(encoding="utf-8"))
+    if sys.platform == "darwin":
+        # CoreFoundation may populate this key after the child starts.
+        observed["environment"].pop("__CF_USER_TEXT_ENCODING", None)
     assert observed["environment"] == environment, (
         "The package child must receive only the explicitly captured environment"
     )

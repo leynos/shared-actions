@@ -1,4 +1,11 @@
-"""Cross-worker rustup installation serialization."""
+"""Serialize rustup installations across packaging and smoke-test workers.
+
+Use the ``_toolchain_install_lock`` context manager in smoke-test lock fixtures
+and through the ``packaging_targets`` re-export in the packaging build helper.
+Take an exclusive ``fcntl`` lock on the injected path or, by default, a per-user
+file in the temporary directory. Share that directory across workers to
+coordinate installations. Proceed without locking when ``fcntl`` is unavailable.
+"""
 
 from __future__ import annotations
 

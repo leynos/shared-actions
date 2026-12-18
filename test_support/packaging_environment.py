@@ -1,4 +1,12 @@
-"""Environment precedence for child processes in packaging test consumers."""
+"""Prepare explicit child environments for packaging tests.
+
+Use ``PackagingEnvironment`` to snapshot process controls and carry executable
+lookup from the fixtures. In ``_packaging_utils``, derive frozen inputs with
+``_package_input_variables`` for the project managed by ``packaging_lifecycle``.
+Apply them last with ``_package_child_environment`` so they override captured
+process or Plumbum values. Pass the complete mapping to ``packaging_commands``
+to launch the child without adding ambient environment entries.
+"""
 
 from __future__ import annotations
 

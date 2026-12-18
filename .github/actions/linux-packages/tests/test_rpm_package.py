@@ -10,6 +10,7 @@ import typing as typ
 import pytest
 from _packaging_utils import (
     HAS_PODMAN_RUNTIME,
+    PODMAN_RUNTIME_RESULT,
     IsolationUnavailableError,
     PackagingProject,
     polythene_rootfs,
@@ -39,7 +40,7 @@ def _parse_rpm_info(output: str) -> dict[str, str]:
 @pytest.mark.usefixtures("uncapture_if_verbose")
 @pytest.mark.skipif(
     sys.platform == "win32" or not HAS_PODMAN_RUNTIME or shutil.which("uv") is None,
-    reason="podman runtime or uv not available",
+    reason=f"Linux package tools required. {PODMAN_RUNTIME_RESULT.diagnostic}",
 )
 def test_rpm_package_metadata(
     packaging_project_paths: PackagingProject,

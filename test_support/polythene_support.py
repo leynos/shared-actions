@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses as dc
+import enum
 import subprocess
 import tempfile
 import typing as typ
@@ -201,35 +202,113 @@ def _pull_and_probe_rootfs(
     return uid
 
 
-def podman_available(
+class PodmanProbeState(enum.Enum):
+    """Distinguish executable discovery, runtime status and probe failure.
+
+    Attributes
+    ----------
+    ABSENT
+        No executable was discovered, so no probe ran.
+    AVAILABLE
+        The executable answered the probe with status zero.
+    NONZERO
+        The probe ran and returned a nonzero exit status.
+    FAILED
+        The probe raised a supported operating-system or process exception.
+    """
+
+    ABSENT = "absent"
+    AVAILABLE = "available"
+    NONZERO = "nonzero"
+    FAILED = "failed"
+
+
+@dc.dataclass(frozen=True, slots=True)
+class PodmanProbeResult:
+    """Retain the outcome and failure evidence of one optional runtime probe.
+
+    Parameters
+    ----------
+    state : PodmanProbeState
+        Executable absence, successful probe, nonzero status or probe failure.
+    exit_code : int or None, optional
+        Exact probe status when execution returned normally.
+    cause : OSError, ProcessExecutionError, ProcessTimedOut or None, optional
+        Original exception when the probe failed before returning a status.
+    """
+
+    state: PodmanProbeState
+    exit_code: int | None = None
+    cause: OSError | ProcessExecutionError | ProcessTimedOut | None = None
+
+    @property
+    def available(self) -> bool:
+        """Report successful availability for optional-runtime decisions.
+
+        Returns
+        -------
+        bool
+            True only for a completed zero-status probe.
+        """
+        return self.state is PodmanProbeState.AVAILABLE
+
+    @property
+    def diagnostic(self) -> str:
+        """Describe the retained outcome for a test-boundary skip reason.
+
+        Returns
+        -------
+        str
+            Executable absence, success, exit status, or exception type and text.
+        """
+        if self.cause is not None:
+            return f"Podman probe failed with {type(self.cause).__name__}: {self.cause}"
+        if self.state is PodmanProbeState.NONZERO:
+            return f"Podman probe returned exit status {self.exit_code}"
+        if self.state is PodmanProbeState.ABSENT:
+            return "Podman executable is absent"
+        if self.state is PodmanProbeState.AVAILABLE:
+            return "Podman runtime is available"
+        return "Podman probe failed"
+
+
+def probe_podman(
     *, executable: str | None, probe: cabc.Callable[[str], int]
-) -> bool:
-    """Return whether the selected Podman executable passes the supplied probe.
+) -> PodmanProbeResult:
+    """Probe an optional Podman runtime while retaining every failure category.
 
     Parameters
     ----------
     executable : str or None
-        Resolved Podman executable path. ``None`` means Podman is absent and
-        skips the probe.
+        Resolved executable path. Absence returns without running the probe.
     probe : Callable[[str], int]
-        Run the availability check for the executable and return its status.
+        External availability check returning its integer exit status.
 
     Returns
     -------
-    bool
-        True only when the executable exists and the probe returns zero.
+    PodmanProbeResult
+        ABSENT without a probe, AVAILABLE for status zero, NONZERO with its
+        exit status, or FAILED carrying the original OSError,
+        ProcessExecutionError or ProcessTimedOut.
 
-    Notes
-    -----
-    An absent executable, nonzero status, ``OSError``,
-    ``ProcessExecutionError`` or ``ProcessTimedOut`` returns false.
+    Raises
+    ------
+    Exception
+        Other exceptions from the callback propagate to the caller.
+
+    Examples
+    --------
+    ``probe_podman(executable=None, probe=check).state`` is ABSENT and ``check``
+    never runs. A returned status of 125 produces NONZERO with exit_code 125.
     """
     if executable is None:
-        return False
+        return PodmanProbeResult(PodmanProbeState.ABSENT)
     try:
-        return probe(executable) == 0
-    except (OSError, ProcessExecutionError, ProcessTimedOut):
-        return False
+        status = probe(executable)
+    except (OSError, ProcessExecutionError, ProcessTimedOut) as exc:
+        return PodmanProbeResult(PodmanProbeState.FAILED, cause=exc)
+    state = PodmanProbeState.AVAILABLE if status == 0 else PodmanProbeState.NONZERO
+    return PodmanProbeResult(state, exit_code=status)
 
 
 __all__ = ["IsolationUnavailableError"]

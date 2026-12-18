@@ -126,7 +126,7 @@ def test_rootfs_refreshes_pulls_probes_and_owns_the_handle_lifetime() -> None:
         "exec",
         "root-uid",
         "--store",
-        str(store),
+        store.as_posix(),
         "--",
         "printf",
         "hello world",
@@ -298,7 +298,7 @@ def test_handles_keep_callbacks_from_their_own_facades(tmp_path: Path) -> None:
             "exec",
             "first-uid",
             "--store",
-            str(tmp_path / "first"),
+            (tmp_path / "first").as_posix(),
             "--",
             "true",
         )
@@ -311,7 +311,7 @@ def test_handles_keep_callbacks_from_their_own_facades(tmp_path: Path) -> None:
             "exec",
             "second-uid",
             "--store",
-            str(tmp_path / "second"),
+            (tmp_path / "second").as_posix(),
             "--",
             "true",
         )

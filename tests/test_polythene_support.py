@@ -11,8 +11,9 @@ from plumbum.commands.processes import ProcessExecutionError, ProcessTimedOut
 
 from test_support.polythene_support import (
     IsolationUnavailableError,
+    PodmanProbeState,
     PolytheneOperations,
-    podman_available,
+    probe_podman,
     rootfs_scope,
     run_polythene,
 )
@@ -229,10 +230,15 @@ def test_rootfs_refreshes_before_pull() -> None:
 def test_podman_absence_skips_the_probe() -> None:
     """Missing Podman executable returns unavailable without invoking the probe."""
     probe = mock.Mock()
-    assert podman_available(executable=None, probe=probe) is False, (
-        "Absent Podman must report unavailable"
-    )
+    result = probe_podman(executable=None, probe=probe)
+    assert result.available is False, "Absent Podman must report unavailable"
     probe.assert_not_called()
+    assert result.state is PodmanProbeState.ABSENT, "Absence must be explicit"
+    assert result.exit_code is None, "No probe means no exit status"
+    assert result.cause is None, "No probe means no failure cause"
+    assert result.diagnostic == "Podman executable is absent", (
+        "Optional-runtime skips must explain an absent executable"
+    )
 
 
 @pytest.mark.parametrize(
@@ -251,10 +257,21 @@ def test_podman_probe_uses_its_exit_status(result: int, *, expected: bool) -> No
         Availability corresponding to the zero-status rule.
     """
     probe = mock.Mock(return_value=result)
-    assert podman_available(executable="/bin/podman", probe=probe) is expected, (
+    outcome = probe_podman(executable="/bin/podman", probe=probe)
+    assert outcome.available is expected, (
         "Podman availability must follow the probe status"
     )
     probe.assert_called_once_with("/bin/podman")
+    state = PodmanProbeState.AVAILABLE if expected else PodmanProbeState.NONZERO
+    assert outcome.state is state, "Successful and nonzero probes must differ"
+    assert outcome.exit_code == result, "Retain the exact probe exit status"
+    assert outcome.cause is None, "A returned status has no exception cause"
+    diagnostic = (
+        "Podman runtime is available"
+        if expected
+        else f"Podman probe returned exit status {result}"
+    )
+    assert outcome.diagnostic == diagnostic, "Skip diagnostics must retain status"
 
 
 @pytest.mark.parametrize(
@@ -266,7 +283,7 @@ def test_podman_probe_uses_its_exit_status(result: int, *, expected: bool) -> No
     ],
     ids=["os-error", "process-error", "timeout"],
 )
-def test_podman_probe_failures_are_reported_as_unavailable(failure: Exception) -> None:
+def test_podman_probe_failures_preserve_their_cause(failure: Exception) -> None:
     """Expected runtime errors do not escape the optional Podman probe.
 
     Parameters
@@ -275,9 +292,26 @@ def test_podman_probe_failures_are_reported_as_unavailable(failure: Exception) -
         Supported operating-system or Plumbum probe error.
     """
     probe = mock.Mock(side_effect=failure)
-    assert podman_available(executable="/bin/podman", probe=probe) is False, (
+    result = probe_podman(executable="/bin/podman", probe=probe)
+    assert result.available is False, (
         "Expected Podman probe failures must report unavailable"
     )
+    assert result.state is PodmanProbeState.FAILED, "Probe failures must stay explicit"
+    assert result.cause is failure, "Preserve the exact original failure object"
+    assert result.exit_code is None, "A failed callback returned no exit status"
+    assert type(failure).__name__ in result.diagnostic, (
+        "The skip boundary must distinguish OS, process and timeout failures"
+    )
+    assert str(failure) in result.diagnostic, "Retain the underlying failure diagnostic"
+    probe.assert_called_once_with("/bin/podman")
+
+
+def test_unexpected_podman_probe_failures_propagate() -> None:
+    """Callback programming errors remain visible at the collection boundary."""
+    failure = ValueError("invalid probe configuration")
+    with pytest.raises(ValueError, match="invalid probe configuration") as raised:
+        probe_podman(executable="/bin/podman", probe=mock.Mock(side_effect=failure))
+    assert raised.value is failure, "Unexpected probe errors must propagate unchanged"
 
 
 def test_run_polythene_passes_one_complete_command() -> None:

@@ -83,9 +83,11 @@ deb_arch_for_target = architectures.deb_arch_for_target
 DEFAULT_POLYTHENE_COMMAND: Command = ("polythene",)
 
 
-def _podman_runtime_available(timeout: float = 5.0) -> bool:
+def _probe_podman_runtime(
+    timeout: float = 5.0,
+) -> _polythene.PodmanProbeResult:
     """Probe Podman through the facade's current command dependencies."""
-    return _polythene.podman_available(
+    return _polythene.probe_podman(
         executable=shutil.which("podman"),
         probe=lambda executable: (
             run_cmd(local[executable]["info"], method="run", timeout=timeout).returncode
@@ -93,7 +95,8 @@ def _podman_runtime_available(timeout: float = 5.0) -> bool:
     )
 
 
-HAS_PODMAN_RUNTIME: typ.Final[bool] = _podman_runtime_available()
+PODMAN_RUNTIME_RESULT: typ.Final = _probe_podman_runtime()
+HAS_PODMAN_RUNTIME: typ.Final[bool] = PODMAN_RUNTIME_RESULT.available
 
 
 def packaging_project(

@@ -4233,9 +4233,15 @@ failure. For an explicitly owned store, pass `temporary_directory_factory` in
 `PolytheneOperations`; the factory returns a context manager yielding a store
 string, and owns cleanup on every exit. Omitting it retains
 `tempfile.TemporaryDirectory` and the existing three-callback constructor.
-`podman_available(*, executable, probe)` skips the probe when no executable is
-available. A failed status, `OSError`, `ProcessExecutionError` or
-`ProcessTimedOut` produces `False`.
+`probe_podman(*, executable, probe)` returns a `PodmanProbeResult` with an
+explicit `PodmanProbeState`. An absent executable produces `ABSENT` without
+running a process. A zero status produces `AVAILABLE`; another status produces
+`NONZERO` and retains its exact code. `OSError`, `ProcessExecutionError` and
+`ProcessTimedOut` produce `FAILED` with the original exception object. Other
+exceptions propagate. Packaging tests keep the runtime optional and include the
+result's diagnostic in their skip reasons, so absence, a nonzero status and a
+timeout or I/O failure remain distinguishable. The compatibility flag
+`HAS_PODMAN_RUNTIME` remains true only for `AVAILABLE`.
 
 The facade wrappers `polythene_cmd`, `polythene_exec` and `polythene_rootfs`
 provide these operations to action-local fixtures.

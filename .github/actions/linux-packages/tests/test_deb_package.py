@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from _packaging_utils import (
     HAS_PODMAN_RUNTIME,
+    PODMAN_RUNTIME_RESULT,
     BuildArtefacts,
     IsolationUnavailableError,
     PackagingProject,
@@ -31,7 +32,7 @@ run_cmd = import_cmd_utils().run_cmd
     or shutil.which("dpkg-deb") is None
     or not HAS_PODMAN_RUNTIME
     or shutil.which("uv") is None,
-    reason="dpkg-deb, podman runtime or uv not available",
+    reason=f"Linux package tools required. {PODMAN_RUNTIME_RESULT.diagnostic}",
 )
 def test_deb_package_installs(
     packaging_project_paths: PackagingProject,

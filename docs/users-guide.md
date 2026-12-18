@@ -1715,6 +1715,19 @@ prebuilt binary before `setup-commands`; its `mdtablefix-version` defaults to
 checksum. The input defaults to off. See the
 [mutation workflow guide](mutation-cargo-workflow.md#installing-mdtablefix).
 
+The optional `rustflags` input controls flags for the mutation Cargo child.
+Omitting it, or passing `rustflags: ''`, preserves inherited `RUSTFLAGS` and
+`CARGO_ENCODED_RUSTFLAGS`. A nonempty value replaces `RUSTFLAGS` literally and
+removes `CARGO_ENCODED_RUSTFLAGS` in that child; whitespace is a nonempty
+value. For example, `rustflags: '-D warnings -C link-arg=-fuse-ld=mold'`
+selects those flags without inheriting an encoded development-backend setting.
+This does not install mold: use `install-mold: 'true'` when that linker is
+required. CR, LF and NUL are rejected before tool lookup. See the
+[mutation workflow inputs](mutation-cargo-workflow.md#inputs) for the full
+contract. The direct Python runner API has a separate typed-argument migration
+covered by
+[the mutation Cargo Rustflags migration guide](migrating-to-mutation-cargo-rustflags.md).
+
 A caller that vendors a Cargo build-graph dependency as a git submodule under
 `third_party/` must pass `submodules: recursive` to `mutation-cargo.yml`;
 `recursive` is required when that dependency contains nested submodules.

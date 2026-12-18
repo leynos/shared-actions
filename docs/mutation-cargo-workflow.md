@@ -92,6 +92,7 @@ jobs:
 | `shard-count`           | `6`                       | Fan-out for full dispatch runs (scoped runs stay single-shard).                                                                                                                                                         |
 | `cargo-mutants-version` | pinned                    | Tool version; the summary parser is validated against it.                                                                                                                                                               |
 | `extra-args`            | (empty)                   | Extra cargo-mutants arguments (shell-lexed), e.g. `--all-features`.                                                                                                                                                     |
+| `rustflags`             | (empty)                   | Nonempty literal Cargo-child `RUSTFLAGS` replacement; removes inherited `CARGO_ENCODED_RUSTFLAGS`. Empty preserves both.                                                                                                |
 | `allow-no-mutants`      | `false`                   | Accept a run that enumerated no mutants; left false, an empty run fails.                                                                                                                                                |
 | `setup-commands`        | (empty)                   | Shell commands run before cargo-mutants in each mutants job (e.g. `sudo apt-get install -y mold` when the repo's `.cargo/config.toml` selects that linker).                                                             |
 | `install-mold`          | `false`                   | `"true"` installs the pinned mold linker through `setup-rust` on Linux runners, for repos whose `.cargo/config.toml` selects it. Sets no linker flag.                                                                   |
@@ -102,6 +103,25 @@ jobs:
 | `preflight`             | `false`                   | Validate the declared mutation environment before any mutant is enumerated; see [Mutation environment preflight](mutation-preflight.md).                                                                                |
 | `project-python`        | (empty)                   | The interpreter the mutated crate's Python bindings are built and tested against; judges a declared `native.supported_python` range. Empty reports native support as unknown.                                           |
 | `submodules`            | `'false'`                 | How to check out the caller's git submodules, forwarded to `actions/checkout` (`'false'`, `'true'` for top-level only, or `recursive` for nested). Set for callers that vendor a build-graph dependency as a submodule. |
+
+## Replacing Rustflags for mutation testing
+
+Set `rustflags: '-D warnings'` to replace `RUSTFLAGS` only in the Cargo-mutants
+child and remove that child's inherited `CARGO_ENCODED_RUSTFLAGS`. Include any
+production flags needed in the replacement. Omitted or empty input preserves
+both inherited variables exactly; an explicit empty replacement is not
+supported.
+
+The value is passed literally, without shell evaluation or whitespace trimming.
+Carriage returns, newlines and NUL are rejected. This late child override does
+not change `setup-rust`, the selected compiler or any mutation warning default.
+
+The workflow keeps its external file, exclude-glob and extra-argument inputs as
+strings. Its Python API accepts tuples of strings for those fields. The adapter
+splits file paths on whitespace, trims comma-separated exclude globs and drops
+empty entries, and parses extra arguments with `shlex.split`. The
+`INPUT_ALLOW_NO_MUTANTS` environment value remains a string. Only a trimmed,
+case-insensitive `true` is passed to the Python API as `True`.
 
 ## Installing mold
 

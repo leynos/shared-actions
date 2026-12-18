@@ -407,6 +407,17 @@ prevents phantom findings from newer Python syntax. The package's `skylos`
 extra carries the one Skylos pin, and the command's behaviour and tests live in
 df12-python-lints.
 
+The typed `[[tool.skylos.dead_code.entrypoints]]` import rule in
+`pyproject.toml` identifies the runner's conditional package and direct-script
+imports. Its exact names cover `CargoContext`, `MutantsInvocation`,
+`build_arguments`, `default_working_directory`, `prepare_cargo_command`,
+`execute_cargo_command`, `acquire_inventory`, `render_outcome`,
+`report_command`, `report_missing_command`, `report_preparation_failure`,
+`report_rustflags_mode` and `create_app`. These boundaries capture context,
+prepare and execute the injected command, acquire inventory, render events and
+construct the registered CLI. Remove a selector when its verified runtime
+boundary disappears.
+
 Treat each finding as dead code until a runtime caller is verified. Remove
 genuine dead code. For framework callbacks, protocol implementations, or other
 implicit runtime callers, first add a narrowly typed `[tool.skylos.dead_code]`
@@ -3207,12 +3218,139 @@ Internals for maintainers:
 - All non-trivial logic lives in `workflow_scripts/` helper scripts
   (Cyclopts, `INPUT_*` environment configuration, plumbum):
   `mutation_detect_changes.py` (change-detection guard and shard-matrix
-  construction, shared by both workflows), `mutation_run_cargo.py`
-  (cargo-mutants invocation and the informative exit-code contract: 0/2/3
-  succeed, everything else fails with the tool's code),
-  `mutation_summarize_cargo.py` (merges shard `outcomes.json` artefacts and
-  renders the job summary), and `mutation_run_mutmut.py` (module-glob scoping,
-  results parsing, and summary in one pass — mutmut has no shard support).
+  construction, shared by both workflows), `mutation_run_cargo.py` (the runner
+  and its informative exit-code contract, where 0/2/3 succeed and other codes
+  fail the step), `mutation_cargo_invocation.py` (the plain `MutantsInvocation`
+  value and its tuple and shard invariants, using only the standard library),
+  `mutation_cargo_command.py` (`build_arguments` and `cargo_command`, which
+  encode target values and construct the bound Cargo child environment),
+  `mutation_cargo_context.py` (the provider protocol and immutable lookup,
+  directory and prepared-command values), `mutation_cargo_cli.py` (Cyclopts
+  options and `INPUT_*` bindings translated into explicit target values),
+  `mutation_cargo_outcome.py` (immutable execution results and pure outcome
+  decisions), `mutation_cargo_inventory.py` (injectable inventory acquisition
+  with explicit failure observations), `mutation_cargo_reporting.py` (ordered
+  events and GitHub annotations), `mutation_summarize_cargo.py` (merges shard
+  `outcomes.json` artefacts and renders the job summary), and
+  `mutation_run_mutmut.py` (module-glob scoping, results parsing, and summary
+  in one pass — mutmut has no shard support).
+- Python callers pass target settings as the frozen `MutantsInvocation` value:
+
+  ```python
+  from workflow_scripts.mutation_run_cargo import MutantsInvocation, main
+
+  main(
+      invocation=MutantsInvocation(
+          files=("src/lib.rs",),
+          exclude_globs=("tests/*",),
+          extra_args=("--all-features",),
+          target_dir="crate",
+      ),
+      rustflags="-D warnings",
+      allow_no_mutants=True,
+  )
+  ```
+
+  `MutantsInvocation` and its shard errors are defined in
+  `mutation_cargo_invocation.py`, which imports only the standard library. The
+  command adapter re-exports these types, and the runner preserves its existing
+  `MutantsInvocation` import path. Importing the domain module loads neither
+  Plumbum nor Cyclopts. The value has plain typed fields. `files`,
+  `exclude_globs` and `extra_args` are tuples of strings, and `main` and
+  `report_outcome` take `allow_no_mutants` as a Boolean. Passing a string to a
+  tuple field raises `TypeError` during construction. `main` rejects a
+  non-Boolean allowance with `TypeError` before tool lookup. `report_outcome`
+  validates the allowance when called and raises `TypeError` for a non-Boolean
+  value. In the runner, this call follows child execution. The Python API does
+  not adapt the former string values. Update direct callers to supply tuples
+  and a Boolean. Construction raises `InvalidShardCountError` when
+  `shard_count < 1` and `InvalidShardIndexError` when `shard` is outside
+  `0 <= shard < shard_count`; both are `ValueError` subclasses. CLI/environment
+  metadata belongs to the adapter, which constructs the same value before
+  calling `main`. It splits `INPUT_FILES` on whitespace, splits
+  `INPUT_EXCLUDE_GLOBS` on commas while trimming and dropping empty entries,
+  and parses `INPUT_EXTRA_ARGS` with `shlex.split`. Only a trimmed,
+  case-insensitive `true` makes `INPUT_ALLOW_NO_MUTANTS` true. The workflow
+  adapter maps shard exceptions to the existing diagnostics and exits with
+  status 1 before any tool lookup.
+
+  `build_arguments(invocation)` constructs the ordered Cargo argument list;
+  `cargo_command(provider, arguments, rustflags)` binds that list to Cargo
+  resolved through the injected provider. Concrete Cargo commands may carry
+  prebound arguments, environment values and a working directory. Both
+  inheritance and replacement modes retain those bindings. In replacement mode,
+  the retained environment applies to the `env -u` launcher before its literal
+  Rustflags assignment, so even prebound encoded flags are removed. Compound
+  pipelines and redirections are unsupported for replacement and raise
+  `TypeError`; inheritance keeps the original command binding. The runner
+  retains all nine flat CLI options and their existing `INPUT_*` environment
+  names. Empty Rustflags bind Cargo directly, preserving both inherited flag
+  variables. Nonempty Rustflags become one literal `RUSTFLAGS` assignment
+  through `env -u`, which removes `CARGO_ENCODED_RUSTFLAGS` for that child
+  only. No shell parses the replacement, and unrelated environment variables
+  remain inherited. CR, LF and NUL are rejected before any tool lookup. The
+  runner emits `mutation_cargo_rustflags_mode=inherited`, `override` or
+  `invalid` through the existing `emit` seam without printing any flag
+  contents; command, inventory, exit-code and outcome events retain their
+  contracts.
+
+  `main(..., provider=local)` accepts the narrow `CommandProvider` lookup
+  interface or a `CargoContext(provider, path)` value pairing lookup with an
+  absolute fallback directory. `_run_invocation` resolves commands through that
+  dependency and reads inventory only after exit status zero. Relative crate
+  and output paths resolve against the already-bound Cargo command's working
+  directory, including the outermost explicit working-directory binding.
+  Absolute output paths remain absolute, and inventory lookup does not resolve
+  Cargo a second time. The execution boundary captures
+  `default_working_directory()` once for a plain provider. Python callers
+  supply an explicit absolute directory with
+  `main(..., provider=CargoContext(provider, path))`. The context rejects
+  relative directories before executable lookup. `prepare_cargo_command`
+  requires that absolute `base_directory`, returns the command and its
+  `working_directory` together, and binds the actual command to that directory.
+  Explicit Cargo bindings take precedence over the fallback. Relative bindings
+  resolve from the explicit base. Plumbum traversal reads no ambient directory.
+  `execute_cargo_command` runs that prepared child in the foreground, and
+  `acquire_inventory` skips the file query after a nonzero tool exit. A missing
+  executable emits a bounded authored error and exits with status 1 before
+  execution or inventory acquisition. Its search path and exception arguments
+  never appear in the diagnostic. `read_inventory(path, reader=...)` accepts
+  the resolved file path and an injectable text reader. It returns
+  `InventoryRead` with a count or an `InventoryFailure` reason (`MISSING`,
+  `UNREADABLE`, `MALFORMED` or `NON_LIST`) and the failure diagnostic. Queries
+  emit no events. Python callers that only need `int | None` use
+  `read_inventory_count_or_unknown(output_dir)`. This explicit
+  filesystem-reader name replaces `count_enumerated_mutants`; the old alias is
+  removed. Follow the
+  [Python migration guide](migrating-to-mutation-cargo-rustflags.md). Execution
+  deliberately treats every failed observation as unknown and retains the
+  existing warning and event contract. The immutable
+  `MutationResult(code, enumerated, sharded)` carries those observations into
+  `mutation_cargo_outcome.decide_outcome`, a pure decision over explicit
+  values. The existing `interpret_exit_code` and `classify_empty_run` names
+  remain re-exported by the runner, and classification no longer emits
+  annotations. The reporting companion renders that final decision, and the
+  runner owns only the resulting exit boundary.
+
+  `mutation_cargo_cli.create_app(main)` constructs the registered Cyclopts
+  application. The runner continues to export a registered `app`, because
+  direct Python callers invoke `app([...])` after import. CLI construction and
+  registration belong to the adapter factory. Keeping this import facade
+  preserves the same application contract as executable script and module
+  entrypoints, without requiring callers to register commands themselves.
+
+  Direct callers of `report_outcome` now pass
+  `result=MutationResult(code, enumerated, sharded)`, `output_dir`, and
+  `allow_no_mutants`. It emits the exit event, inventory status and
+  annotations, then the outcome, raising `SystemExit` only at that reporting
+  edge. Its optional `inventory` argument carries the acquired failure reason.
+  `output_dir` remains the diagnostic fallback for compatible direct calls
+  without an observation, with no hidden inventory read. Update callers that
+  relied on `classify_empty_run` for annotations to call `report_outcome` after
+  classification. The
+  [migration guide](migrating-to-mutation-cargo-rustflags.md) covers workflow
+  adoption and the direct Python API changes.
+
 - Mutmut change-file scoping uses `MutmutScope` and
   `files_to_module_globs(files, prefix_strip, scope)` to turn eligible changed
   Python paths into de-duplicated module globs. Read filters from
@@ -3275,7 +3413,15 @@ Internals for maintainers:
   `PATH`; those tests are skipped on Windows (the workflows only run on
   `ubuntu-latest`). Property-based tests in
   `workflow_scripts/tests/test_mutation_properties.py` cover the bucketing,
-  translation, and parsing invariants.
+  translation, and parsing invariants. The Rustflags tests additionally retain
+  native recording-child cases on Linux and Windows. Cheap properties in
+  `test_mutation_cargo_rustflags_properties.py` sample Unicode scalar strings
+  up to 256 characters, excluding CR, LF and NUL, and insert each forbidden
+  character into generated prefixes and suffixes. They check literal command
+  binding, encoded-key removal instructions, inherited values, input
+  immutability, and rejection before tool lookup. They launch no subprocesses;
+  actual child-environment removal remains covered by the finite integration
+  cases. These bounds are sampled evidence, not a proof for arbitrary lengths.
 - The act integration tests
   (`tests/workflows/test_mutation_workflows.py`) exercise the change-detection
   skip path end-to-end; the mutation-run path cannot be act-tested because stub

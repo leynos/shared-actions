@@ -6,6 +6,13 @@
 
 """Run cargo-mutants with the informational exit-code contract.
 
+``mutation_cargo_invocation`` supplies framework-independent target values.
+``mutation_cargo_command`` encodes those values and prepares Cargo commands.
+``mutation_cargo_cli`` binds workflow CLI/environment inputs to ``main``.
+``mutation_cargo_inventory`` acquires explicit observations and
+``mutation_cargo_reporting`` renders the pure ``mutation_cargo_outcome`` decision.
+Python callers use the grouped ``MutantsInvocation`` and command-provider APIs.
+
 Invokes ``cargo mutants`` for one target of the mutation-testing matrix,
 scoped to the given files (or unscoped for full runs, optionally as one
 shard of many), and maps the tool's exit code onto the workflow contract:
@@ -55,6 +62,8 @@ INPUT_EXCLUDE_GLOBS : str, optional
 INPUT_EXTRA_ARGS : str, optional
     Extra arguments appended verbatim (shell-lexed), e.g.
     ``--all-features`` so feature-gated tests run.
+INPUT_RUSTFLAGS : str, optional
+    Nonempty literal replacement; removes encoded Rustflags in the child only.
 INPUT_ALLOW_NO_MUTANTS : str, optional
     ``true`` to accept a run that found no mutants. Default: ``false``.
 
@@ -69,364 +78,272 @@ As a workflow step::
 
 from __future__ import annotations
 
-import dataclasses
-import json
-import pathlib
-import shlex
 import typing as typ
 
-from cyclopts import App, Parameter
-from plumbum import RETCODE, local
+from plumbum import local
+from plumbum.commands import CommandNotFound
 
 if __package__:
-    from .output import emit, fail
+    from .mutation_cargo_cli import create_app
+    from .mutation_cargo_cli import register_cli as register_cli
+    from .mutation_cargo_command import (
+        CargoContext,
+        MutantsInvocation,
+        build_arguments,
+        default_working_directory,
+        execute_cargo_command,
+        prepare_cargo_command,
+    )
+    from .mutation_cargo_command import (
+        CommandProvider as CommandProvider,
+    )
+    from .mutation_cargo_command import cargo_command as cargo_command
+    from .mutation_cargo_inventory import (
+        MUTANT_INVENTORY as MUTANT_INVENTORY,
+    )
+    from .mutation_cargo_inventory import acquire_inventory
+    from .mutation_cargo_inventory import (
+        read_inventory_count_or_unknown as read_inventory_count_or_unknown,
+    )
+    from .mutation_cargo_inventory import resolve_output_dir as resolve_output_dir
+    from .mutation_cargo_outcome import (
+        EXIT_CODE_MEANINGS as EXIT_CODE_MEANINGS,
+    )
+    from .mutation_cargo_outcome import (
+        INFORMATIVE_EXIT_CODES as INFORMATIVE_EXIT_CODES,
+    )
+    from .mutation_cargo_outcome import (
+        NO_MUTANTS as NO_MUTANTS,
+    )
+    from .mutation_cargo_outcome import (
+        MutationResult as MutationResult,
+    )
+    from .mutation_cargo_outcome import (
+        classify_empty_run as classify_empty_run,
+    )
+    from .mutation_cargo_outcome import (
+        decide_outcome as decide_outcome,
+    )
+    from .mutation_cargo_outcome import (
+        interpret_exit_code as interpret_exit_code,
+    )
+    from .mutation_cargo_outcome import (
+        require_allowance as require_allowance,
+    )
+    from .mutation_cargo_reporting import (
+        render_outcome,
+        report_command,
+        report_missing_command,
+        report_preparation_failure,
+        report_rustflags_mode,
+    )
 else:
-    from output import emit, fail  # type: ignore[import-not-found,no-redef]
+    from mutation_cargo_cli import create_app
+    from mutation_cargo_cli import register_cli as register_cli
+    from mutation_cargo_command import (
+        CargoContext,
+        MutantsInvocation,
+        build_arguments,
+        default_working_directory,
+        execute_cargo_command,
+        prepare_cargo_command,
+    )
+    from mutation_cargo_command import (
+        CommandProvider as CommandProvider,
+    )
+    from mutation_cargo_command import cargo_command as cargo_command
+    from mutation_cargo_inventory import (
+        MUTANT_INVENTORY as MUTANT_INVENTORY,
+    )
+    from mutation_cargo_inventory import acquire_inventory
+    from mutation_cargo_inventory import (
+        read_inventory_count_or_unknown as read_inventory_count_or_unknown,
+    )
+    from mutation_cargo_inventory import resolve_output_dir as resolve_output_dir
+    from mutation_cargo_outcome import (
+        EXIT_CODE_MEANINGS as EXIT_CODE_MEANINGS,
+    )
+    from mutation_cargo_outcome import (
+        INFORMATIVE_EXIT_CODES as INFORMATIVE_EXIT_CODES,
+    )
+    from mutation_cargo_outcome import (
+        NO_MUTANTS as NO_MUTANTS,
+    )
+    from mutation_cargo_outcome import (
+        MutationResult as MutationResult,
+    )
+    from mutation_cargo_outcome import (
+        classify_empty_run as classify_empty_run,
+    )
+    from mutation_cargo_outcome import (
+        decide_outcome as decide_outcome,
+    )
+    from mutation_cargo_outcome import (
+        interpret_exit_code as interpret_exit_code,
+    )
+    from mutation_cargo_outcome import (
+        require_allowance as require_allowance,
+    )
+    from mutation_cargo_reporting import (
+        render_outcome,
+        report_command,
+        report_missing_command,
+        report_preparation_failure,
+        report_rustflags_mode,
+    )
+
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
+    import pathlib
 
-app = App()
-
-#: cargo-mutants exit codes that are informative outcomes, not failures.
-INFORMATIVE_EXIT_CODES: frozenset[int] = frozenset({0, 2, 3})
-
-EXIT_CODE_MEANINGS = {
-    0: "all mutants caught",
-    1: "usage error",
-    2: "missed mutants",
-    3: "test timeouts",
-    4: "baseline tests failing",
-    70: "internal error",
-}
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class MutantsInvocation:
-    """Configuration for one ``cargo mutants`` matrix target.
-
-    Attributes
-    ----------
-    files : str
-        Space-separated file paths relative to ``target_dir``.
-    shard : int
-        Zero-based shard index.
-    shard_count : int
-        Total shard count; only values above 1 emit ``--shard``.
-    timeout_multiplier : str
-        Per-mutant timeout multiplier.
-    exclude_globs : str
-        Comma-separated ``--exclude`` globs.
-    extra_args : str
-        Extra arguments appended verbatim (shell-lexed).
-    target_dir : str
-        Crate directory; values other than ``.`` emit ``--dir``.
-    """
-
-    files: str = ""
-    shard: int = 0
-    shard_count: int = 1
-    timeout_multiplier: str = "3"
-    exclude_globs: str = ""
-    extra_args: str = ""
-    target_dir: str = "."
-
-
-def build_arguments(invocation: MutantsInvocation) -> list[str]:
-    """Build the ``cargo mutants`` argument list for one matrix target.
-
-    Parameters
-    ----------
-    invocation : MutantsInvocation
-        Target configuration (scoped files, sharding, excludes).
-
-    Returns
-    -------
-    list[str]
-        Arguments for ``cargo``, starting with ``mutants``.
-    """
-    arguments = [
-        "mutants",
-        "--in-place",
-        "--timeout-multiplier",
-        invocation.timeout_multiplier,
-    ]
-    if invocation.target_dir != ".":
-        arguments.extend(["--dir", invocation.target_dir])
-    if invocation.shard_count > 1:
-        arguments.extend(["--shard", f"{invocation.shard}/{invocation.shard_count}"])
-    for name in invocation.files.split():
-        arguments.extend(["--file", name])
-    for glob in (g.strip() for g in invocation.exclude_globs.split(",")):
-        if glob:
-            arguments.extend(["--exclude", glob])
-    arguments.extend(shlex.split(invocation.extra_args))
-    return arguments
-
-
-#: Where cargo-mutants records the mutants it enumerated for this run.
-MUTANT_INVENTORY = pathlib.Path("mutants.out") / "mutants.json"
-
-#: Reported when the run enumerated nothing. Distinct from "all mutants
-#: caught", which is what an empty run used to be recorded as.
-NO_MUTANTS = "no mutants found"
-
-
-def resolve_output_dir(target_dir: str, arguments: cabc.Sequence[str]) -> str:
-    """Find where cargo-mutants will write ``mutants.out``.
-
-    It writes beside the crate by default, but ``--output`` moves it, and
-    a caller can pass that through ``extra-args``. Reading the default
-    location regardless would find nothing, report the inventory as
-    unknown, and hand the empty run back its clean pass.
-
-    Parameters
-    ----------
-    target_dir : str
-        The crate directory the run mutated.
-    arguments : cabc.Sequence[str]
-        The full argument list handed to cargo.
-
-    Returns
-    -------
-    str
-        The directory that will contain ``mutants.out``. The last
-        ``--output`` wins, as it does for cargo-mutants itself.
-    """
-    output: str | None = None
-    pending = False
-    for argument in arguments:
-        if pending:
-            output = argument
-            pending = False
-        elif argument == "--output":
-            pending = True
-        elif argument.startswith("--output="):
-            output = argument.partition("=")[2]
-    return output if output is not None else target_dir
-
-
-def count_enumerated_mutants(output_dir: str) -> int | None:
-    """Count the mutants cargo-mutants enumerated for this run.
-
-    Parameters
-    ----------
-    output_dir : str
-        The directory containing ``mutants.out``.
-
-    Returns
-    -------
-    int | None
-        The mutant count, or ``None`` when the inventory is missing or
-        unreadable. ``None`` is deliberately not zero: a version that
-        stops writing the file, or writes it somewhere else, must not
-        start failing every caller's run.
-    """
-    inventory = pathlib.Path(output_dir) / MUTANT_INVENTORY
-    try:
-        listed = json.loads(inventory.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        _unreadable_inventory(inventory)
-        return None
-    match listed:
-        case list():
-            emit("mutation_cargo_inventory", "readable")
-            return len(listed)
-        case _:
-            _unreadable_inventory(inventory)
-            return None
-
-
-def _unreadable_inventory(inventory: pathlib.Path) -> None:
-    """Announce an inventory that could not be read."""
-    # Unknown keeps the run passing, which is right, but it must not do
-    # so quietly: a cargo-mutants that stopped writing this file would
-    # otherwise restore the vacuous pass across every consumer at once,
-    # with nothing in the log to say so.
-    print(
-        f"::warning title=Mutation testing::the mutant inventory at "
-        f"{inventory} could not be read, so an empty run cannot be told "
-        f"from a full one"
-    )
-    emit("mutation_cargo_inventory", "unreadable")
-
-
-def interpret_exit_code(code: int) -> tuple[bool, str]:
-    """Classify a cargo-mutants exit code under the workflow contract.
-
-    Parameters
-    ----------
-    code : int
-        The tool's exit code.
-
-    Returns
-    -------
-    tuple[bool, str]
-        ``(is_success, human_readable_meaning)``.
-    """
-    meaning = EXIT_CODE_MEANINGS.get(code, "unexpected exit code")
-    return code in INFORMATIVE_EXIT_CODES, meaning
-
-
-def classify_empty_run(
-    *,
-    meaning: str,
-    enumerated: int | None,
-    sharded: bool,
-    allowed: bool,
-) -> tuple[bool, str]:
-    """Separate a clean pass from an empty one.
-
-    cargo-mutants exits ``0`` for both, so the exit code alone cannot tell
-    a lane that caught every mutant from a lane whose filters matched
-    nothing.
-
-    Parameters
-    ----------
-    meaning : str
-        The meaning the exit code alone gives, used when the run was not
-        empty or cannot be shown to be.
-    enumerated : int | None
-        Mutants enumerated, or ``None`` when the inventory is unreadable.
-    sharded : bool
-        Whether the run was one shard of several.
-    allowed : bool
-        Whether the caller opted in to an empty run.
-
-    Returns
-    -------
-    tuple[bool, str]
-        ``(is_success, human_readable_meaning)``.
-    """
-    if enumerated is None or enumerated > 0:
-        return True, meaning
-    if sharded:
-        # Sharding splits the inventory after enumeration, so an empty
-        # shard is ordinary when there are fewer mutants than shards.
-        return True, f"{NO_MUTANTS} in this shard"
-    if allowed:
-        print(
-            "::notice title=Mutation testing::no mutants were found, "
-            "which this caller has declared expected"
-        )
-        return True, f"{NO_MUTANTS} (allowed)"
-    print(
-        "::error title=Mutation testing::no mutants were found, so this run "
-        "proved nothing; widen the filters, or set allow-no-mutants: true if "
-        "an empty run is expected here"
-    )
-    return False, NO_MUTANTS
+    from .mutation_cargo_command import CargoExecution
+    from .mutation_cargo_inventory import InventoryRead
 
 
 def report_outcome(
     *,
-    code: int,
+    result: MutationResult,
     output_dir: str,
-    sharded: bool,
-    allow_no_mutants: str,
+    allow_no_mutants: bool,
+    inventory: InventoryRead | None = None,
 ) -> None:
-    """Emit the run's outcome and fail the step when it is a fault.
+    """Report an explicit decision and fail the step when it is a fault.
 
     Parameters
     ----------
-    code : int
-        The exit code cargo-mutants returned.
+    result : MutationResult
+        Completed execution facts; inventory acquisition has already finished.
     output_dir : str
-        The directory containing ``mutants.out``.
-    sharded : bool
-        Whether the run was one shard of several.
-    allow_no_mutants : str
-        The caller's opt-out, as the environment spells it.
+        Inventory directory, used only in unreadable-inventory diagnostics.
+    allow_no_mutants : bool
+        Whether the caller accepts an empty unsharded run.
+    inventory : InventoryRead | None
+        Optional acquired observation, preserving its bounded failure reason.
 
     Raises
     ------
+    TypeError
+        If ``allow_no_mutants`` is not a Boolean.
     SystemExit
-        With the tool's code on a genuine fault, or 1 when an unsharded
-        run enumerated no mutants and the caller did not opt in.
+        With the tool's code on a genuine fault, or 1 for an unapproved empty run.
+
+    Examples
+    --------
+    ``report_outcome(result=MutationResult(2, None, False), output_dir=".",
+    allow_no_mutants=False)`` reports missed mutants and returns successfully.
     """
-    success, meaning = interpret_exit_code(code)
-    emit("mutation_cargo_exit_code", code)
-    if code == 0:
-        success, meaning = classify_empty_run(
-            meaning=meaning,
-            enumerated=count_enumerated_mutants(output_dir),
-            sharded=sharded,
-            allowed=allow_no_mutants.strip().lower() == "true",
-        )
-    emit("mutation_cargo_outcome", meaning)
+    success, meaning = decide_outcome(result, allow_no_mutants=allow_no_mutants)
+    render_outcome(
+        result=result, output_dir=output_dir, meaning=meaning, inventory=inventory
+    )
     if not success:
-        raise SystemExit(code or 1)
+        raise SystemExit(result.code or 1)
 
 
-@app.default
+def _run_invocation(
+    invocation: MutantsInvocation,
+    *,
+    rustflags: str,
+    allow_no_mutants: bool,
+    context: CargoContext,
+) -> None:
+    """Coordinate the explicit preparation, execution, acquisition and report edges."""
+    arguments = build_arguments(invocation)
+    report_command(arguments)
+    execution = _prepare_invocation(
+        context.provider, arguments, rustflags, context.working_directory
+    )
+    report_rustflags_mode(rustflags)
+    output_dir = str(
+        execution.working_directory
+        / resolve_output_dir(invocation.target_dir, arguments)
+    )
+    code = execute_cargo_command(execution)
+    inventory = acquire_inventory(code, output_dir)
+    enumerated = inventory.enumerated if inventory is not None else None
+    report_outcome(
+        result=MutationResult(
+            code=code, enumerated=enumerated, sharded=invocation.shard_count > 1
+        ),
+        output_dir=output_dir,
+        allow_no_mutants=allow_no_mutants,
+        inventory=inventory,
+    )
+
+
+def _prepare_invocation(
+    provider: CommandProvider,
+    arguments: list[str],
+    rustflags: str,
+    base_directory: pathlib.Path,
+) -> CargoExecution:
+    """Prepare the command or report its authored validation failure."""
+    try:
+        return prepare_cargo_command(
+            provider, arguments, rustflags, base_directory=base_directory
+        )
+    except CommandNotFound:
+        report_missing_command()
+    except ValueError as error:
+        report_preparation_failure(str(error))
+
+
+#: Frozen scalar target defaults are safe to share across CLI invocations.
+_DEFAULT_INVOCATION: typ.Final = MutantsInvocation()
+
+
 def main(
     *,
-    target_dir: typ.Annotated[str, Parameter(env_var="INPUT_DIR")] = ".",
-    files: typ.Annotated[str, Parameter(env_var="INPUT_FILES")] = "",
-    shard: typ.Annotated[int, Parameter(env_var="INPUT_SHARD")] = 0,
-    shard_count: typ.Annotated[int, Parameter(env_var="INPUT_SHARD_COUNT")] = 1,
-    timeout_multiplier: typ.Annotated[
-        str, Parameter(env_var="INPUT_TIMEOUT_MULTIPLIER")
-    ] = "3",
-    exclude_globs: typ.Annotated[str, Parameter(env_var="INPUT_EXCLUDE_GLOBS")] = "",
-    extra_args: typ.Annotated[str, Parameter(env_var="INPUT_EXTRA_ARGS")] = "",
-    allow_no_mutants: typ.Annotated[
-        str, Parameter(env_var="INPUT_ALLOW_NO_MUTANTS")
-    ] = "false",
+    invocation: MutantsInvocation = _DEFAULT_INVOCATION,
+    rustflags: str = "",
+    allow_no_mutants: bool = False,
+    provider: CommandProvider | CargoContext = local,
 ) -> None:
     """Run cargo-mutants for one matrix target.
 
+    Python callers can use ``main(invocation=MutantsInvocation(files=("src/lib.rs",)))``
+    to mutate that file; command-line options remain flat.
+
     Parameters
     ----------
-    target_dir : str
-        Crate directory to mutate.
-    files : str
-        Space-separated scoped files relative to ``target_dir``.
-    shard : int
-        Zero-based shard index.
-    shard_count : int
-        Total shard count.
-    timeout_multiplier : str
-        Per-mutant timeout multiplier.
-    exclude_globs : str
-        Comma-separated ``--exclude`` globs.
-    extra_args : str
-        Extra arguments appended verbatim.
-    allow_no_mutants : str
-        ``true`` to accept a run that enumerated no mutants.
+    invocation : MutantsInvocation
+        Explicit target settings, independent of CLI or environment bindings.
+    rustflags : str
+        Nonempty literal replacement for the Cargo child; empty inherits flags.
+    allow_no_mutants : bool
+        ``True`` to accept a run that enumerated no mutants.
+    provider : CommandProvider | CargoContext
+        Plain executable lookup dependency, defaulting to Plumbum's ``local``.
+        A ``CargoContext`` pairs lookup with an explicit absolute fallback cwd.
+        Plain providers capture the default Plumbum directory once.
 
     Raises
     ------
+    TypeError
+        If ``allow_no_mutants`` is not a Boolean.
     SystemExit
         Exits with the tool's code when it signals a genuine fault
-        (anything outside ``{0, 2, 3}``), with 1 on invalid inputs, and
+        (anything outside ``{0, 2, 3}``), with 1 on invalid inputs or missing
+        executables, and
         with 1 when an unsharded run enumerated no mutants and the caller
         did not opt in to that.
     """
-    if shard_count < 1:
-        fail(f"shard-count must be at least 1, got {shard_count}")
-    if not 0 <= shard < shard_count:
-        fail(f"shard must be in [0, {shard_count}), got {shard}")
-
-    arguments = build_arguments(
-        MutantsInvocation(
-            files=files,
-            shard=shard,
-            shard_count=shard_count,
-            timeout_multiplier=timeout_multiplier,
-            exclude_globs=exclude_globs,
-            extra_args=extra_args,
-            target_dir=target_dir,
-        )
+    require_allowance(allow_no_mutants)
+    context = (
+        provider
+        if isinstance(provider, CargoContext)
+        else CargoContext(provider, default_working_directory())
     )
-    emit("mutation_cargo_command", ["cargo", *arguments])
-    code = local["cargo"][arguments] & RETCODE(FG=True)
-    report_outcome(
-        code=code,
-        output_dir=resolve_output_dir(target_dir, arguments),
-        sharded=shard_count > 1,
+    _run_invocation(
+        invocation,
+        rustflags=rustflags,
         allow_no_mutants=allow_no_mutants,
+        context=context,
     )
+
+
+# Direct callers import this registered App, so the adapter factory owns setup.
+app = create_app(main)
 
 
 if __name__ == "__main__":

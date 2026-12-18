@@ -28,6 +28,9 @@
 
 ## Adopt action and workflow changes
 
+- [Mutation Cargo Rustflags](migrating-to-mutation-cargo-rustflags.md):
+  adopt the optional child-only flag replacement and update direct Python
+  callers to typed arguments.
 - [Mutation preflight migration](v1-3-0-migration-guide.md): move from v1.2.2 to
   v1.3.0, opt into environment checks, and meet the `install-nixie` glibc floor.
 - [Audited Dependabot auto-merge](migrating-to-audited-dependabot-automerge.md):

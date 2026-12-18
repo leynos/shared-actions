@@ -2,8 +2,7 @@
 
 ## Packaging test support
 
-The shared packaging test-support modules divide fixture support by
-responsibility:
+_Table 1. Responsibilities of the shared packaging test modules._
 
 | Module                                | Responsibility                                                                                                                      |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

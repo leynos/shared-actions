@@ -185,6 +185,12 @@ exclude = ["tests"]
 [tool.skylos.gate]
 strict = true
 
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["CargoContext", "MutantsInvocation", "build_arguments", "default_working_directory", "execute_cargo_command", "prepare_cargo_command", "acquire_inventory", "render_outcome", "report_command", "report_missing_command", "report_preparation_failure", "report_rustflags_mode", "create_app"]
+path = "workflow_scripts/mutation_run_cargo.py"
+reason = "The live mutation runner calls these conditional package and direct-script imports to capture execution context, prepare and execute the injected command, acquire inventory, render boundary events and construct its registered CLI facade."
+
 [tool.skylos.whitelist]
 names = [
     "JsonValue",

@@ -35,6 +35,28 @@ To observe success: run the workflow integration tests locally
 manually, and check the job summary for the survivors table and the uploaded
 `mutation-report-*` artefacts.
 
+## Follow-up: optional mutation Rustflags (PR #628)
+
+The original Stages A–F implementation and outstanding Stage G status below
+remain historical. PR #628 is a separately authorized extension of the Cargo
+runner, partially addressing issue #544; it does not complete that issue or the
+pilot rollout. Its grouped Python API is now
+`main(invocation=MutantsInvocation(...), rustflags=...)`; the nine existing
+flat CLI and environment options remain compatible. Argument construction is in
+`mutation_cargo_command.build_arguments`, while `cargo_command` owns literal
+child-only flag replacement and single-line validation.
+
+The review repair adds assertion diagnostics, user/developer contract
+documentation, bounded Hypothesis properties, and safe mode events. Independent
+inspection and local repository gates passed for source receipt
+`2552e7a37bf9c782db015998826eaf8c8c981cef24d738d5be781a6064fb14b6`. Hosted CI
+and review reconciliation remain pending. The existing test-only native `Popen`
+fixture and its narrowly justified S603 exception are retained because a
+complete explicit child environment is required on Windows. Production
+execution continues to use Plumbum. No new invocation/configuration interface
+is introduced by this repair beyond the already authorized optional Rustflags
+input. The safe mode event is an additive diagnostic output.
+
 ## Constraints
 
 - Follow `docs/scripting-standards.md` for all new scripts: Python ≥3.13,
@@ -122,6 +144,25 @@ manually, and check the job summary for the survivors table and the uploaded
 
 ## Progress
 
+- [ ] PR #628 domain boundary follow-up (2026-12-18) separates target values and
+  invariants from command encoding, blocks both execution and CLI frameworks in
+  the fresh-interpreter regression, and refactors command dispatch to
+  structural matching. Source changes are prepared; parent-owned gates remain
+  pending.
+
+- [ ] PR #628 architecture follow-up (2026-12-18) prepares the explicit reader
+  rename, typed-observation and real-provider regressions, missing-tool error
+  handling, and command-module documentation. Static source preservation is
+  checked; focused and full parent-owned sequential gates remain pending.
+
+- [x] PR #628 local review repair (2026-10-15): independent
+  inspection, repository gates, 95 focused tests, six direct CodeScene reviews
+  scoring 10, and all 11 sensitivity controls passed for that source receipt;
+  each control failed by assertion and restored green.
+- [ ] PR #628 hosted validation and review reconciliation, including the
+  separate Windows CI prerequisite. Local results do not qualify that fix or a
+  future restacked candidate.
+
 - [x] Stage A: mutmut research spike (2026-07-04: empirical against
   mutmut 3.6.0 in a sandbox — see Surprises & Discoveries for exit codes,
   `source_paths` rename, module-glob scoping, and `.meta` results layout;
@@ -159,6 +200,18 @@ manually, and check the job summary for the survivors table and the uploaded
   tool versions confirmed by real runs.
 
 ## Surprises & Discoveries
+
+- 2026-12-18, installed Plumbum source defines `CommandNotFound` as an
+  `AttributeError`, outside the runner's existing `ValueError` handler. Its
+  exception arguments include the executable search path, so the new boundary
+  emits only an authored missing-executable diagnostic. The command companion
+  had reached 400 lines; moving unchanged provider/context value definitions
+  made room for the required module documentation without changing bindings.
+
+- PR #628 follow-up (2026-10-15): finite child-process cases prove actual
+  environment behaviour but do not search the accepted string domain. New cheap
+  properties sample Unicode scalar values up to 256 characters without process
+  creation. They complement rather than replace the integration cases.
 
 Seeded from the wireframe implementation (2026-07-04); append new items as work
 proceeds.
@@ -248,6 +301,61 @@ proceeds.
   functions without behaviour change.
 
 ## Decision Log
+
+- 2026-12-18, PR #628 domain review: move the target value and shard exceptions
+  into `mutation_cargo_invocation`, which imports only the standard library.
+  Preserve command-module re-exports and the runner's import path. Keep Cargo
+  argument encoding in the command adapter; import the model directly from the
+  CLI adapter. Structural matching preserves wrapper precedence and delegates
+  Rustflags replacement construction to one focused helper. The runner banner
+  and developer guide name the new ownership. Existing runner import selectors
+  still select the same verified names and paths, requiring no broader rule.
+
+- 2026-12-18, PR #628 architecture review: the approved Python helper migration
+  removes `count_enumerated_mutants` and exposes the explicit filesystem reader
+  `read_inventory_count_or_unknown`. Typed `read_inventory` observations remain
+  the execution and test interface. Workflow and CLI inputs remain compatible.
+  Provider and context values move mechanically to `mutation_cargo_context`,
+  retaining their command-module import paths. Plumbum `CommandNotFound` is an
+  `AttributeError`, so the execution adapter handles it separately with a
+  bounded authored diagnostic. Parent-owned sequential gates remain pending.
+
+- 2026-12-18, PR #628 parameter review: represent executable lookup and its
+  fallback directory together in `CargoContext`. The runner keeps its four
+  keyword parameters and accepts plain providers through the existing
+  `provider=` interface. Explicit contexts validate their directory before
+  lookup, while plain providers capture the normal default at composition.
+
+- 2026-12-18, PR #628 execution-context follow-up: capture the default working
+  directory at the execution boundary and pass an explicit absolute base to
+  preparation. Bind the actual child to the same effective directory used by
+  inventory acquisition. Keep the legacy count name as a documented lossy
+  facade, while execution carries the full observation into reporting. Print
+  only the bounded acquisition reason and escape annotation path controls.
+  Separate preparation, execution, acquisition and event-rendering functions
+  while retaining the existing CLI and completed-run exit boundary.
+
+- 2026-12-18, PR #628 architecture review: keep command preparation, explicit
+  inventory acquisition and annotation rendering in their companion modules.
+  Preserve the optional-count query as a compatibility facade, while the new
+  reader retains missing, unreadable, malformed and non-list failure reasons.
+  The CLI adapter factory owns registration. Keep the runner's imported `app`
+  registered because existing direct Python callers invoke it after import.
+  Moving registration solely under `__main__` would break that public surface.
+
+- 2026-12-18, PR #628 follow-up: group direct Python runner arguments in the
+  frozen `MutantsInvocation` value, with collection fields containing tuples of
+  strings and Boolean empty-run allowances. Split command construction, CLI
+  adaptation and outcome decisions into companion modules so callers receive a
+  typed interface independently of the workflow's string encodings. This is a
+  breaking change for direct Python callers; the migration guide documents
+  their required updates. The flat workflow inputs remain compatible.
+
+- 2026-10-15, PR #628 follow-up: retain validation in `cargo_command` and report
+  only `inherited`, `override` or `invalid` at the runner's existing output
+  boundary. This avoids constructor side effects, duplicate validation and
+  logging flag contents. Keep the original plan's completion claims and pilot
+  gap separate from this explicitly authorized extension.
 
 - 2026-07-04: Reusable workflows, not composite actions. Rationale: the
   jobs need `on: workflow_call`, job-level `permissions`, `timeout-minutes`,
@@ -382,6 +490,20 @@ proceeds.
   has no tracing backend.
 
 ## Outcomes & Retrospective
+
+The PR #628 review repair passed independent inspection and local repository
+gates for that source receipt on 2026-10-15: 95 focused tests, 4,193 passed and
+157 skipped in the full suite, and 116 passed and 7 skipped in doctests. Six
+direct CodeScene reviews scored 10; committed and working deltas covered all
+six eligible Python files without introduced issues. All 11 approved
+sensitivity controls failed by assertion and restored green, with the full
+source inventory and authored fixtures preserved. Delivery and review status
+are tracked in [PR #628](https://github.com/leynos/shared-actions/pull/628).
+
+Hosted CI, review reconciliation and the separate Windows prerequisite remain
+pending. Local checks do not establish Windows acceptance or qualify a later
+restack. Generated properties sample bounded strings; they are not an unbounded
+proof. Stage G, pilot validation and issue #544 remain incomplete.
 
 Stages A–F implemented 2026-07-04 in five commits (plan hardening plus one
 commit per stage). Delivered: two reusable workflows (`mutation-cargo.yml` with

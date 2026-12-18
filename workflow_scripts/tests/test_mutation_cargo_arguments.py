@@ -1,0 +1,121 @@
+"""Check pure Cargo argument construction and mutation exit-code contracts.
+
+These retained boundary cases complement the typed adapter tests and kill the
+argument and exit-classification survivors tracked in issue #342.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from workflow_scripts import mutation_run_cargo as run_cargo
+
+
+class TestBuildArguments:
+    """Construction of the cargo-mutants argument list."""
+
+    def test_defaults_produce_minimal_invocation(self) -> None:
+        """Defaults yield an unscoped, unsharded root run."""
+        assert run_cargo.build_arguments(run_cargo.MutantsInvocation()) == [
+            "mutants",
+            "--in-place",
+            "--timeout-multiplier",
+            "3",
+        ], "The default invocation should emit only the unscoped run arguments"
+
+    def test_files_become_repeated_file_arguments(self) -> None:
+        """Each scoped file adds a ``--file`` argument."""
+        arguments = run_cargo.build_arguments(
+            run_cargo.MutantsInvocation(files=("src/a.rs", "src/b.rs"))
+        )
+        assert arguments[-4:] == ["--file", "src/a.rs", "--file", "src/b.rs"], (
+            "Each requested source file should emit its own --file argument"
+        )
+
+    def test_shard_boundary_at_two_emits_shard(self) -> None:
+        """A shard-count of exactly two still emits ``--shard`` (boundary).
+
+        Kills the shard-count boundary survivors tracked in #342.
+        """
+        arguments = run_cargo.build_arguments(
+            run_cargo.MutantsInvocation(shard=0, shard_count=2)
+        )
+        assert "--shard" in arguments, "shard-count 2 should still emit --shard"
+        assert arguments[arguments.index("--shard") + 1] == "0/2", (
+            "the shard argument should read index/count"
+        )
+
+    def test_single_shard_omits_shard(self) -> None:
+        """A shard-count of one leaves ``--shard`` out (boundary).
+
+        Kills the shard-count boundary survivors tracked in #342.
+        """
+        arguments = run_cargo.build_arguments(
+            run_cargo.MutantsInvocation(shard=0, shard_count=1)
+        )
+        assert "--shard" not in arguments, "shard-count 1 should not emit --shard"
+
+    def test_shard_and_dir_and_excludes(self) -> None:
+        """Sharding, target dir, and exclude globs are all emitted."""
+        arguments = run_cargo.build_arguments(
+            run_cargo.MutantsInvocation(
+                shard=2,
+                shard_count=6,
+                target_dir="testkit",
+                exclude_globs=("src/examples.rs", "src/test_helpers.rs"),
+            )
+        )
+        assert arguments[4:6] == ["--dir", "testkit"], (
+            "The selected crate directory should precede shard options"
+        )
+        assert arguments[6:8] == ["--shard", "2/6"], (
+            "The selected shard should retain its index/count encoding"
+        )
+        assert arguments[-4:] == [
+            "--exclude",
+            "src/examples.rs",
+            "--exclude",
+            "src/test_helpers.rs",
+        ], "Each excluded glob should emit a separate --exclude argument"
+
+    def test_extra_args_are_shell_lexed(self) -> None:
+        """Extra arguments append verbatim after shell lexing."""
+        arguments = run_cargo.build_arguments(
+            run_cargo.MutantsInvocation(extra_args=("--all-features", "-v"))
+        )
+        assert arguments[-2:] == ["--all-features", "-v"], (
+            "Extra arguments should follow the generated mutation options"
+        )
+
+
+class TestInterpretExitCode:
+    """Classification of cargo-mutants exit codes."""
+
+    @pytest.mark.parametrize(
+        ("code", "meaning"),
+        [(0, "all mutants caught"), (2, "missed mutants"), (3, "test timeouts")],
+    )
+    def test_informative_codes_succeed(self, code: int, meaning: str) -> None:
+        """Informative codes succeed and report their exact contract meaning."""
+        success, actual = run_cargo.interpret_exit_code(code)
+        assert success, f"code {code} should be classified as informative success"
+        assert actual == meaning, (
+            f"code {code} should map to the exact meaning {meaning!r}"
+        )
+
+    @pytest.mark.parametrize(
+        ("code", "meaning"),
+        [
+            (1, "usage error"),
+            (4, "baseline tests failing"),
+            (70, "internal error"),
+            (99, "unexpected exit code"),
+        ],
+    )
+    def test_fault_codes_fail(self, code: int, meaning: str) -> None:
+        """Faults report their exact meaning; unknown codes fall back verbatim."""
+        success, actual = run_cargo.interpret_exit_code(code)
+        assert not success, f"code {code} should be classified as a fault"
+        assert actual == meaning, (
+            f"code {code} should map to the exact meaning {meaning!r}"
+        )

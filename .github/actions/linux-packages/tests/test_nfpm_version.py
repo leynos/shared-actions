@@ -271,7 +271,15 @@ def test_existing_nfpm_executable_bypasses_release_provisioning(
 def test_retained_nfpm_reuses_executable_without_selecting_version(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Reuse a retained local executable without host discovery."""
+    """Reuse a retained local executable without host discovery.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Stub the initial installation and forbid further discovery or installation.
+    tmp_path : Path
+        Project directory that retains the executable between the two scopes.
+    """
     environment = {"PATH": "original-path"}
     installed: list[tuple[str, str]] = []
     _configure_install(monkeypatch, environment, installed)

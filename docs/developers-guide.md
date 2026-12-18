@@ -4090,6 +4090,235 @@ legacy fallback, missing man page (error), multiple legacy matches (error), and
 skip mode (no man-page staging, binary only). Tests are automatically skipped
 on Windows.
 
+### Cargo target ownership in integration fixtures
+
+The `linux-packages` and `rust-build-release` suites both read
+`CARGO_TARGET_DIR` once in `packaging_project_paths` and pass that explicit
+value to `clone_packaging_project(clone_root, project, *, inherited_target)`.
+Callers must supply `inherited_target`, using `None` when the process has no
+override. The fixtures allocate a unique `packaging-source-*` directory under
+`target/pytest-integration/<worker>/` and yield a cloned project. The fixture
+keeps that source tree alive until its build and package children finish; only
+the allocated directory is cleaned, while inherited targets outside it are
+borrowed.
+
+`clone_packaging_project` copies sources, validates the selected root, and
+freezes it on the cloned project. It preserves any copied output directories.
+`packaging_project_scope` then explicitly calls `_remove_cloned_outputs` to
+remove stale clone-local `target` and `dist` before yielding the project.
+Resolve `CARGO_TARGET_DIR` from the Cargo project's working directory. For
+example, if the cloned project is
+`target/pytest-integration/main/packaging-source-a1b2/rust-toy-app`, an
+inherited value of `../cargo-target` yields the lexical path
+`target/pytest-integration/main/packaging-source-a1b2/rust-toy-app/../cargo-target`,
+equivalent to
+`target/pytest-integration/main/packaging-source-a1b2/cargo-target`. The pure
+resolver retains this lexical form and does not access the filesystem or
+process environment. A separate validator resolves paths to reject targets under
+`/tmp`, including symlinks into `/tmp`; drive-relative Windows paths such as
+`D:build` are rejected before resolution. A missing override selects the fresh
+project's `target` directory. The packaging fixture freezes the path as
+`PackagingProject.target_root` and uses it for the build child's
+`CARGO_TARGET_DIR`, man-page lookup, package `INPUT_BINARY_DIR`, and executable
+lookup for permission setup.
+
+`build_release_artefacts(project, target, *, environment, config=...)` requires
+the caller to pass a captured environment mapping explicitly. The composition
+root merges Plumbum and process values, then the helper copies those values for
+the toolchain and build commands. The build child receives the frozen target
+and the explicit Podman engine override. The mapping and parent process
+environment remain unchanged. `package_project` requires a project whose target
+root was frozen by clone setup and routes `INPUT_BINARY_DIR` through that root.
+
+The packaging fixture captures Plumbum's child environment and the process
+environment before the build. Process values override Plumbum values. The
+explicit mapping is copied for both toolchain installation and compilation,
+then the build command receives its frozen target root and Podman selection. The
+`build_release_artefacts` call does not read or modify the process environment.
+
+The `setup-rust` rustc-wrapper fixture uses a fresh `wrapper-source-*` tree
+under the same per-worker parent. Its resolver likewise validates explicit
+inputs without allocation or environment reads. The build scope borrows an
+inherited target without registering it for cleanup; when no target is
+inherited, it creates and owns a unique fallback. A relative target inside the
+fresh source scope is removed with that source tree, while a relative target
+that escapes the scope and an inherited shared target remain untouched. Build
+children receive a copied environment with the selected target, leaving the
+parent environment intact. Preserve the inherited outer `RUSTC_WRAPPER`,
+`RUSTDOC`, and shared Cargo cache; use the workspace-wrapper spy to observe
+compiler calls while delegating any inherited workspace wrapper. Shell-only
+checks run the repository's wrapper-export fragment and inspect its workflow
+outputs. Fixture forwarding checks qualify the observer harness; the separate
+Cargo probes retain the inherited admission wrappers.
+
+#### Shared packaging test support
+
+The repository-level `test_support/` package holds reusable fixture contracts
+for the action test suites. It receives paths, captured environments and
+command callbacks from each suite. The action-local `_packaging_utils` facade
+retains its command-provider seams and exposes the shared records and helpers.
+These APIs support tests and do not form part of the actions' runtime inputs.
+
+See the [packaging modules](repository-layout.md#packaging-test-support) for
+the module ownership map. A source project has no `target_root` until a clone
+freezes one. Use
+`packaging_project_scope(project, owned_parent, *, inherited_target)` for a
+fixture that needs allocation and cleanup around its build/package children.
+The allocation parent must resolve outside both `/tmp` and the source project,
+including symlinks. A relative sibling such as `../build-scopes` is valid. Use
+`clone_packaging_project(clone_root, project, *, inherited_target)` when the
+caller already owns a source directory and manages its entire lifetime. Both
+routes validate the target and propagate filesystem errors. Invalid target
+selection or allocation raises `ValueError`. A `BuildArtefacts.man_page` path
+remains usable only while its target output survives, so retaining the record
+does not extend an owned scope's lifetime.
+
+Use the existing target helper names for private path calculation and
+validation. `build_release_artefacts` intentionally chooses the shared helper's
+default rustup lock at this fixture composition boundary. The helper derives
+its identity lazily from the inherited temporary directory and user ID, so
+workers within an invocation share it. Invocations with different temporary
+directories have different default identities. Direct users of the helper can
+supply `lock_path` when they need an explicit shared identity. The platform
+fallback remains the same.
+
+On platforms with `fcntl`, the rust-build-release smoke modules import the
+shared `serialized_toolchain_use` fixture. It holds that same lock through
+`ensure_toolchain_ready` and the complete action invocation; the toolchain
+sanitization smoke also retains it through both explicit rustup installs. Keep
+locking at this outer boundary: adding another acquisition inside the runner or
+preparation callback would deadlock. Pure discovery and ownership checks do not
+install toolchains and need no additional lock. The existing fallback without
+`fcntl` remains unchanged.
+
+`test_support/packaging_environment.py` overlays frozen package inputs on
+explicitly captured controls and leaves both mappings unchanged. A fixture can
+combine Plumbum and fresh process values before capturing that mapping at its
+composition root. `PackagingEnvironment` groups its immutable snapshot with an
+executable lookup bound to the captured `PATH`. `package_project` copies only
+the explicitly captured controls for the nFPM scope, preserving its provisioned
+`PATH` without changing the parent process. It does not read or enter Plumbum's
+ambient environment. The native `run_package_child` boundary supplies the
+complete environment to `subprocess.Popen`, so Plumbum cannot reintroduce
+ambient-only values. Tool lookup uses the captured lookup callable; environment
+values stay out of command arguments and logs. A fixture needing Plumbum-only
+controls must capture them at its edge. `PackagingRequest` groups package
+metadata and requested output formats.
+
+The facade's `package_project(project, build, environment=..., request=...)`
+returns immediately for an empty format request. A nonempty request requires a
+frozen target before it deletes previous outputs or provisions nFPM. Every
+package input is applied explicitly to its child, overriding exported process
+inputs while retaining the scoped nFPM `PATH`. The permission-checking test
+copies a borrowed executable into a test-owned target before changing its mode.
+Success and failure cases retain the borrowed file's bytes and mode; this is a
+harness ownership guarantee, not product restoration.
+
+`test_support/nfpm_installation.py` owns release asset naming, checksum
+verification and the provisioned tool's `PATH` scope. The facade's
+`packaging_project(process_environment=...)` composition factory captures the
+supplied mapping for a lazy `NFPM_VERSION` provider used by both fixture
+suites. Later changes to the caller's mapping cannot change that selection. The
+project record carries this optional keyword-only provider through cloning. An
+omitted provider selects the pinned release.
+`ensure_nfpm(project_dir, version, process_environment=…, find_executable=…)`
+accepts an explicit release or lazy provider, an isolated mutable environment
+mapping and an executable lookup. It supplies the selected version, host
+information and command callbacks to the release helpers. An existing
+executable bypasses version selection and provisioning. The four checksum
+exception types are described below. Download, extraction and installation
+errors otherwise retain their original command or filesystem failure types.
+
+`test_support/polythene_support.py` owns the container root filesystem lifetime.
+`PolytheneOperations` supplies three callbacks for command output, isolated
+execution output and optional registry refresh. `run_polythene` passes the
+Polythene options and arguments to the caller's command runner and converts
+`subprocess.CalledProcessError` into Plumbum's `ProcessExecutionError`.
+`rootfs_scope(polythene, image, *, refresh_registry_image, operations)` pulls
+an image into an owned temporary store, checks execution with `true`, and
+yields its UID and store path. The path is valid only inside that context.
+Registry refresh, pull or execution failures of type `ProcessExecutionError` or
+`subprocess.CalledProcessError` become `IsolationUnavailableError`, as does a
+blank UID. Other failures propagate. The store is removed on normal exit and
+failure. For an explicitly owned store, pass `temporary_directory_factory` in
+`PolytheneOperations`; the factory returns a context manager yielding a store
+string, and owns cleanup on every exit. Omitting it retains
+`tempfile.TemporaryDirectory` and the existing three-callback constructor.
+`probe_podman(*, executable, probe)` returns a `PodmanProbeResult` with an
+explicit `PodmanProbeState`. An absent executable produces `ABSENT` without
+running a process. A zero status produces `AVAILABLE`; another status produces
+`NONZERO` and retains its exact code. `OSError`, `ProcessExecutionError` and
+`ProcessTimedOut` produce `FAILED` with the original exception object. Other
+exceptions propagate. Packaging tests keep the runtime optional and include the
+result's diagnostic in their skip reasons, so absence, a nonzero status and a
+timeout or I/O failure remain distinguishable. The module-scoped
+`require_deb_package_tools` and `require_rpm_package_tools` fixtures perform
+capability checks only when an integration test requests them. Importing the
+packaging helper performs no executable lookup or Podman process invocation.
+Unsupported platforms and missing host tools skip before probing the runtime.
+
+The facade wrappers `polythene_cmd`, `polythene_exec` and `polythene_rootfs`
+provide these operations to action-local fixtures.
+`test_support/polythene_facade.py` binds its wrappers to a frozen dependency
+record containing the command runner and registry refresh callback. Rootfs
+handles retain their own facade's runner. Construct a new facade to inject test
+callbacks instead of changing module globals. Keep every isolated command
+inside the rootfs context, and finish all build/package children before their
+source scope closes. The direct shared-support tests exercise callback and
+cleanup boundaries using authored doubles, so they require no working container
+runtime.
+
+The `rust-build-release` suite keeps target discovery and child runners in
+`_smoke_support.py`. Build cases, packaging-scope contracts and capability
+selection tests live in separate collected modules. The `test_smoke.py` facade
+retains its helper exports for existing imports. Target discovery receives
+runtime and linker availability through the support module's probes, which the
+direct unit tests replace without launching builds.
+
+#### Cross-target smoke-test prerequisites
+
+The Linux cross-target smoke test requires Docker or Podman on a Linux host.
+Windows GNU targets require a matching MinGW linker. The AArch64 target checks
+for `aarch64-w64-mingw32-gcc` or Zig. The smoke tests skip a cross-target case
+when its required runtime or linker is unavailable.
+
+Packaging build children receive `CROSS_CONTAINER_ENGINE=podman` explicitly. The
+`rust-build-release` smoke-test `run_script` helper passes the Plumbum
+environment and captured process environment to the shared child-environment
+builder. Process values override Plumbum values, and the fixture then sets the
+frozen target root. This helper supplies no container-engine default or
+override, so an inherited `CROSS_CONTAINER_ENGINE` value is preserved; when it
+is absent from both mappings, the variable remains unset.
+
+The separate `test_toolchain_sanitize.py` helper starts its child mapping with
+`CROSS_CONTAINER_ENGINE=docker`, overlays Plumbum's environment, then overlays
+the captured process environment, and finally sets the frozen target root.
+Therefore a Plumbum value overrides the Docker default, and a process value
+overrides both. Both helpers leave their source mappings and the parent
+environment unchanged.
+
+#### nfpm fixture installer
+
+The packaging test helper uses nfpm `v2.44.1` by default. `NFPM_VERSION` can
+select another release through the fixture factory's lazy provider. Direct
+installer callers use the pin unless they supply a release or provider. The
+installer downloads the matching platform asset and checksum manifest, verifies
+the archive's SHA-256 digest, and only then installs the binary in the
+project-owned tools directory. It raises `ChecksumDownloadError` or
+`ChecksumReadError` when the manifest cannot be obtained,
+`ChecksumManifestEntryMissingError` when the asset is absent from the manifest,
+and `ChecksumMismatchError` when its digest differs. The asset name is selected
+from explicit host OS and architecture values. Unsupported values retain the
+existing Linux and x86_64 fallback mapping.
+
+The shell-only probes have a ten-second timeout. The real offline Cargo probe
+has no local deadline because waiting for a package-cache lock or a shared
+compiler slot can take longer than the build itself. On managed hosts, inspect
+`build-limits-status` out of band when progress appears to stop. Leave healthy
+queued builds running. If the supervisor reports a fault requiring
+intervention, send its complete status output to the host operator. Hosted runs
+retain their workflow job timeouts.
+
 ### Nested `setup-rust` Cache Passthrough
 
 The `cache-provider` and `use-sccache` inputs exist only to reach the nested

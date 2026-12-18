@@ -1,4 +1,8 @@
-"""Regression coverage for repo-declared toolchains and cross builds."""
+"""Exercise repo-declared toolchains and cross builds.
+
+Use ``_smoke_toolchain_scope`` to serialize explicit rustup installs and action
+execution against packaging's shared per-user lock.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,12 @@ import typing as typ
 from pathlib import Path
 
 import pytest
+from _smoke_toolchain_scope import (
+    serialized_toolchain_use as serialized_toolchain_use,
+)
+from _smoke_toolchain_scope import (
+    toolchain_lock as toolchain_lock,
+)
 from plumbum import local
 from plumbum.commands.processes import ProcessExecutionError, ProcessTimedOut
 
@@ -23,21 +33,64 @@ RunResult = _cmd_utils.RunResult
 run_cmd = _cmd_utils.run_cmd
 
 
-os.environ.setdefault("CROSS_CONTAINER_ENGINE", "docker")
-
 RUST_TOOLCHAIN = os.getenv("RUST_TOOLCHAIN", "1.89.0")
 
 if sys.platform == "win32":
     pytest.skip("cross build not supported on Windows runners", allow_module_level=True)
 
 
-def run_script(script: Path, *args: str, cwd: Path | None = None) -> RunResult:
-    """Execute *script* in *cwd* and return the run result."""
+def run_script(
+    script: Path, *args: str, target_root: Path | None, cwd: Path | None = None
+) -> RunResult:
+    """Execute a build script with its frozen root in the child environment.
+
+    Parameters
+    ----------
+    script : Path
+        Build script to execute.
+    *args : str
+        Positional arguments forwarded to the script.
+    target_root : Path or None
+        Required Cargo target directory selected before the build. ``None``
+        raises ``ValueError`` because artifact discovery must share Cargo's root.
+    cwd : Path or None, optional
+        Project directory used as the child's working directory.
+
+    Returns
+    -------
+    RunResult
+        Captured child exit status, standard output and error text.
+
+    Raises
+    ------
+    ValueError
+        If ``target_root`` is ``None``.
+
+    Examples
+    --------
+    The ``CARGO_TARGET_DIR`` override reaches only the child process, while
+    ``run_script`` preserves the parent environment:
+
+    ``run_script(script, target, target_root=Path("/build/shared"), cwd=project)``
+    """
+    if target_root is None:
+        message = "integration project target root was not frozen"
+        raise ValueError(message)
     command = local[str(script)]
     if args:
         command = command[list(args)]
     try:
-        return run_plumbum_command(command, method="run", cwd=cwd)
+        return run_plumbum_command(
+            command,
+            method="run",
+            cwd=cwd,
+            env={
+                "CROSS_CONTAINER_ENGINE": "docker",
+                **{key: str(value) for key, value in local.env.items()},
+                **{key: str(value) for key, value in os.environ.items()},
+                "CARGO_TARGET_DIR": str(target_root),
+            },
+        )
     except (  # pragma: no cover - defensive path
         OSError,
         ProcessExecutionError,
@@ -120,12 +173,13 @@ def test_accepts_toolchain_with_triple(
         target_triple,
         "--toolchain",
         toolchain_spec,
+        target_root=packaging_project_paths.target_root,
         cwd=project_dir,
     )
-    assert res.returncode == 0
-    binary = project_dir / f"target/{target_triple}/release/rust-toy-app"
+    assert res.returncode == 0, res.stderr
+    target_root = packaging_project_paths.target_root
+    assert target_root is not None
+    binary = target_root / f"{target_triple}/release/rust-toy-app"
     assert binary.exists()
-    manpage = (
-        project_dir / f"target/generated-man/{target_triple}/release/rust-toy-app.1"
-    )
+    manpage = target_root / f"generated-man/{target_triple}/release/rust-toy-app.1"
     assert manpage.exists()

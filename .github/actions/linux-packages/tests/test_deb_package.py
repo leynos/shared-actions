@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import shutil
-import sys
 import tempfile
 import typing as typ
 from pathlib import Path
 
 import pytest
 from _packaging_utils import (
-    HAS_PODMAN_RUNTIME,
     BuildArtefacts,
     IsolationUnavailableError,
     PackagingProject,
@@ -26,13 +24,7 @@ run_cmd = import_cmd_utils().run_cmd
 
 
 @pytest.mark.usefixtures("uncapture_if_verbose")
-@pytest.mark.skipif(
-    sys.platform == "win32"
-    or shutil.which("dpkg-deb") is None
-    or not HAS_PODMAN_RUNTIME
-    or shutil.which("uv") is None,
-    reason="dpkg-deb, podman runtime or uv not available",
-)
+@pytest.mark.usefixtures("require_deb_package_tools")
 def test_deb_package_installs(
     packaging_project_paths: PackagingProject,
     build_artefacts: BuildArtefacts,

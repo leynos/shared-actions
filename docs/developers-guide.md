@@ -3257,16 +3257,19 @@ Internals for maintainers:
   `MutantsInvocation` import path. Importing the domain module loads neither
   Plumbum nor Cyclopts. The value has plain typed fields. `files`,
   `exclude_globs` and `extra_args` are tuples of strings, and `main` and
-  `report_outcome` take `allow_no_mutants` as a Boolean. Passing a string to
-  one of the tuple fields, or to either Boolean parameter, raises `TypeError`
-  before tool lookup. The Python API does not adapt the former string values.
-  Update direct callers to supply tuples and a Boolean. Construction raises
-  `InvalidShardCountError` when `shard_count < 1` and `InvalidShardIndexError`
-  when `shard` is outside `0 <= shard < shard_count`; both are `ValueError`
-  subclasses. CLI/environment metadata belongs to the adapter, which constructs
-  the same value before calling `main`. It splits `INPUT_FILES` on whitespace,
-  splits `INPUT_EXCLUDE_GLOBS` on commas while trimming and dropping empty
-  entries, and parses `INPUT_EXTRA_ARGS` with `shlex.split`. Only a trimmed,
+  `report_outcome` take `allow_no_mutants` as a Boolean. Passing a string to a
+  tuple field raises `TypeError` during construction. `main` rejects a
+  non-Boolean allowance with `TypeError` before tool lookup. `report_outcome`
+  validates the allowance when called and raises `TypeError` for a non-Boolean
+  value. In the runner, this call follows child execution. The Python API does
+  not adapt the former string values. Update direct callers to supply tuples
+  and a Boolean. Construction raises `InvalidShardCountError` when
+  `shard_count < 1` and `InvalidShardIndexError` when `shard` is outside
+  `0 <= shard < shard_count`; both are `ValueError` subclasses. CLI/environment
+  metadata belongs to the adapter, which constructs the same value before
+  calling `main`. It splits `INPUT_FILES` on whitespace, splits
+  `INPUT_EXCLUDE_GLOBS` on commas while trimming and dropping empty entries,
+  and parses `INPUT_EXTRA_ARGS` with `shlex.split`. Only a trimmed,
   case-insensitive `true` makes `INPUT_ALLOW_NO_MUTANTS` true. The workflow
   adapter maps shard exceptions to the existing diagnostics and exits with
   status 1 before any tool lookup.

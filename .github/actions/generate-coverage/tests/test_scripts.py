@@ -3552,18 +3552,31 @@ def _write_coverage_python(tmp_path: Path) -> tuple[Path, Path]:
     so the fresh inner pytest would double-activate and abort. The real action
     runs the coverage venv's interpreter from a plain shell, so scrubbing these
     restores that isolation.
+
+    This script is itself reachable as ``python`` on the coverage ``PATH``, so
+    ``uv`` must never be left to discover an interpreter: with an empty cache
+    its discovery probes the script, which starts ``uv`` again, without limit.
+    ``--python`` therefore names the running test's interpreter by resolved
+    absolute path, and a marker set before delegating makes a re-entered script
+    exit at once.
     """
     real_uv = shutil.which("uv")
     assert real_uv is not None, "the test suite requires uv on PATH"
+    interpreter = Path(sys.executable).resolve()
     argv_log = tmp_path / "coverage-argv.log"
     python = tmp_path / "fake-coverage-python"
     python.write_text(
         f"""#!/usr/bin/env sh
+if [ -n "${{GC_FAKE_COVERAGE_PYTHON_ENTERED:-}}" ]; then
+    echo "fake coverage python re-entered; refusing to recurse" >&2
+    exit 97
+fi
+export GC_FAKE_COVERAGE_PYTHON_ENTERED=1
 printf '%s\\n' "$@" >> '{argv_log}'
 exec env -u PYTHONPATH -u VIRTUAL_ENV \\
     -u PYTEST_XDIST_WORKER -u PYTEST_XDIST_WORKER_COUNT \\
     -u PYTEST_XDIST_TESTRUNUID \\
-    '{real_uv}' run --no-project --quiet \\
+    '{real_uv}' run --no-project --quiet --python '{interpreter}' \\
     --with 'slipcover==1.1.0' --with pytest --with pytest-xdist \\
     python "$@"
 """,

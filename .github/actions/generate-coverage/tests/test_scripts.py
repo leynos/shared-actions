@@ -13,7 +13,9 @@ import dataclasses
 import io
 import itertools
 import os
+import shlex
 import shutil
+import subprocess
 import sys
 import typing as typ
 from pathlib import Path
@@ -3562,7 +3564,7 @@ def _write_coverage_python(tmp_path: Path) -> tuple[Path, Path]:
     """
     real_uv = shutil.which("uv")
     assert real_uv is not None, "the test suite requires uv on PATH"
-    interpreter = Path(sys.executable).resolve()
+    interpreter = shlex.quote(str(Path(sys.executable).resolve()))
     argv_log = tmp_path / "coverage-argv.log"
     python = tmp_path / "fake-coverage-python"
     python.write_text(
@@ -3576,7 +3578,7 @@ printf '%s\\n' "$@" >> '{argv_log}'
 exec env -u PYTHONPATH -u VIRTUAL_ENV \\
     -u PYTEST_XDIST_WORKER -u PYTEST_XDIST_WORKER_COUNT \\
     -u PYTEST_XDIST_TESTRUNUID \\
-    '{real_uv}' run --no-project --quiet --python '{interpreter}' \\
+    '{real_uv}' run --no-project --quiet --python {interpreter} \\
     --with 'slipcover==1.1.0' --with pytest --with pytest-xdist \\
     python "$@"
 """,
@@ -3584,6 +3586,25 @@ exec env -u PYTHONPATH -u VIRTUAL_ENV \\
     )
     python.chmod(0o755)
     return python, argv_log
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake uv helper emits POSIX sh")
+def test_coverage_python_fake_refuses_re_entry(tmp_path: Path) -> None:
+    """A fake reached again from its own delegation exits instead of recursing."""
+    coverage_python, argv_log = _write_coverage_python(tmp_path)
+
+    result = subprocess.run(  # noqa: S603,TID251 - exercise the shell script.
+        [str(coverage_python)],
+        env={**os.environ, "GC_FAKE_COVERAGE_PYTHON_ENTERED": "1"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 97, result.stderr
+    assert "refusing to recurse" in result.stderr
+    assert not argv_log.exists(), "a re-entered fake must stop before delegating"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="fake uv helper emits POSIX sh")

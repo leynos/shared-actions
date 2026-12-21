@@ -71,12 +71,13 @@ def test_tool_warms_online_once_after_an_unsatisfiable_offline_resolve(
         rule(
             ["tool", "run", "--offline"],
             response(1, fixture_text("offline_tool_resolve")),
+            response(0),
         ),
         rule(["tool", "run"], response(0), without=("--offline",)),
     ]
     result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
     assert result.status == 0
-    assert len(result.argvs()) == 2
+    assert len(result.argvs()) == 3
 
 
 def test_ci_cache_location_keeps_a_trailing_space(harness: Harness) -> None:

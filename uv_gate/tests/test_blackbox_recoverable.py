@@ -101,7 +101,11 @@ def test_prepare_git_near_misses_are_not_retried(
 def test_tool_warms_online_once_on_a_missing_python(harness: Harness) -> None:
     """A tool whose managed interpreter must be downloaded is warmed once."""
     rules = [
-        rule(["tool", "run", "--offline"], response(1, fixture_text("missing_python"))),
+        rule(
+            ["tool", "run", "--offline"],
+            response(1, fixture_text("missing_python")),
+            response(0),
+        ),
         rule(["tool", "run"], response(0), without=("--offline",)),
     ]
     result = harness.run(
@@ -118,11 +122,13 @@ def test_tool_warms_online_once_on_a_missing_python(harness: Harness) -> None:
         rules,
     )
     assert result.status == 0
-    offline, online = result.argvs()
+    offline, online, execution = result.argvs()
+    assert "--offline" in execution
     assert "--offline" in offline
     assert "--offline" not in online
     managed = ["--managed-python", "--python", "pypy@3.12", "--from", "pylint==4"]
-    assert online[2:] == [*managed, "pylint"]
+    assert online[2:] == [*managed, "python", "-I", "-c", "pass"]
+    assert execution[3:] == [*managed, "pylint"]
     assert "missing-python" in result.stderr
 
 
@@ -145,16 +151,28 @@ def test_tool_warms_online_once_on_a_missing_git_source(harness: Harness) -> Non
         rule(
             ["tool", "run", "--offline"],
             response(1, fixture_text("missing_git_source")),
+            response(0),
         ),
         rule(["tool", "run"], response(0), without=("--offline",)),
     ]
     spec = f"git+https://example.invalid/x.git@{'0123456789abcdef' * 2}01234567"
     result = harness.run(["tool", "--python", "3.13", "--from", spec, "--", "x"], rules)
     assert result.status == 0
-    offline, online = result.argvs()
+    offline, online, execution = result.argvs()
+    assert "--offline" in execution
     assert "--offline" in offline
     assert "--offline" not in online
-    assert online[2:] == ["--python", "3.13", "--from", spec, "x"]
+    assert online[2:] == [
+        "--python",
+        "3.13",
+        "--from",
+        spec,
+        "python",
+        "-I",
+        "-c",
+        "pass",
+    ]
+    assert execution[3:] == ["--python", "3.13", "--from", spec, "x"]
     assert "missing-git-source" in result.stderr
 
 
@@ -164,14 +182,25 @@ DIRECT_SPEC = (
 
 
 def test_tool_accepts_a_direct_reference_at_a_full_commit(harness: Harness) -> None:
-    """The extras form is a pin: uv runs once, offline, with the spec unchanged."""
+    """The extras form is a pin: run the tool once with the spec unchanged."""
     result = harness.run(
         ["tool", "--from", DIRECT_SPEC, "--", "tool", "--version"],
         [rule(["tool", "run"], response(0))],
     )
     assert result.status == 0
     assert result.argvs() == [
-        ["tool", "run", "--offline", "--from", DIRECT_SPEC, "tool", "--version"]
+        [
+            "tool",
+            "run",
+            "--offline",
+            "--from",
+            DIRECT_SPEC,
+            "python",
+            "-I",
+            "-c",
+            "pass",
+        ],
+        ["tool", "run", "--offline", "--from", DIRECT_SPEC, "tool", "--version"],
     ]
 
 
@@ -195,3 +224,18 @@ def test_tool_refuses_a_direct_reference_that_is_not_a_full_commit(
     assert result.status == 2
     assert "not pinned" in result.stderr
     assert result.argvs() == []
+
+
+def test_started_tool_cannot_trigger_a_retry(harness: Harness) -> None:
+    """Even a perfect imitation of a resolver failure cannot replay the command."""
+    args = ["tool", "--from", "ruff==1", "--", "ruff", "check"]
+    rules = [
+        rule(["tool", "run", "--offline", "--from", "ruff==1", "python"], response(0)),
+        rule(["tool", "run"], response(9, fixture_text("cache_miss"))),
+    ]
+    result = harness.run(args, rules)
+    assert result.status == 9
+    assert [argv[-2:] for argv in result.argvs() if "check" in argv] == [
+        ["ruff", "check"]
+    ]
+    assert all("--offline" in argv for argv in result.argvs())

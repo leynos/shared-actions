@@ -14,7 +14,7 @@ byte-for-byte as ``scripts/uv_gate.py``. It implements the procedure in
 * ``run`` runs ``uv run --frozen --offline <command>``. It never goes online
   and never retries, whatever the failure.
 * ``tool`` runs ``uv tool run --offline`` for a pinned tool. Like ``prepare``,
-  it goes online once, and only for the same four proven misses. A tool spec is
+  only its resolution probe can go online once on a proven miss. A tool spec is
   pinned by ``name==VERSION``, ``name@VERSION``, ``git+URL@<full commit SHA>`` or
   the direct reference ``name[extra] @ git+URL@<full commit SHA>``.
 
@@ -55,7 +55,7 @@ from pathlib import Path
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 REFUSAL_STATUS = 2
 ALLOW_ONLINE_VARIABLE = "UV_GATE_ALLOW_ONLINE"
 SYSTEM_GIT = Path("/usr/bin/git")
@@ -79,14 +79,14 @@ STRIPPED_PREFIXES = ("GIT_CONFIG_", "UV_REFRESH", "UV_UPGRADE")
 # prepared environment. The procedure forbids all of them as automatic recovery.
 # fmt: off
 FORBIDDEN_FLAGS = (
-    "--no-offline", "--no-cache", "--no-frozen", "--no-locked", "--locked",
-    "--frozen", "--offline",
+    "--no-offline", "--no-cache", "--no-cache-dir", "--no-frozen", "--no-locked",
+    "--locked", "--frozen", "--offline",
 )
 # fmt: on
 # Whole families, so ``--refresh-package`` and friends are refused too.
 FORBIDDEN_PREFIXES = ("--refresh", "--upgrade", "--reinstall")
 # Short aliases: ``-U`` (upgrade), ``-P`` (upgrade package), ``-n`` (no cache).
-FORBIDDEN_SHORT = "UPn"
+FORBIDDEN_SHORT = ("U", "P", "n")
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # Terminal escape sequences (CSI): colour codes uv may add to its own output.
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -305,19 +305,14 @@ def clean_environment(environ: cabc.Mapping[str, str], home: Path) -> dict[str, 
         for item in env.get("PATH", "").split(os.pathsep)
         if item != lody and not item.startswith(lody + os.sep)
     )
-    env["GIT_TERMINAL_PROMPT"] = "0"
+    env.update(
+        GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"
+    )
     return env
 
 
 def device_of(path: Path) -> int:
-    """Return the device number (``st_dev``) of ``path``.
-
-    Raises
-    ------
-    OSError
-        When ``path`` cannot be inspected; ``build_context`` turns this into a
-        ``GateError`` at the command boundary.
-    """
+    """Return the filesystem device number, propagating inspection errors."""
     return path.stat().st_dev
 
 
@@ -359,29 +354,10 @@ def needs_copy_mode(
 def probe_link_paths(
     cache: Path, environment_path: Path, repo: Path
 ) -> tuple[Path, Path]:
-    """Resolve the two directories whose devices decide the link mode.
+    """Resolve the existing environment or repository and the cache for comparison.
 
-    The environment's own location is used when it exists, since a ``.venv``
-    may be a symlink to another filesystem; otherwise the repository root is.
-
-    Parameters
-    ----------
-    cache:
-        The global cache directory.
-    environment_path:
-        The project's virtual environment, which may not exist yet.
-    repo:
-        The repository root, used when the environment does not exist.
-
-    Returns
-    -------
-    tuple[Path, Path]
-        The resolved environment (or repository) directory and cache directory.
-
-    Raises
-    ------
-    GateError
-        When a path cannot be inspected or resolved.
+    A symlinked environment may live on a different filesystem. Resolution
+    errors must be reported before uv attempts to link across devices.
     """
     try:
         target = environment_path if environment_path.exists() else repo
@@ -475,7 +451,7 @@ def _query_cache_dir(uv: str, env: dict[str, str]) -> str:
 def _cache_location(
     environ: cabc.Mapping[str, str], uv: str, env: dict[str, str]
 ) -> Path:
-    """Return the absolute global cache directory, created, or refuse.
+    """Return the absolute global cache directory or refuse.
 
     On GitHub Actions the ``UV_CACHE_DIR`` that ``setup-uv`` and ``setup-rust``
     restore and save is used, because any other directory would be a cache that
@@ -488,12 +464,16 @@ def _cache_location(
     if not cache.is_absolute():
         message = f"the uv cache location {str(cache)!r} is not an absolute path"
         raise GateError(message)
+    return cache
+
+
+def _ensure_cache(cache: Path) -> None:
+    """Create a validated cache path before probing its filesystem."""
     try:
         cache.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         message = f"cannot create the uv cache directory {cache}: {exc}"
         raise GateError(message) from exc
-    return cache
 
 
 def _locate_uv(env: cabc.Mapping[str, str]) -> str:
@@ -554,6 +534,7 @@ def build_context(
     env = clean_environment(environ, home or Path.home())
     uv = _locate_uv(env)
     cache = _cache_location(environ, uv, env)
+    _ensure_cache(cache)
     env["UV_CACHE_DIR"] = str(cache)
     configured = env.get("UV_PROJECT_ENVIRONMENT")
     environment_path = (repo / configured) if configured else repo / ".venv"
@@ -706,21 +687,7 @@ def _offline_then_online(
 
 
 def prepare(ctx: Context, sync_args: cabc.Sequence[str]) -> int:
-    """Prepare dependencies offline, going online once for a proven miss.
-
-    Parameters
-    ----------
-    ctx:
-        The execution context.
-    sync_args:
-        Extra ``uv sync`` arguments (groups, extras, Python version) that the
-        gates must also use.
-
-    Returns
-    -------
-    int
-        uv's exit status.
-    """
+    """Prepare the requested dependency groups, warming only on a proven miss."""
     return _offline_then_online(
         ctx,
         [ctx.uv, "sync", "--locked", "--offline", *sync_args],
@@ -732,22 +699,7 @@ def prepare(ctx: Context, sync_args: cabc.Sequence[str]) -> int:
 def run_gate(
     ctx: Context, uv_args: cabc.Sequence[str], command: cabc.Sequence[str]
 ) -> int:
-    """Run ``command`` in the prepared environment, offline and frozen.
-
-    Parameters
-    ----------
-    ctx:
-        The execution context.
-    uv_args:
-        Extra ``uv run`` arguments (groups, extras, Python version).
-    command:
-        The command to run.
-
-    Returns
-    -------
-    int
-        The command's exit status.
-    """
+    """Run the command once with a frozen lock and no network resolution."""
     argv = [ctx.uv, "run", "--frozen", "--offline", *uv_args, *command]
     status, text = _run_streaming(argv, ctx.env)
     if status != 0:
@@ -758,25 +710,7 @@ def run_gate(
 
 
 def tool_spec(tool_args: cabc.Sequence[str], command: cabc.Sequence[str]) -> str:
-    """Return the tool specification that ``uv tool run`` would execute.
-
-    Parameters
-    ----------
-    tool_args:
-        Options placed before ``--``; ``--from SPEC`` names the package.
-    command:
-        The words after ``--``; the first is the executable.
-
-    Returns
-    -------
-    str
-        The ``--from`` value, or the executable when ``--from`` is absent.
-
-    Raises
-    ------
-    GateError
-        When there is nothing to run.
-    """
+    """Return the explicit package or first command word. Refuse empty requests."""
     for index, argument in enumerate(tool_args):
         if argument == "--from" and index + 1 < len(tool_args):
             return tool_args[index + 1]
@@ -834,31 +768,31 @@ def _is_exact_pin(spec: str, separator: str) -> bool:
 def tool(
     ctx: Context, tool_args: cabc.Sequence[str], command: cabc.Sequence[str]
 ) -> int:
-    """Run a pinned tool offline, warming it online once on a proven miss.
+    """Resolve a pinned environment, then run the requested tool once offline.
 
-    Parameters
-    ----------
-    ctx:
-        The execution context.
-    tool_args:
-        Options for ``uv tool run`` placed before ``--``.
-    command:
-        The executable and its arguments.
-
-    Returns
-    -------
-    int
-        The tool's exit status.
-
+    Only the isolated interpreter probe can earn an online attempt. A tool
+    can itself invoke uv or print a resolver diagnostic on an unrelated
+    failure, so its stderr must never drive a second execution.
     """
     spec = tool_spec(tool_args, command)
     base = [ctx.uv, "tool", "run"]
-    return _offline_then_online(
+    options = list(tool_args)
+    if not any(arg == "--from" or arg.startswith("--from=") for arg in options):
+        # uv accepts name@version as a command but --from expects a requirement.
+        options.extend(
+            ["--from", spec.replace("@", "==", 1) if _is_exact_pin(spec, "@") else spec]
+        )
+    probe = [*options, "python", "-I", "-c", "pass"]
+    status = _offline_then_online(
         ctx,
-        [*base, "--offline", *tool_args, *command],
-        [*base, *tool_args, *command],
+        [*base, "--offline", *probe],
+        [*base, *probe],
         f"warming {describe_spec(spec)} online once",
     )
+    if status:
+        return status
+    status, _ = _run_streaming([*base, "--offline", *tool_args, *command], ctx.env)
+    return status
 
 
 USAGE = """\
@@ -869,8 +803,8 @@ usage: uv_gate.py prepare [UV_SYNC_ARGS...]
 prepare  uv sync --locked --offline; one online `uv sync --locked` only when
          uv proves a file is missing from the cache.
 run      uv run --frozen --offline; never online, never retried.
-tool     uv tool run --offline for a pinned tool; warmed online once on a
-         proven cache miss.
+tool     Resolve the pinned tool, warming online once on a proven cache miss.
+         Run the command exactly once offline.
 
 Set UV_GATE_ALLOW_ONLINE=0 to forbid the online step entirely.
 """

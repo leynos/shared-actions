@@ -132,6 +132,8 @@ def test_clean_environment_drops_inherited_state(tmp_path: Path) -> None:
         "KEEP": "me",
         "PATH": SEP.join(["/usr/bin", "/bin"]),
         "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
     }
     assert "GH_TOKEN" in environ, "the input mapping is not modified"
 
@@ -558,9 +560,9 @@ def test_the_version_is_reported(flag: str, capsys: pytest.CaptureFixture[str]) 
     """Either switch prints exactly the helper's version, nothing else, and exits 0."""
     assert uv_gate.main([flag]) == 0
     captured = capsys.readouterr()
-    assert captured.out == "uv_gate 0.2.4\n"
+    assert captured.out == "uv_gate 0.2.5\n"
     assert captured.err == ""
-    assert uv_gate.VERSION == "0.2.4"
+    assert uv_gate.VERSION == "0.2.5"
 
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -644,3 +646,20 @@ def test_a_url_that_cannot_be_parsed_is_not_a_pin_and_leaks_nothing() -> None:
     """A parse failure reads as unpinned and raises nothing that holds a credential."""
     spec = "git+https://user:secret@example.invalid\uff1a443/repo.git@" + SHA
     assert not uv_gate.is_pinned(spec)
+
+
+def test_cache_resolution_does_not_create_directories(tmp_path: Path) -> None:
+    """Selecting a path has no filesystem effects until creation is requested."""
+    cache = tmp_path / "global"
+    ci = {"GITHUB_ACTIONS": "true", "UV_CACHE_DIR": str(cache)}
+    assert uv_gate._cache_location(ci, "uv", {}) == cache
+    assert not cache.exists()
+    uv_gate._ensure_cache(cache)
+    assert cache.is_dir()
+
+
+@pytest.mark.parametrize("flag", ["--no-cache-dir", "--no-cache-dir=true"])
+def test_refuse_cache_alias(flag: str) -> None:
+    """The long alias must not bypass the cache policy."""
+    with pytest.raises(uv_gate.GateError, match="not allowed"):
+        uv_gate.validate_request("prepare", [flag])

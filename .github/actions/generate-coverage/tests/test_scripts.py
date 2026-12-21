@@ -13,7 +13,6 @@ import dataclasses
 import io
 import itertools
 import os
-import shutil
 import sys
 import typing as typ
 from pathlib import Path
@@ -21,6 +20,7 @@ from unittest import mock
 
 import pytest
 import yaml
+from _coverage_python_fake import write_coverage_python
 from _coverage_test_support import _exit_code
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -3532,47 +3532,6 @@ def _write_boundary_project(tmp_path: Path) -> Path:
     return project
 
 
-def _write_coverage_python(tmp_path: Path) -> tuple[Path, Path]:
-    """Write a venv Python that records its argv and runs real slipcover.
-
-    ``run_python.py`` invokes the coverage venv's Python, so a script here is
-    the process boundary that observes the coverage argv while still executing
-    a genuine Slipcover run. The interpreter is supplied by ``uv`` with the
-    same pinned Slipcover the action installs. Returns the script and the argv
-    log it appends to.
-
-    The delegated ``uv run`` scrubs the variables this test harness leaks from
-    its enclosing session before delegating. A test session started through
-    ``uv run --with`` exports its overlay as ``VIRTUAL_ENV`` and exports its
-    site-packages through ``PYTHONPATH``; an inherited ``PYTHONPATH`` would
-    otherwise resolve pytest from the enclosing environment while Slipcover
-    came from this one, mixing two site-packages in a single process. An
-    inherited ``PYTEST_XDIST_WORKER`` is worse: Slipcover's pytest plugin
-    treats the variable's mere presence as "this process is an xdist worker",
-    so the fresh inner pytest would double-activate and abort. The real action
-    runs the coverage venv's interpreter from a plain shell, so scrubbing these
-    restores that isolation.
-    """
-    real_uv = shutil.which("uv")
-    assert real_uv is not None, "the test suite requires uv on PATH"
-    argv_log = tmp_path / "coverage-argv.log"
-    python = tmp_path / "fake-coverage-python"
-    python.write_text(
-        f"""#!/usr/bin/env sh
-printf '%s\\n' "$@" >> '{argv_log}'
-exec env -u PYTHONPATH -u VIRTUAL_ENV \\
-    -u PYTEST_XDIST_WORKER -u PYTEST_XDIST_WORKER_COUNT \\
-    -u PYTEST_XDIST_TESTRUNUID \\
-    '{real_uv}' run --no-project --quiet \\
-    --with 'slipcover==1.1.0' --with pytest --with pytest-xdist \\
-    python "$@"
-""",
-        encoding="utf-8",
-    )
-    python.chmod(0o755)
-    return python, argv_log
-
-
 @pytest.mark.skipif(sys.platform == "win32", reason="fake uv helper emits POSIX sh")
 def test_run_python_integration_threads_source_boundary_to_slipcover(
     tmp_path: Path,
@@ -3587,7 +3546,7 @@ def test_run_python_integration_threads_source_boundary_to_slipcover(
     module stays out of it.
     """
     project = _write_boundary_project(tmp_path)
-    coverage_python, argv_log = _write_coverage_python(project)
+    coverage_python, argv_log = write_coverage_python(project)
     bin_dir, _log = _write_fake_uv(project, _FakeUv(venv_python=coverage_python))
     run = _PythonIntegrationRun(project, shell_stubs, bin_dir, monkeypatch)
     env = _python_integration_env(run, {"INPUT_PYTHON_SOURCE": "femtologging"})

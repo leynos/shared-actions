@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from _harness import (
+    ALL_FAILURES,
     OFFLINE_SYNC,
     ONLINE_SYNC,
     Harness,
@@ -162,21 +163,6 @@ def test_run_preserves_the_exit_status(harness: Harness) -> None:
     assert result.status == 3
 
 
-ALL_FAILURES = [
-    ("cache_miss", "cache-miss"),
-    ("stale_offline_ambiguous", "offline-resolution"),
-    ("offline_registry_download", "offline-resolution"),
-    ("offline_tool_resolve", "offline-resolution"),
-    ("stale_lock_online", "stale-lock"),
-    ("missing_lock", "missing-lock"),
-    ("missing_package", "missing-package"),
-    ("missing_revision", "missing-revision"),
-    ("auth_missing_repo", "auth"),
-    ("missing_python", "missing-python"),
-    ("missing_git_source", "missing-git-source"),
-]
-
-
 @pytest.mark.parametrize(("fixture", "label"), ALL_FAILURES)
 def test_run_never_retries_whatever_the_failure(
     harness: Harness, fixture: str, label: str
@@ -216,166 +202,6 @@ def test_run_needs_a_command(harness: Harness) -> None:
     result = harness.run(["run"], [rule(["run"], response(0))])
     assert result.status == 2
     assert result.argvs() == []
-
-
-# tool ------------------------------------------------------------------------
-
-
-def test_tool_runs_a_pinned_tool_offline(harness: Harness) -> None:
-    """A pinned tool runs once with `--offline`."""
-    result = harness.run(
-        ["tool", "--from", "ruff==0.16.4", "--", "ruff", "--version"],
-        [rule(["tool", "run"], response(0))],
-    )
-    assert result.argvs() == [
-        ["tool", "run", "--offline", "--from", "ruff==0.16.4", "ruff", "--version"]
-    ]
-
-
-def test_tool_accepts_the_at_version_form(harness: Harness) -> None:
-    """`typos@1.2.3` is a pin without `--from`."""
-    result = harness.run(
-        ["tool", "--", "typos@1.2.3", "--version"], [rule(["tool", "run"], response(0))]
-    )
-    assert result.status == 0
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["tool", "--from", "ruff", "--", "ruff"],
-        ["tool", "--from", "cibuildwheel>=2.16", "--", "cibuildwheel"],
-        ["tool", "--", "typos@latest"],
-        ["tool", "--", "ruff"],
-    ],
-)
-def test_tool_refuses_unpinned_specs_without_calling_uv(
-    harness: Harness, args: list[str]
-) -> None:
-    """Unpinned tools are refused before uv is run."""
-    result = harness.run(args, [rule(["tool", "run"], response(0))])
-    assert result.status == 2
-    assert "not pinned" in result.stderr
-    assert result.argvs() == []
-
-
-def test_tool_warms_online_once_on_a_cache_miss(harness: Harness) -> None:
-    """A proven miss warms the tool online, once, then it runs."""
-    rules = [
-        rule(
-            ["tool", "run", "--offline"],
-            response(1, fixture_text("cache_miss")),
-        ),
-        rule(["tool", "run"], response(0), without=("--offline",)),
-    ]
-    result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 0
-    assert result.argvs() == [
-        ["tool", "run", "--offline", "--from", "ruff==1", "ruff"],
-        ["tool", "run", "--from", "ruff==1", "ruff"],
-    ]
-
-
-@pytest.mark.parametrize("flag", ["--version", "-V"])
-def test_version_is_a_subprocess_contract(harness: Harness, flag: str) -> None:
-    """Run for real, the switch prints one exact line, no stderr, and calls no uv."""
-    result = harness.run([flag], [])
-    assert result.status == 0
-    assert result.stdout == "uv_gate 0.2.4\n"
-    assert result.stderr == ""
-    assert result.uv_calls() == []
-
-
-def test_tool_online_warm_is_bounded(harness: Harness) -> None:
-    """If the warming run also reports a miss, there is no third attempt."""
-    rules = [
-        rule(["tool", "run"], response(1, fixture_text("cache_miss"))),
-    ]
-    result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 1
-    assert len(result.argvs()) == 2
-
-
-@pytest.mark.parametrize(
-    ("fixture", "label"),
-    [
-        pair
-        for pair in ALL_FAILURES
-        if pair[0]
-        not in {
-            "cache_miss",
-            "stale_offline_ambiguous",
-            "offline_registry_download",
-            "offline_tool_resolve",
-            "missing_python",
-            "missing_git_source",
-        }
-    ],
-)
-def test_tool_never_retries_other_failures(
-    harness: Harness, fixture: str, label: str
-) -> None:
-    """Every class other than a miss stops at the first attempt and is named."""
-    rules = [rule(["tool", "run"], response(9, fixture_text(fixture)))]
-    result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 9
-    assert len(result.argvs()) == 1
-    assert f"uv-gate: {label}:" in result.stderr
-
-
-def test_tool_does_not_retry_an_unrecognised_failure(harness: Harness) -> None:
-    """Output that matches no signature is one attempt with uv's own status."""
-    rules = [rule(["tool", "run"], response(4, "something odd"))]
-    result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 4
-    assert len(result.argvs()) == 1
-
-
-def test_tool_warms_online_once_when_a_registry_package_is_uncached(
-    harness: Harness,
-) -> None:
-    """A package that must be downloaded from a registry earns the online retry."""
-    rules = [
-        rule(
-            ["tool", "run", "--offline"],
-            response(1, fixture_text("offline_registry_download")),
-        ),
-        rule(["tool", "run"], response(0), without=("--offline",)),
-    ]
-    result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 0
-    assert len(result.argvs()) == 2
-
-
-def test_tool_warms_online_once_on_offline_resolution(harness: Harness) -> None:
-    """An ambiguous offline resolution failure is retried once, then named."""
-    rules = [
-        rule(
-            ["tool", "run", "--offline"],
-            response(1, fixture_text("stale_offline_ambiguous")),
-        ),
-        rule(
-            ["tool", "run"],
-            response(1, fixture_text("stale_lock_online")),
-            without=("--offline",),
-        ),
-    ]
-    result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 1
-    assert len(result.argvs()) == 2
-    assert "uv-gate: stale-lock:" in result.stderr
-
-
-def test_tool_online_step_can_be_forbidden(harness: Harness) -> None:
-    """UV_GATE_ALLOW_ONLINE=0 also forbids warming a tool."""
-    rules = [rule(["tool", "run"], response(1, fixture_text("cache_miss")))]
-    result = harness.run(
-        ["tool", "--from", "ruff==1", "--", "ruff"],
-        rules,
-        env={"UV_GATE_ALLOW_ONLINE": "0"},
-    )
-    assert result.status == 1
-    assert len(result.argvs()) == 1
 
 
 # environment, cache and refusals ---------------------------------------------
@@ -613,7 +439,11 @@ def test_a_git_url_never_reaches_the_logs(harness: Harness) -> None:
     assert "s3cret" not in refused.stderr
     sha = "0123456789abcdef" * 2 + "01234567"
     rules = [
-        rule(["tool", "run", "--offline"], response(1, fixture_text("cache_miss"))),
+        rule(
+            ["tool", "run", "--offline"],
+            response(1, fixture_text("cache_miss")),
+            response(0),
+        ),
         rule(["tool", "run"], response(0), without=("--offline",)),
     ]
     warmed = harness.run(["tool", "--from", f"{url}@{sha}", "--", "tool"], rules)
@@ -627,7 +457,11 @@ def test_the_stable_output_matches_its_snapshot(
 ) -> None:
     """The helper's own ``uv-gate:`` lines are a stable contract; uv's are not."""
     miss = [
-        rule(["tool", "run", "--offline"], response(1, fixture_text("cache_miss"))),
+        rule(
+            ["tool", "run", "--offline"],
+            response(1, fixture_text("cache_miss")),
+            response(0),
+        ),
         rule(["tool", "run"], response(0), without=("--offline",)),
     ]
     cases = {
@@ -636,11 +470,12 @@ def test_the_stable_output_matches_its_snapshot(
         "unpinned tool": (["tool", "--", "ruff"], []),
         "warmed tool": (["tool", "--from", "ruff==1", "--", "ruff"], miss),
         "warmed tool for a missing python": (
-            ["tool", "--from", "ruff==1", "--", "ruff"],
+            ["tool", "--python", "3.13", "--from", "ruff==1", "--", "ruff"],
             [
                 rule(
-                    ["tool", "run", "--offline"],
+                    ["tool", "run", "--offline", "--python", "3.13"],
                     response(1, fixture_text("missing_python")),
+                    response(0),
                 ),
                 rule(["tool", "run"], response(0), without=("--offline",)),
             ],

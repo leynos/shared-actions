@@ -150,3 +150,18 @@ def offline_then_online(offline: str, online: str | None = None) -> list[dict]:
         )
     )
     return rules
+
+
+ALL_FAILURES = [
+    ("cache_miss", "cache-miss"),
+    ("stale_offline_ambiguous", "offline-resolution"),
+    ("offline_registry_download", "offline-resolution"),
+    ("offline_tool_resolve", "offline-resolution"),
+    ("stale_lock_online", "stale-lock"),
+    ("missing_lock", "missing-lock"),
+    ("missing_package", "missing-package"),
+    ("missing_revision", "missing-revision"),
+    ("auth_missing_repo", "auth"),
+    ("missing_python", "missing-python"),
+    ("missing_git_source", "missing-git-source"),
+]

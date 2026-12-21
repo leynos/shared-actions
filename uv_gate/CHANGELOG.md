@@ -4,6 +4,12 @@ All notable changes to `uv_gate` will be documented in this file.
 
 ## Unreleased
 
+- Prepare 0.2.5. Resolve the pinned environment before invoking a tool so that
+  a failing command cannot run twice. Ignore system and global Git settings and
+  refuse the cache bypass alias `--no-cache-dir`.
+- Separate cache selection from creation and spell the short option set as
+  individual flags.
+
 ## 0.2.4
 
 - Read the cache location without colour: `uv --no-config cache dir` runs with

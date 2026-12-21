@@ -13,9 +13,6 @@ import dataclasses
 import io
 import itertools
 import os
-import shlex
-import shutil
-import subprocess
 import sys
 import typing as typ
 from pathlib import Path
@@ -23,6 +20,7 @@ from unittest import mock
 
 import pytest
 import yaml
+from _coverage_python_fake import write_coverage_python
 from _coverage_test_support import _exit_code
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -3534,79 +3532,6 @@ def _write_boundary_project(tmp_path: Path) -> Path:
     return project
 
 
-def _write_coverage_python(tmp_path: Path) -> tuple[Path, Path]:
-    """Write a venv Python that records its argv and runs real slipcover.
-
-    ``run_python.py`` invokes the coverage venv's Python, so a script here is
-    the process boundary that observes the coverage argv while still executing
-    a genuine Slipcover run. The interpreter is supplied by ``uv`` with the
-    same pinned Slipcover the action installs. Returns the script and the argv
-    log it appends to.
-
-    The delegated ``uv run`` scrubs the variables this test harness leaks from
-    its enclosing session before delegating. A test session started through
-    ``uv run --with`` exports its overlay as ``VIRTUAL_ENV`` and exports its
-    site-packages through ``PYTHONPATH``; an inherited ``PYTHONPATH`` would
-    otherwise resolve pytest from the enclosing environment while Slipcover
-    came from this one, mixing two site-packages in a single process. An
-    inherited ``PYTEST_XDIST_WORKER`` is worse: Slipcover's pytest plugin
-    treats the variable's mere presence as "this process is an xdist worker",
-    so the fresh inner pytest would double-activate and abort. The real action
-    runs the coverage venv's interpreter from a plain shell, so scrubbing these
-    restores that isolation.
-
-    This script is itself reachable as ``python`` on the coverage ``PATH``, so
-    ``uv`` must never be left to discover an interpreter: with an empty cache
-    its discovery probes the script, which starts ``uv`` again, without limit.
-    ``--python`` therefore names the running test's interpreter by resolved
-    absolute path, and a marker set before delegating makes a re-entered script
-    exit at once.
-    """
-    real_uv = shutil.which("uv")
-    assert real_uv is not None, "the test suite requires uv on PATH"
-    interpreter = shlex.quote(str(Path(sys.executable).resolve()))
-    argv_log = tmp_path / "coverage-argv.log"
-    python = tmp_path / "fake-coverage-python"
-    python.write_text(
-        f"""#!/usr/bin/env sh
-if [ -n "${{GC_FAKE_COVERAGE_PYTHON_ENTERED:-}}" ]; then
-    echo "fake coverage python re-entered; refusing to recurse" >&2
-    exit 97
-fi
-export GC_FAKE_COVERAGE_PYTHON_ENTERED=1
-printf '%s\\n' "$@" >> '{argv_log}'
-exec env -u PYTHONPATH -u VIRTUAL_ENV \\
-    -u PYTEST_XDIST_WORKER -u PYTEST_XDIST_WORKER_COUNT \\
-    -u PYTEST_XDIST_TESTRUNUID \\
-    '{real_uv}' run --no-project --quiet --python {interpreter} \\
-    --with 'slipcover==1.1.0' --with pytest --with pytest-xdist \\
-    python "$@"
-""",
-        encoding="utf-8",
-    )
-    python.chmod(0o755)
-    return python, argv_log
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="fake uv helper emits POSIX sh")
-def test_coverage_python_fake_refuses_re_entry(tmp_path: Path) -> None:
-    """A fake reached again from its own delegation exits instead of recursing."""
-    coverage_python, argv_log = _write_coverage_python(tmp_path)
-
-    result = subprocess.run(  # noqa: S603,TID251 - exercise the shell script.
-        [str(coverage_python)],
-        env={**os.environ, "GC_FAKE_COVERAGE_PYTHON_ENTERED": "1"},
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-
-    assert result.returncode == 97, result.stderr
-    assert "refusing to recurse" in result.stderr
-    assert not argv_log.exists(), "a re-entered fake must stop before delegating"
-
-
 @pytest.mark.skipif(sys.platform == "win32", reason="fake uv helper emits POSIX sh")
 def test_run_python_integration_threads_source_boundary_to_slipcover(
     tmp_path: Path,
@@ -3621,7 +3546,7 @@ def test_run_python_integration_threads_source_boundary_to_slipcover(
     module stays out of it.
     """
     project = _write_boundary_project(tmp_path)
-    coverage_python, argv_log = _write_coverage_python(project)
+    coverage_python, argv_log = write_coverage_python(project)
     bin_dir, _log = _write_fake_uv(project, _FakeUv(venv_python=coverage_python))
     run = _PythonIntegrationRun(project, shell_stubs, bin_dir, monkeypatch)
     env = _python_integration_env(run, {"INPUT_PYTHON_SOURCE": "femtologging"})

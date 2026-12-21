@@ -25,13 +25,9 @@ concurrency:
 jobs:
   installs-on-linux:
     name: Install clang and lld (linux)
-    # Dependabot pull requests run on the hosted pool too (free on a public
-    # repository). The author is tested, not the actor, which changes when
-    # someone else pushes to the branch.
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+    # Not a required check and nothing waits on it, so it runs on the free
+    # GitHub-hosted pool rather than a paid Ubicloud runner.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

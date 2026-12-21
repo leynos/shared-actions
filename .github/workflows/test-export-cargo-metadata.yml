@@ -26,52 +26,41 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Export Cargo metadata
-        id: metadata
+      - name: "Export: Export Cargo metadata"
+        id: metadata-1
         uses: ./.github/actions/export-cargo-metadata
         with:
           manifest-path: rust-toy-app/Cargo.toml
           fields: name,version,bin-name,description
 
-      - name: Verify outputs
+      - name: "Export: Verify outputs"
         run: |
-          echo "name=${{ steps.metadata.outputs.name }}"
-          echo "version=${{ steps.metadata.outputs.version }}"
-          echo "bin-name=${{ steps.metadata.outputs.bin-name }}"
+          echo "name=${{ steps.metadata-1.outputs.name }}"
+          echo "version=${{ steps.metadata-1.outputs.version }}"
+          echo "bin-name=${{ steps.metadata-1.outputs.bin-name }}"
           # Verify name is not empty
-          [[ -n "${{ steps.metadata.outputs.name }}" ]]
+          [[ -n "${{ steps.metadata-1.outputs.name }}" ]]
           # Verify version matches semver pattern
-          [[ "${{ steps.metadata.outputs.version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]
+          [[ "${{ steps.metadata-1.outputs.version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]
 
-  test-export-metadata-env-overrides:
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Configure env overrides
-        id: config
+      - name: "Env overrides: Configure env overrides"
+        id: config-2
         run: |
           # Use INPUT_* env vars (set by act or external runner) if provided, otherwise defaults
           {
             echo "fields=${INPUT_FIELDS:-name}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Export Cargo metadata with env overrides
-        id: metadata
+      - name: "Env overrides: Export Cargo metadata with env overrides"
+        id: metadata-2
         uses: ./.github/actions/export-cargo-metadata
         with:
           manifest-path: rust-toy-app/Cargo.toml
-          fields: ${{ steps.config.outputs.fields }}
+          fields: ${{ steps.config-2.outputs.fields }}
 
-      - name: Verify outputs
+      - name: "Env overrides: Verify outputs"
         run: |
-          echo "name=${{ steps.metadata.outputs.name }}"
-          echo "version=${{ steps.metadata.outputs.version }}"
-          [[ -n "${{ steps.metadata.outputs.name }}" ]]
-          [[ -z "${{ steps.metadata.outputs.version }}" ]]
+          echo "name=${{ steps.metadata-2.outputs.name }}"
+          echo "version=${{ steps.metadata-2.outputs.version }}"
+          [[ -n "${{ steps.metadata-2.outputs.name }}" ]]
+          [[ -z "${{ steps.metadata-2.outputs.version }}" ]]

@@ -26,15 +26,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Create test dist directory
-        id: create-dist
+      - name: "Dry run: Create test dist directory"
+        id: create-dist-1
         uses: ./.github/actions/create-test-dist
 
-      - name: Export TEST_DIST_DIR
-        run: echo "TEST_DIST_DIR=${{ steps.create-dist.outputs.dist-dir }}" >> "$GITHUB_ENV"
+      - name: "Dry run: Export TEST_DIST_DIR"
+        run: echo "TEST_DIST_DIR=${{ steps.create-dist-1.outputs.dist-dir }}" >> "$GITHUB_ENV"
 
-      - name: Upload release assets (dry-run)
-        id: upload
+      - name: "Dry run: Upload release assets (dry-run)"
+        id: upload-1
         uses: ./.github/actions/upload-release-assets
         with:
           release-tag: v1.0.0
@@ -42,33 +42,22 @@ jobs:
           dist-dir: ${{ env.TEST_DIST_DIR }}
           dry-run: "true"
 
-      - name: Verify outputs
+      - name: "Dry run: Verify outputs"
         run: |
-          echo "uploaded-count=${{ steps.upload.outputs.uploaded-count }}"
-          echo "upload-error=${{ steps.upload.outputs.upload-error }}"
+          echo "uploaded-count=${{ steps.upload-1.outputs.uploaded-count }}"
+          echo "upload-error=${{ steps.upload-1.outputs.upload-error }}"
           # Verify dry-run processed assets
-          [[ "${{ steps.upload.outputs.uploaded-count }}" -gt 0 ]]
-          [[ "${{ steps.upload.outputs.upload-error }}" == "false" ]]
+          [[ "${{ steps.upload-1.outputs.uploaded-count }}" -gt 0 ]]
+          [[ "${{ steps.upload-1.outputs.upload-error }}" == "false" ]]
 
-  test-upload-assets-env-overrides:
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Create test dist directory
-        id: create-dist
+      - name: "Env overrides: Create test dist directory"
+        id: create-dist-2
         uses: ./.github/actions/create-test-dist
 
-      - name: Configure env overrides
-        id: setup
+      - name: "Env overrides: Configure env overrides"
+        id: setup-2
         run: |
-          dist_dir="${{ steps.create-dist.outputs.dist-dir }}"
+          dist_dir="${{ steps.create-dist-2.outputs.dist-dir }}"
           # Use INPUT_* env vars (set by act or external runner) if provided, otherwise defaults
           {
             echo "TEST_DIST_DIR=${dist_dir}"
@@ -80,18 +69,18 @@ jobs:
             echo "dry_run=${INPUT_DRY_RUN:-true}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Upload release assets with env overrides (dry-run)
-        id: upload
+      - name: "Env overrides: Upload release assets with env overrides (dry-run)"
+        id: upload-2
         uses: ./.github/actions/upload-release-assets
         with:
-          release-tag: ${{ steps.setup.outputs.release_tag }}
-          bin-name: ${{ steps.setup.outputs.bin_name }}
-          dist-dir: ${{ steps.setup.outputs.dist_dir }}
-          dry-run: ${{ steps.setup.outputs.dry_run }}
+          release-tag: ${{ steps.setup-2.outputs.release_tag }}
+          bin-name: ${{ steps.setup-2.outputs.bin_name }}
+          dist-dir: ${{ steps.setup-2.outputs.dist_dir }}
+          dry-run: ${{ steps.setup-2.outputs.dry_run }}
 
-      - name: Verify outputs
+      - name: "Env overrides: Verify outputs"
         run: |
-          echo "uploaded-count=${{ steps.upload.outputs.uploaded-count }}"
-          echo "upload-error=${{ steps.upload.outputs.upload-error }}"
-          [[ "${{ steps.upload.outputs.uploaded-count }}" -gt 0 ]]
-          [[ "${{ steps.upload.outputs.upload-error }}" == "false" ]]
+          echo "uploaded-count=${{ steps.upload-2.outputs.uploaded-count }}"
+          echo "upload-error=${{ steps.upload-2.outputs.upload-error }}"
+          [[ "${{ steps.upload-2.outputs.uploaded-count }}" -gt 0 ]]
+          [[ "${{ steps.upload-2.outputs.upload-error }}" == "false" ]]

@@ -158,7 +158,7 @@ def _resolve_container_env(
         pytest.param(
             EnvOverrideTestCase(
                 workflow="test-export-cargo-metadata.yml",
-                job="test-export-metadata-env-overrides",
+                job="test-export-metadata",
                 container_env_template={"INPUT_FIELDS": "name"},
                 expected_patterns=[
                     (r'name["\s]*[:=]["\s]*\S+', "name= not found in logs"),
@@ -170,7 +170,7 @@ def _resolve_container_env(
         pytest.param(
             EnvOverrideTestCase(
                 workflow="test-stage-release-artefacts.yml",
-                job="test-stage-artefacts-env-overrides",
+                job="test-stage-artefacts",
                 container_env_template={
                     "INPUT_CONFIG_FILE": "@temp:stage-workspace/test-staging.toml",
                     "INPUT_TARGET": "linux-x86_64",
@@ -191,7 +191,7 @@ def _resolve_container_env(
         pytest.param(
             EnvOverrideTestCase(
                 workflow="test-upload-release-assets.yml",
-                job="test-upload-assets-env-overrides",
+                job="test-upload-assets-dry-run",
                 container_env_template={
                     "INPUT_RELEASE_TAG": "v9.9.9",
                     "INPUT_BIN_NAME": "test-app",
@@ -336,35 +336,17 @@ def test_env_overrides_normalize_inputs(
                         r'staged[-_]files["\s]*[:=]["\s]*\S+',
                         "staged-files not found or empty in logs",
                     ),
-                ],
-            ),
-            id="stage-release-artefacts",
-        ),
-        pytest.param(
-            SimpleValidationTestCase(
-                workflow="test-stage-release-artefacts.yml",
-                job="test-stage-artefacts-powershell-help",
-                expected_patterns=[
                     (
                         r'powershell_help_dir["\s]*[:=]["\s]*\S+',
                         "powershell_help_dir not found or empty in logs",
                     ),
-                ],
-            ),
-            id="stage-release-artefacts-powershell-help",
-        ),
-        pytest.param(
-            SimpleValidationTestCase(
-                workflow="test-stage-release-artefacts.yml",
-                job="test-stage-artefacts-binstall",
-                expected_patterns=[
                     (
                         r'binstall[-_]archive[-_]path["\s]*[:=]["\s]*\S+\.tar\.gz',
                         "binstall-archive-path not found or empty in logs",
                     ),
                 ],
             ),
-            id="stage-release-artefacts-binstall",
+            id="stage-release-artefacts",
         ),
         pytest.param(
             SimpleValidationTestCase(

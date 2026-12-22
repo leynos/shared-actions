@@ -7,12 +7,16 @@ import json
 import os
 import sys
 import tempfile
+import typing as typ
 from pathlib import Path
 
 import fc_check
 import fc_report
 from fc_changes import pull_request_base
 from fc_model import FreshConsumerError
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 
 def _append(variable: str, text: str) -> None:
@@ -34,16 +38,36 @@ def request_from_environment() -> fc_check.Request:
     )
 
 
+def scratch_parent(environment: cabc.Mapping[str, str]) -> str | None:
+    """Return where to put the generated consumers and their build output.
+
+    The runner's temporary directory, unless Cargo configuration above it (a
+    `~/.cargo/config.toml` on some runners) would reach the consumer; then the
+    system temporary directory.
+    """
+    runner = environment.get("RUNNER_TEMP", "")
+    if not runner or not Path(runner).is_dir():
+        return None
+    reached = any(
+        (parent / ".cargo" / name).exists()
+        for parent in (Path(runner).resolve(), *Path(runner).resolve().parents)
+        for name in ("config", "config.toml")
+    )
+    return None if reached else runner
+
+
 def main() -> int:
     """Run the check, write the report and summary, and return the status."""
     report_path = Path(
         os.environ.get("INPUT_REPORT_PATH") or "fresh-consumer-report.json"
     ).resolve()
     try:
-        # Outside the checkout and the runner's home, so no Cargo
-        # configuration above the consumer reaches it.
+        # Outside the checkout, so no Cargo configuration above the consumer
+        # reaches it.
         with tempfile.TemporaryDirectory(
-            prefix="fresh-consumer-", ignore_cleanup_errors=True
+            prefix="fresh-consumer-",
+            dir=scratch_parent(os.environ),
+            ignore_cleanup_errors=True,
         ) as work:
             report = fc_check.check(
                 request_from_environment(), fc_check.Runtime(Path(work))

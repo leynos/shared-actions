@@ -102,6 +102,10 @@ been shown; the pilot will measure it.
 
 ## Requirements
 
+Generated consumers and their build output go in the runner's temporary
+directory, or the system one when Cargo configuration sits above the runner's,
+and are removed afterwards.
+
 A Linux runner with `rustup`, `git`, and Python 3.11 or newer. Toolchains are
 installed as each declared floor needs them.
 

@@ -194,3 +194,36 @@ def test_a_sibling_outside_the_archives_fails() -> None:
     """A sibling must be one of the packages released together."""
     with pytest.raises(FreshConsumerError, match="not among the packages: other"):
         sibling_requirements({}, ("other",), {"lib": "1.0.0"})
+
+
+@pytest.mark.parametrize(
+    ("default", "feature_set"),
+    [
+        (["pq/tls", "json"], ["plain"]),
+        ([], ["pq/tls", "json"]),
+    ],
+    ids=["through-default", "named-in-a-feature-set"],
+)
+def test_a_dependency_feature_covers_the_feature_it_turns_on(
+    default: list[str], feature_set: list[str]
+) -> None:
+    """`pq/tls` enables `pq`, so checking it checks the feature `pq` too."""
+    table = _sets(*feature_set)
+
+    declaration = parse_declaration(_package(table, default=default))
+
+    assert declaration is not None, "every optional dependency is reached"
+
+
+def test_a_weak_dependency_feature_covers_nothing() -> None:
+    """`pq?/tls` does not turn the dependency on."""
+    with pytest.raises(FreshConsumerError, match=r"exclusion: pq$"):
+        parse_declaration(_package(_sets("pq?/tls", "json")))
+
+
+def test_an_internal_feature_does_not_cover_what_it_enables() -> None:
+    """Excluding a feature excuses that name only."""
+    table = _sets("json", **{"internal-features": [{"name": "full", "reason": "x"}]})
+
+    with pytest.raises(FreshConsumerError, match=r"exclusion: pq$"):
+        parse_declaration(_package(table, full=["pq"]))

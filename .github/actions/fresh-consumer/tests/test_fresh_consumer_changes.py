@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from fc_changes import pull_request_base, reason_to_skip
 from fc_check import Request, check
 from fc_fixtures import build_fixture, host_toolchain
+from run_fresh_consumer import scratch_parent
 
 if typ.TYPE_CHECKING:
     from fc_fixtures import Fixture
@@ -179,3 +180,19 @@ def test_only_a_pull_request_has_a_base(
     environment = {"GITHUB_EVENT_NAME": event, "GITHUB_EVENT_PATH": str(path)}
 
     assert pull_request_base(environment) == expected
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["clean", "configured"])
+def test_consumers_build_in_the_runner_temporary_directory(
+    tmp_path: Path, *, configured: bool
+) -> None:
+    """Unless Cargo configuration above it would reach the consumer."""
+    runner = tmp_path / "home" / "work" / "_temp"
+    runner.mkdir(parents=True)
+    if configured:
+        (tmp_path / "home" / ".cargo").mkdir()
+        (tmp_path / "home" / ".cargo" / "config.toml").touch()
+
+    chosen = scratch_parent({"RUNNER_TEMP": str(runner)})
+
+    assert chosen == (None if configured else str(runner))

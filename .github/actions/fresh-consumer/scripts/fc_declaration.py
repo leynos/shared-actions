@@ -123,11 +123,17 @@ def _dependency(name: str, value: object) -> str:
 
 
 def _closure(features: Json, roots: typ.Iterable[str]) -> set[str]:
-    """Return every feature that enabling *roots* turns on."""
+    """Return every feature that enabling *roots* turns on.
+
+    `x/f` turns on dependency `x`, and with it the feature `x` where there is
+    one. The weak form `x?/f` turns nothing on.
+    """
     seen: set[str] = set()
     pending = list(roots)
     while pending:
-        name = pending.pop()
+        entry = pending.pop()
+        head, slash, _ = entry.partition("/")
+        name = head if slash else entry
         if name in features and name not in seen:
             seen.add(name)
             pending.extend(features[name])

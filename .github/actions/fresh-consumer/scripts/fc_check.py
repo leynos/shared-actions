@@ -22,7 +22,12 @@ from fc_consumer import (
     needs_newer_control,
     sibling_requirements,
 )
-from fc_declaration import is_library, is_publishable, parse_declaration
+from fc_declaration import (
+    is_library,
+    is_publishable,
+    parse_declaration,
+    permits_crates_io,
+)
 from fc_model import (
     PACKAGING_TOOLCHAIN,
     FreshConsumerError,
@@ -217,12 +222,24 @@ def _published(runtime: Runtime, spec: str, index: int) -> _Offer:
 def _from_registry(request: Request, runtime: Runtime) -> list[Json]:
     """Check published releases, with no substitution."""
     specs = list(request.packages)
+    elsewhere: list[Json] = []
     if not specs:
         packaging = runtime.cargo(runtime.packaging)
         members = workspace_packages(packaging, request.manifest, runtime.work)
-        specs = sorted(
-            p["name"] for p in members if is_publishable(p) and is_library(p)
-        )
+        libraries = [p for p in members if is_publishable(p) and is_library(p)]
+        specs = sorted(p["name"] for p in libraries if permits_crates_io(p))
+        # Never looked up by name: a crates.io crate of that name is not ours.
+        elsewhere = [
+            {
+                "name": p["name"],
+                "version": p["version"],
+                "verdict": "warning",
+                "message": "its publish list excludes crates.io: not checked there",
+                "selections": [],
+            }
+            for p in libraries
+            if not permits_crates_io(p)
+        ]
 
     def check_one(spec: str, index: int) -> Json:
         """Fetch and check one published library."""
@@ -238,7 +255,7 @@ def _from_registry(request: Request, runtime: Runtime) -> list[Json]:
             }
         return _check_library(runtime, offer, {}, "", releasing=False)
 
-    return [
+    return elsewhere + [
         _guarded(lambda s=spec, i=index: check_one(s, i), spec)
         for index, spec in enumerate(specs)
     ]

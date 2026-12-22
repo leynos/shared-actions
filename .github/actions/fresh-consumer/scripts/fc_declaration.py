@@ -54,6 +54,12 @@ def is_publishable(package: Json) -> bool:
     return package.get("publish") != []
 
 
+def permits_crates_io(package: Json) -> bool:
+    """Return whether *package* may be published to crates.io."""
+    publish = package.get("publish")
+    return publish is None or "crates-io" in publish
+
+
 def _require(condition: object, message: str) -> None:
     """Raise a named error unless *condition* holds."""
     if not condition:

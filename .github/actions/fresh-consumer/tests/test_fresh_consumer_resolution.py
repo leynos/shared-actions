@@ -252,3 +252,26 @@ def test_a_sibling_is_named_directly_and_substituted(offered: Offered) -> None:
     (node,) = [n for n in graph["resolve"]["nodes"] if n["id"] == root]
     assert sorted(d["name"] for d in node["deps"]) == ["jm5fx_core", "jm5fx_front"]
     assert check_graph(graph, subject) == []
+
+
+def test_a_library_published_elsewhere_is_never_looked_up(tmp_path: Path) -> None:
+    """A private-registry name is not resolved against crates.io."""
+    assert HOST is not None, "the module is skipped without a host Cargo"
+    fixture = build_fixture(tmp_path, HOST, requirement="1")
+    for member in ("core", "front"):
+        manifest = fixture.workspace / member / "Cargo.toml"
+        text = manifest.read_text(encoding="utf-8")
+        manifest.write_text(
+            text.replace("[package]\n", '[package]\npublish = ["private"]\n'),
+            encoding="utf-8",
+        )
+
+    report = check(
+        Request("registry", fixture.workspace / "Cargo.toml"), fixture.runtime
+    )
+
+    assert report["verdict"] == "pass"
+    assert [(e["name"], e["verdict"]) for e in report["libraries"]] == [
+        ("jm5fx-core", "warning"),
+        ("jm5fx-front", "warning"),
+    ]

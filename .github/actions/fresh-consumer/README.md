@@ -52,6 +52,9 @@ No input selects a toolchain, resolver, feature set, or canary.
 | `report-path` | Path of the report. |
 | `verdict`     | `pass` or `fail`.   |
 
+The `registry` source looks up only packages whose `publish` setting permits
+crates.io, unless `packages` names them.
+
 A library with no table is a warning, except for the `candidate` source, where
 it fails. A declared library with no `rust-version` fails.
 

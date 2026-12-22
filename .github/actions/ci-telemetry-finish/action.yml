@@ -90,4 +90,5 @@ runs:
           echo "::warning title=ci-telemetry::no Python on PATH; no telemetry record"
           exit 0
         fi
-        "${py}" "${CT_FINISH}"
+        "${py}" "${CT_FINISH}" ||
+          echo "::warning title=ci-telemetry::no telemetry record: ${py} exited $?"

@@ -264,7 +264,13 @@ def start(interval: int, disk_path: str) -> int:
     child = _spawn_loop(interval)
     if child is None:
         return 0
-    (directory / "sampler.pid").write_text(f"{child.pid}\n", encoding="utf-8")
+    try:
+        (directory / "sampler.pid").write_text(f"{child.pid}\n", encoding="utf-8")
+    except OSError:
+        # Without its PID, finish could never stop the loop.
+        child.terminate()
+        child.wait()
+        raise
     print(
         f"ci-telemetry: {kind} sampler started, pid {child.pid}, "
         f"interval {interval}s, state {directory}"

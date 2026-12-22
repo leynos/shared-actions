@@ -64,13 +64,6 @@ def test_finish_is_a_single_composite_step_that_always_runs() -> None:
     assert set(manifest["outputs"]) == {"record-path", "sampler"}
 
 
-def test_finish_runs_the_script_as_its_only_command() -> None:
-    """The step's last command is the script; failures are never swallowed."""
-    (step,) = _manifest(FINISH)["runs"]["steps"]
-    commands = [ln.strip() for ln in step["run"].splitlines() if ln.strip()]
-    assert commands[-1] == '"${py}" "${CT_FINISH}"'
-
-
 def test_usage_example_runs_finish_last_and_under_always() -> None:
     """A failed or cancelled job still prints its record."""
     steps = _usage_steps()

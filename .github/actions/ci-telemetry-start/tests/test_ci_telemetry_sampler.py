@@ -5,9 +5,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import typing as typ
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -286,3 +288,26 @@ def test_main_dispatches_and_rejects_unknown_commands(
     assert calls == [("start", 6, "/data"), ("run", 6, "/data")]
     assert SAMPLER.main(["sampler.py", "stop"]) == 2
     assert "usage: sampler.py" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs /proc")
+def test_a_loop_whose_pid_cannot_be_recorded_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sampler finish could not identify is not left running."""
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    children: list[subprocess.Popen[bytes]] = []
+
+    def spawn(_interval: int) -> subprocess.Popen[bytes]:
+        """Start a real child, then put a directory where its PID file goes."""
+        (tmp_path / "ci-telemetry" / "sampler.pid").mkdir()
+        child = subprocess.Popen(  # a sleeping stand-in for the loop
+            [sys.executable, "-c", "import time; time.sleep(60)"]
+        )
+        children.append(child)
+        return child
+
+    with mock.patch.object(SAMPLER, "_spawn_loop", side_effect=spawn):
+        assert SAMPLER.main(["sampler.py", "start"]) == 0, "start must not fail"
+    (child,) = children
+    assert child.poll() is not None, "the sampler was left running"

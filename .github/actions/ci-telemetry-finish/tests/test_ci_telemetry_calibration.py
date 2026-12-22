@@ -208,7 +208,12 @@ def test_load_really_runs_and_exits_zero() -> None:
 
 
 def _run_fragment(
-    action: Path, tmp_path: Path, env: dict[str, str], *, python: str | None
+    action: Path,
+    tmp_path: Path,
+    env: dict[str, str],
+    *,
+    python: str | None,
+    exit_status: int = 0,
 ) -> subprocess.CompletedProcess[str]:
     """Run the action's single step with a PATH holding only *python*, if any."""
     step = yaml.safe_load(action.read_text(encoding="utf-8"))["runs"]["steps"][0]
@@ -216,7 +221,8 @@ def _run_fragment(
     bin_dir.mkdir()
     if python is not None:
         stub = bin_dir / python
-        stub.write_text(f'#!/bin/sh\necho "$@" > "{tmp_path}/args"\n', encoding="utf-8")
+        script = f'#!/bin/sh\necho "$@" > "{tmp_path}/args"\nexit {exit_status}\n'
+        stub.write_text(script, encoding="utf-8")
         stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     return subprocess.run(  # noqa: S603,TID251 - exercise the bash fragment.
         [shutil.which("bash") or "bash", "-c", step["run"]],
@@ -260,6 +266,18 @@ class TestManifestFragments:
         args = (tmp_path / "args").read_text(encoding="utf-8").split()
         assert args[0] == "the-script.py"
         assert args[1:] == (["start"] if action == START_ACTION else [])
+
+    def test_a_failing_interpreter_is_a_warning_not_a_failure(
+        self, action: Path, variable: str, tmp_path: Path
+    ) -> None:
+        """A script that dies before it can catch anything does not fail the step."""
+        done = _run_fragment(
+            action, tmp_path, {variable: "x.py"}, python="python3", exit_status=1
+        )
+        assert done.returncode == 0, done.stderr
+        warnings = [ln for ln in done.stdout.splitlines() if "::warning" in ln]
+        assert len(warnings) == 1, done.stdout
+        assert "exited 1" in warnings[0], "the warning must name the failure"
 
 
 def test_start_declares_its_inputs_with_defaults() -> None:

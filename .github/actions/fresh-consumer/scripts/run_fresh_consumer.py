@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Run the fresh-consumer check from the composite action's environment."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import fc_check
+import fc_report
+from fc_changes import pull_request_base
+from fc_model import FreshConsumerError
+
+
+def _append(variable: str, text: str) -> None:
+    """Append *text* to the runner file that *variable* names, if it is set."""
+    if target := os.environ.get(variable):
+        with Path(target).open("a", encoding="utf-8") as handle:
+            handle.write(text)
+
+
+def request_from_environment() -> fc_check.Request:
+    """Read the action's inputs, which only locate what is checked."""
+    directory = os.environ.get("INPUT_CANDIDATE_DIRECTORY", "").strip()
+    return fc_check.Request(
+        source=os.environ.get("INPUT_SOURCE", "workspace").strip(),
+        manifest=Path(os.environ.get("INPUT_MANIFEST_PATH", "Cargo.toml")).resolve(),
+        candidate_directory=Path(directory).resolve() if directory else None,
+        packages=tuple(os.environ.get("INPUT_PACKAGES", "").split()),
+        base=pull_request_base(os.environ),
+    )
+
+
+def main() -> int:
+    """Run the check, write the report and summary, and return the status."""
+    report_path = Path(
+        os.environ.get("INPUT_REPORT_PATH") or "fresh-consumer-report.json"
+    ).resolve()
+    try:
+        # Outside the checkout and the runner's home, so no Cargo
+        # configuration above the consumer reaches it.
+        with tempfile.TemporaryDirectory(
+            prefix="fresh-consumer-", ignore_cleanup_errors=True
+        ) as work:
+            report = fc_check.check(
+                request_from_environment(), fc_check.Runtime(Path(work))
+            )
+    except FreshConsumerError as error:
+        print(f"::error title=fresh-consumer::{error}".replace("\n", "%0A"))
+        return 1
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    text = fc_report.summary(report)
+    print(text)
+    _append("GITHUB_STEP_SUMMARY", text)
+    _append(
+        "GITHUB_OUTPUT",
+        f"report-path={report_path}\nverdict={report['verdict']}\n",
+    )
+    for library in report["libraries"]:
+        if library["verdict"] == "warning":
+            print(
+                f"::warning title=fresh-consumer::{library['name']}: "
+                f"{library['message']}"
+            )
+    return 0 if report["verdict"] == "pass" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

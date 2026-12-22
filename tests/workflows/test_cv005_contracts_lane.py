@@ -96,6 +96,7 @@ LIBRARY_SKIPPING_LANES: typ.Final[frozenset[str]] = frozenset(
     {
         "test-dependabot-automerge.yml",
         "test-export-ubicloud-cache-credentials.yml",
+        "test-fresh-consumer.yml",
         "test-install-mdtablefix.yml",
         "test-install-whitaker.yml",
         "test-setup-rust-clang-lld.yml",

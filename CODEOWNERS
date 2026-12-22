@@ -8,4 +8,6 @@
 .github/actions/install-tool/ @leynos
 .github/actions/install-makeutil/ @leynos
 .github/actions/install-yaml-lint/ @leynos
+.github/actions/fresh-consumer/ @leynos
+.github/actions/fresh-consumer-admit/ @leynos
 uv_gate/ @leynos

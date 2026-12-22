@@ -1,0 +1,50 @@
+name: fresh-consumer
+description: >-
+  Build each published Rust library the way a new resolver-2 workspace would, at
+  the library's declared rust-version, from its packaged archive, with a real
+  use of its API.
+author: leynos
+inputs:
+  source:
+    description: >-
+      Where the packages come from: `workspace` packages the checkout,
+      `candidate` checks the .crate files in candidate-directory before upload,
+      and `registry` checks published releases.
+    default: workspace
+  manifest-path:
+    description: Workspace manifest, for the workspace and registry sources.
+    default: Cargo.toml
+  candidate-directory:
+    description: Directory of .crate files, for the candidate source.
+    default: ""
+  packages:
+    description: >-
+      For the registry source, space-separated `name` or `name@version`
+      entries. Empty means every publishable library of the workspace, at its
+      latest published version.
+    default: ""
+  report-path:
+    description: Where to write the JSON report.
+    default: fresh-consumer-report.json
+outputs:
+  report-path:
+    description: Path of the JSON report.
+    value: ${{ steps.check.outputs.report-path }}
+  verdict:
+    description: "`pass` or `fail`."
+    value: ${{ steps.check.outputs.verdict }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      name: Check the libraries as a fresh consumer
+      shell: bash
+      env:
+        INPUT_SOURCE: ${{ inputs.source }}
+        INPUT_MANIFEST_PATH: ${{ inputs.manifest-path }}
+        INPUT_CANDIDATE_DIRECTORY: ${{ inputs.candidate-directory }}
+        INPUT_PACKAGES: ${{ inputs.packages }}
+        INPUT_REPORT_PATH: ${{ inputs.report-path }}
+      run: |
+        set -euo pipefail
+        python3 "${GITHUB_ACTION_PATH}/scripts/run_fresh_consumer.py"

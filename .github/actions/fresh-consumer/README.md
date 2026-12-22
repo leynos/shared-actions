@@ -1,0 +1,107 @@
+# fresh-consumer
+
+Build each published library the way a new resolver-2 workspace would: at the
+library's declared `rust-version`, from its packaged archive, with no inherited
+lockfile or resolver setting, and with a real use of its API.
+
+A locked minimum-version job does not show this, because a consumer does not
+inherit the library's lockfile. The design is in
+[section 5.7](../../../docs/crates-io-trusted-publishing-design.md#57-fresh-consumer).
+
+## Declare the check
+
+Add a table to each published library's `Cargo.toml`, and keep the canary files
+inside the package:
+
+```toml
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"      # a program with `fn main`
+run = true                         # false builds it without running it
+no-default-features = true         # also build without default features
+dependencies = { clap = { version = "4", features = ["derive"] } }
+siblings = ["example-macros"]      # workspace packages a consumer names too
+internal-features = [{ name = "loom-tests", reason = "test-only" }]
+
+[[package.metadata.df12.consumer.feature-sets]]
+name = "diesel"
+features = ["diesel-support"]      # may also set default-features, canary
+```
+
+`canary` and `no-default-features` are required. Default features are always
+checked. Every feature that enables an optional dependency must be in the
+default features, in a feature set, or in `internal-features` with a reason,
+and not in both of the last two. Unknown keys fail. The canary must use the
+library and each sibling: an unused dependency fails the build.
+
+## Inputs
+
+| Name                  | Default                      | Description                                                        | Required |
+| --------------------- | ---------------------------- | ------------------------------------------------------------------ | -------- |
+| `source`              | `workspace`                  | `workspace` (package the checkout), `candidate`, or `registry`.    | No       |
+| `manifest-path`       | `Cargo.toml`                 | Workspace manifest, for `workspace` and `registry`.                | No       |
+| `candidate-directory` | (empty)                      | Directory of `.crate` files, for `candidate`.                      | No       |
+| `packages`            | (empty)                      | For `registry`: `name` or `name@version` entries; empty means all. | No       |
+| `report-path`         | `fresh-consumer-report.json` | Where to write the JSON report.                                    | No       |
+
+No input selects a toolchain, resolver, feature set, or canary.
+
+## Outputs
+
+| Name          | Description         |
+| ------------- | ------------------- |
+| `report-path` | Path of the report. |
+| `verdict`     | `pass` or `fail`.   |
+
+A library with no table is a warning, except for the `candidate` source, where
+it fails. A declared library with no `rust-version` fails.
+
+## Pull requests
+
+Put no `if:` on the step or job. In a pull request the `workspace` source skips
+itself, and passes, only when none of the changed files is a manifest, a
+toolchain or Cargo setting, a workflow or action, a deleted file, or part of a
+library's package. If it cannot list the changes, for example because the base
+commit cannot be fetched from a private repository, it runs the full check.
+Release and scheduled runs never skip.
+
+## Usage
+
+Run it in its own small job on a GitHub-hosted runner, with `contents: read`
+and no publishing credential. Pin the action by commit SHA.
+
+```yaml
+steps:
+  - uses: actions/checkout@<commit-sha>
+    with:
+      persist-credentials: false
+  - uses: leynos/shared-actions/.github/actions/fresh-consumer@<commit-sha>
+```
+
+In a release, check the packaged candidate in one job, then package again in
+the publishing job and admit the archives immediately before upload. A
+different archive is refused:
+
+```yaml
+  - uses: leynos/shared-actions/.github/actions/fresh-consumer@<commit-sha>
+    with:
+      source: candidate
+      candidate-directory: target/package
+      report-path: ${{ runner.temp }}/consumer-report.json
+  # ... later, in the publishing job, after `cargo package` ...
+  - uses: leynos/shared-actions/.github/actions/fresh-consumer-admit@<commit-sha>
+    with:
+      report-path: consumer-report.json
+      candidate-directory: target/package
+```
+
+Whether repackaging in another CI job reproduces the same bytes has not yet
+been shown; the pilot will measure it.
+
+## Requirements
+
+A Linux runner with `rustup`, `git`, and Python 3.11 or newer. Toolchains are
+installed as each declared floor needs them.
+
+## Release history
+
+See [CHANGELOG.md](CHANGELOG.md).

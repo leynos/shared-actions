@@ -5157,3 +5157,25 @@ nothing; `test_the_numeric_inputs_are_strings` keeps a change back to `number`
 from passing. See [the workflow guide](./delayed-pr-comment-workflow.md). Its
 act cases run through `test-delayed-pr-comment.yml`, a dispatch-only wrapper
 that never runs on GitHub, because a valid run would post a real comment.
+
+## `fresh-consumer` action contract
+
+The action's one rule is that no input weakens the check: the toolchain,
+resolver, incompatible-version policy, substituted archives, and canary all
+come from the packaged manifest or are fixed in the code. Keep it so; estate
+policy credits the check by this action's path.
+
+- Candidate archives are substituted by a `[patch]` on a temporary Git
+  repository, never by path, so their lints are capped as a registry
+  dependency's are.
+- Cargo 1.100 silences the compiler's `unused_crate_dependencies` lint in
+  favour of its own `unused_dependencies`, which it skips when a target is
+  selected by name. The consumer therefore sets both and builds without target
+  selection.
+- Tests replace crates.io with a `local-registry` source through
+  `Runtime.test_config`. No action input reaches it.
+- The change filter lives in `fc_changes.py` and skips only what it can list
+  and rule out. Keep every doubtful case on the full-check side.
+- The pytest suite resolves with real Cargo but does not build. Whole checks
+  run in `tests/e2e_fresh_consumer.py`, which the `test-fresh-consumer`
+  workflow runs, so no timed test pays for a build.

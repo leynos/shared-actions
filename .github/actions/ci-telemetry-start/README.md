@@ -41,7 +41,8 @@ None.
   samples, but the finish action reports no CPU or memory, since `/proc` shows
   the host.
 - It uses only the Python standard library and never fails a job: with no
-  Python on `PATH` it warns and exits 0.
+  Python on `PATH`, or when starting goes wrong (an unwritable state directory,
+  say), it warns and exits 0.
 - The sampler wakes every interval and reads three small files, which is
   negligible for a compile job and unacceptable for one whose output is a
   timing. Do not run it on a benchmark job.

@@ -365,3 +365,73 @@ def test_console_and_markdown_summaries_show_the_sccache_rows(
     text = target.read_text(encoding="utf-8")
     for measure, value in SCCACHE_ROWS:
         assert f"| {measure} | {value} |" in text
+
+
+def _warnings(output: str) -> list[str]:
+    """Return the warning annotations in *output*."""
+    return [ln for ln in output.splitlines() if ln.startswith("::warning")]
+
+
+def _blocked_state(tmp_path: Path) -> None:
+    """Put a file where the state directory goes, so nothing can be written there.
+
+    Unlike a permission bit, this also holds when the tests run as root.
+    """
+    (tmp_path / "ci-telemetry").write_text("", encoding="utf-8")
+
+
+def test_start_exits_zero_with_one_warning_on_an_unwritable_state_directory(
+    tmp_path: Path,
+) -> None:
+    """A state directory start cannot write costs a warning, not the job."""
+    _blocked_state(tmp_path)
+    done = _run(START_SCRIPT, tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert len(_warnings(done.stdout)) == 1, done.stdout
+    assert "Traceback" not in done.stderr
+
+
+def test_finish_exits_zero_on_an_unwritable_state_directory(tmp_path: Path) -> None:
+    """Finish still prints one record when it can neither read nor write state."""
+    _blocked_state(tmp_path)
+    done = _run(SCRIPTS / "finish.py", tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.count(MARKER) == 1
+    assert "Traceback" not in done.stderr
+
+
+@pytest.mark.parametrize(
+    "written",
+    [(), ("meta.json",), ("meta.json", "samples.tsv")],
+    ids=["nothing", "meta-only", "no-pid"],
+)
+def test_finish_copes_with_what_a_failed_start_left_behind(
+    tmp_path: Path, written: tuple[str, ...]
+) -> None:
+    """A missing state file degrades the record and never fails the job."""
+    directory = tmp_path / "ci-telemetry"
+    directory.mkdir()
+    for name in written:
+        body = json.dumps(META) if name == "meta.json" else ""
+        (directory / name).write_text(body, encoding="utf-8")
+    done = _run(SCRIPTS / "finish.py", tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.count(MARKER) == 1
+    assert "Traceback" not in done.stderr
+
+
+def test_a_failure_while_reporting_is_one_warning_and_exit_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An error after the record is built does not fail the job either."""
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+
+    def boom(*_args: object) -> None:
+        """Raise ``ValueError`` in place of ``emit``."""
+        message = "boom"
+        raise ValueError(message)
+
+    monkeypatch.setattr(F, "emit", boom)
+    assert F.main() == 0
+    (warning,) = _warnings(capsys.readouterr().out)
+    assert "boom" in warning

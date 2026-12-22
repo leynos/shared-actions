@@ -292,11 +292,20 @@ def _interval() -> int:
 
 
 def main(argv: list[str]) -> int:
-    """Run the ``start`` or ``run`` command."""
+    """Run the ``start`` or ``run`` command.
+
+    ``start`` always exits 0: whatever goes wrong while it sets up (the state
+    directory, a file, the sampling process) is one warning, and the finish
+    action copes with what is left.
+    """
     command = argv[1] if len(argv) > 1 else ""
     disk_path = os.environ.get("CT_DISK_PATH") or "."
     if command == "start":
-        return start(_interval(), disk_path)
+        try:
+            return start(_interval(), disk_path)
+        except Exception as exc:  # noqa: BLE001 - telemetry must never fail a job
+            print(f"::warning title=ci-telemetry::sampler did not start: {exc!r}")
+            return 0
     if command == "run":
         run_loop(_interval(), disk_path)
         return 0

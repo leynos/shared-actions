@@ -65,7 +65,9 @@ rebuilds.
 
 In the default `auto` mode the save runs only on a `push` to `refs/heads/main`.
 A `workflow_dispatch` never publishes, and neither does a push to any other
-branch. `publish-baseline: always` lifts both restrictions.
+branch. `publish-baseline: always` lifts those two restrictions, but never on
+`pull_request` or `pull_request_target`: a pull request must not replace the
+baseline it is compared against, whatever the calling workflow requests.
 
 A dispatch is how warm-cache evidence is gathered, by re-running a workflow
 over an unchanged tree; a run that publishes disturbs the generation it was
@@ -76,12 +78,12 @@ question rather than housekeeping.
 
 Set `publish-baseline: always` when a repository's merges fire no `push` event,
 because they land through an automerge token, or when its trunk is not called
-`main`. The calling workflow is then responsible for restricting the job to the
-runs that should publish, since the action no longer is. Any value other than
-`auto` or `always` is refused by the action's first step, before it restores
-anything, rather than being treated as `auto`: a typo would otherwise stop
-publication silently and leave later runs comparing against a baseline that had
-stopped advancing.
+`main`. The calling workflow is then responsible for restricting the
+non-pull-request runs that should publish, since the action no longer is. Any
+value other than `auto` or `always` is refused by the action's first step,
+before it restores anything, rather than being treated as `auto`: a typo would
+otherwise stop publication silently and leave later runs comparing against a
+baseline that had stopped advancing.
 
 ### Requirements
 

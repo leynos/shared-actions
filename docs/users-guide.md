@@ -594,7 +594,10 @@ means an earlier failure stopped the step running.
 
 In the default `auto` mode the save publishes only on a `push` to
 `refs/heads/main`. A `workflow_dispatch` never publishes, and neither does a
-push to any other branch. `publish-baseline: always` lifts both restrictions.
+push to any other branch. `publish-baseline: always` lifts those two
+restrictions, but never on `pull_request` or `pull_request_target`: a pull
+request must not replace the baseline it is compared against, whatever the
+calling workflow requests.
 
 That matters for two reasons. A dispatch is how warm-cache evidence is
 gathered, by re-running the same workflow over an unchanged tree; a run that
@@ -606,11 +609,12 @@ against, which is a correctness question rather than housekeeping.
 A repository whose merges fire no `push` event, because they land through an
 automerge token, and one whose trunk is not called `main`, set
 `publish-baseline: always`. The calling workflow is then responsible for
-restricting the job to the runs that should publish, since the action no longer
-does. It defaults to `auto`, the guarded behaviour, so no caller inherits the
-exception.
+restricting the non-pull-request runs that should publish, since the action no
+longer does. It defaults to `auto`, the guarded behaviour, so no caller
+inherits the exception.
 
-`ratchet-coverage` carries the same input and the same guard.
+`ratchet-coverage` carries the same input and the same guard, including the
+pull-request exclusion in `always` mode.
 
 ## `ratchet-coverage` baseline caching
 

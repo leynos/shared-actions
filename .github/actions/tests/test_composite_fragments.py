@@ -91,6 +91,8 @@ class TestResolve:
             ("runner.temp", "/temp"),
             ("github.action_path", "/action"),
             ("github.repository", "leynos/shared-actions"),
+            ("github.event_name", "push"),
+            ("github.ref", "refs/heads/main"),
             ("inputs.version", "0.5.0"),
             ("inputs.absent", ""),
             ("steps.probe.outputs.ready", "true"),
@@ -103,6 +105,8 @@ class TestResolve:
         context = _context(
             runner_temp="/temp",
             github_repository="leynos/shared-actions",
+            github_event_name="push",
+            github_ref="refs/heads/main",
             step_outputs={"probe": {"ready": "true"}},
         )
 
@@ -184,9 +188,38 @@ class TestEvaluateCondition:
             step_outputs={"probe": {"ready": "false"}},
         ).evaluate_condition(step), "a differing output must skip the step"
 
+    def test_an_always_guard_runs_after_a_failure(self) -> None:
+        """Verify ``always()`` overrides the implicit success rule."""
+        step: CompositeStep = {"name": "step", "if": "${{ always() }}"}
+
+        assert _context().evaluate_condition(step) is True, (
+            "always() must select a step while the job is passing"
+        )
+        assert _context(succeeded=False).evaluate_condition(step) is True, (
+            "always() must select a step after a failure"
+        )
+
+    def test_a_conjunction_and_negation_select_the_step(self) -> None:
+        """Verify the boolean operators the coverage manifests use."""
+        step: CompositeStep = {
+            "name": "step",
+            "if": (
+                "${{ success() && github.event_name == 'push' && "
+                "github.event_name != 'pull_request' && "
+                "github.ref == 'refs/heads/main' }}"
+            ),
+        }
+
+        assert _context(
+            github_event_name="push", github_ref="refs/heads/main"
+        ).evaluate_condition(step), "a true conjunction must select the step"
+        assert not _context(
+            github_event_name="pull_request", github_ref="refs/heads/main"
+        ).evaluate_condition(step), "a false conjunct must skip the step"
+
     def test_refuses_an_unsupported_condition(self) -> None:
         """Verify an unknown condition is a harness error, not a silent skip."""
-        step: CompositeStep = {"name": "step", "if": "${{ always() }}"}
+        step: CompositeStep = {"name": "step", "if": "${{ contains('a', 'b') }}"}
 
         with pytest.raises(AssertionError, match="unsupported step condition"):
             _context().evaluate_condition(step)

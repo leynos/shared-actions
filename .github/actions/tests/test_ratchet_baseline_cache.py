@@ -17,7 +17,9 @@ push to the trunk: a ``workflow_dispatch`` is how warm-cache evidence is
 gathered, over a tree that must not be disturbed, and a push to another branch
 would advance the trunk baseline that later pull requests are measured against.
 ``publish-baseline: always`` widens that for a caller whose runs are not trunk
-pushes, and which restricts the job itself.
+pushes, and which restricts the job itself, while pull-request events remain
+excluded. The real save decision, including that exclusion, is exercised in
+``test_ratchet_baseline_publication.py``.
 
 Action-specific behaviour, such as the reporting step ``generate-coverage``
 emits, is covered in that action's own test directory.

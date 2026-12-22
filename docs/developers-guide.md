@@ -2127,7 +2127,12 @@ One workflow advances the baseline, and it serves no pull request.
 `publish-baseline` defaults to `auto`, which saves on a push to `main` whatever
 started the run, so a lane that serves pull requests and also runs on such a
 push becomes a second writer and races the publisher. lading met exactly that
-shape.
+shape. The actions also exclude `pull_request` and `pull_request_target` from
+every baseline save, including in `publish-baseline: always` mode: that is the
+behaviour contract held by
+[`test_ratchet_baseline_publication.py`](../.github/actions/tests/test_ratchet_baseline_publication.py),
+which evaluates the shipped save and hand-over conditions against recorded
+inputs with a stub cache sink.
 
 No workflow a pull request can reach may name `codescene.io`, hold
 `CS_ACCESS_TOKEN`, run `cs-coverage check` or `cs-coverage upload`, or use the

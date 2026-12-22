@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Never save the ratchet baseline on `pull_request` or `pull_request_target`,
+  including when `publish-baseline: always` is set. The save condition now
+  excludes those events, and the baseline hand-over remains restricted to a
+  successful push to `refs/heads/main`. Regression tests evaluate the shipped
+  conditions through the composite fragment harness against a recording sink.
+
 - Fix the `coverage-command` shutdown (issue 738). The wrapper now adopts
   orphaned descendants as a child subreaper on Linux, so a worker that starts
   its own session cannot escape. After SIGTERM every process gets the grace

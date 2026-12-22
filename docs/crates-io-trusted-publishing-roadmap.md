@@ -280,6 +280,13 @@ which paths may proceed to independent verification. See
     response, or cancellation never triggers blind upload retries, automatic
     credential refresh, repackaging, or a long-lived-token fallback.
 
+- [ ] 2.1.4. Gate upload on the fresh-consumer report.
+  - Requires 1.5.1, 2.1.1, and 2.1.2. See
+    [design §5.7.5](crates-io-trusted-publishing-design.md#575-report-and-evidence).
+  - Success: `fresh-consumer-admit` runs before upload, and the publisher
+    compares the report's archive digests with the admitted candidate. A
+    missing, failed, or mismatched report blocks publication.
+
 ### 2.2. Verify remote bytes and consumer usability in independent jobs
 
 This step answers whether the published candidate is both present in the

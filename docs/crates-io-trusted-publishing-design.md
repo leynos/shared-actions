@@ -644,6 +644,13 @@ warning in ordinary CI and the weekly run, and a failure when that package is
 itself being released. A declared library with no `rust-version` always fails;
 the action does not guess a floor.
 
+The `registry` source and the weekly registry run look a version up on
+crates.io only when the package's `publish` setting permits crates.io: unset,
+or a list that names `crates-io`. A public library whose list excludes
+crates.io is reported as not checked there, because a crate of the same name on
+crates.io would be someone else's. A caller that names versions in `packages`
+chooses them itself.
+
 #### 5.7.3. Archives and substitution
 
 For `workspace` and `candidate` sources, the action unpacks the archives
@@ -690,11 +697,13 @@ itself, so the consumer manifest also denies `unused_dependencies` under
 lint off (observed with Cargo 1.100.1). Neither lint can judge whether the use
 is meaningful; review does that.
 
-A resolver-3 control is resolved and reported for every check. It is built only
-when resolver 2 fails, to show whether the floor itself or the unconstrained
-graph is at fault. A floor older than 1.84 needs a newer Cargo to resolve the
-control; the floor toolchain still builds it. The control never changes the
-verdict.
+A resolver-3 control is resolved and reported for every check. It is the same
+consumer with `resolver = "3"` and
+`resolver.incompatible-rust-versions = "fallback"` in place of `allow`. It is
+built only when resolver 2 fails, to show whether the floor itself or the
+unconstrained graph is at fault. A floor older than 1.84 needs a newer Cargo to
+resolve the control; the floor toolchain still builds it. The control never
+changes the verdict.
 
 #### 5.7.5. Report and evidence
 
@@ -708,6 +717,11 @@ Release admission binds the report to the package, version, archive digest,
 feature selections, and toolchain. A report that differs in any of them is
 rejected. A missing or failed result blocks upload even when the locked build
 passes.
+
+The publisher also requires each archive digest in the admitted report to equal
+the digest that the admitted candidate manifest records for that archive, where
+that manifest matches the receipt's candidate digest (§4). A report for other
+bytes rejects the upload, on the retained-archive path as on any other.
 
 Until a retained-archive publisher uploads the checked bytes, the release job
 packages again immediately before upload, compares each SHA-256 digest with the
@@ -840,7 +854,7 @@ consumer can pass acceptance.
 | G6: Existing asset uploader has different reconciliation semantics | shared-actions supplies exact-inventory finalization under consumer authority.                                           | Local 2.3.1–2.3.3 require local 2.2.3's complete evidence, transitively depending on Lading's strict report/verify capabilities.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | R4; V4                 |
 | G7: No qualified estate-wide release profile                       | shared-actions provides static contracts, hosted qualification, and release guidance.                                    | Local 1.4.4 qualifies rehearsal; 2.4.1 extends the contracts. Local 2.4.2 requires [Lading 6.4.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#64-resume-an-ordered-release-train-after-partial-failure); release qualification 2.4.4 requires 6.5.2 and [6.6.1](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#66-adopt-the-contract-through-shared-github-orchestration).                                                                                                                               | R2, R5, R6; V2, V5, V6 |
 | G8: Callers still use local crate infrastructure                   | Wireframe and Netsuke maintainers migrate their respective release lanes.                                                | Local 2.5.1 requires qualified shared release 2.4.4; 2.5.2 follows Wireframe. Completion supplies [Lading 6.6.3 and 6.6.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#66-adopt-the-contract-through-shared-github-orchestration).                                                                                                                                                                                                                                                                                                                       | R5, R6; V5, V6         |
-| G9: Nothing resolves as a fresh consumer does                      | shared-actions supplies `fresh-consumer`; libraries declare tables and canaries.                                         | Local 1.5.1–1.5.4 need no Lading capability. Release admission with retained bytes additionally needs the publisher tasks in 2.1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | R7; V7                 |
+| G9: Nothing resolves as a fresh consumer does                      | shared-actions supplies `fresh-consumer`; libraries declare tables and canaries.                                         | Local 1.5.1–1.5.4 need no Lading capability. Release admission with retained bytes additionally needs the publisher tasks in 2.1, and task 2.1.4 binds it.                                                                                                                                                                                                                                                                                                                                                                                                                                                  | R7; V7                 |
 
 _Table 7: Gaps, owners, dependency scopes, and acceptance links._
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import tarfile
 import typing as typ
@@ -223,7 +224,8 @@ def test_only_compiler_settings_are_removed(inherited: dict[str, str]) -> None:
     env = clean_environment(inherited, Path("/h"), cargo)
 
     kept = {k: v for k, v in inherited.items() if k in {"RUSTUP_HOME", "HOME", "LANG"}}
-    assert env == {**kept, "CARGO_HOME": "/h", "PATH": "/t/bin:"}, inherited
+    path = f"{cargo.cargo.parent}{os.pathsep}"
+    assert env == {**kept, "CARGO_HOME": str(Path("/h")), "PATH": path}, inherited
 
 
 @given(st.lists(st.booleans(), min_size=1, max_size=4))

@@ -86,6 +86,8 @@ def _run(
             base_env={
                 **ambient_env(),
                 "HOME": str(home),
+                # The wrapper is looked for under it when set; keep it to HOME.
+                "XDG_BIN_HOME": "",
                 "RUNNER_OS": "Linux",
                 "RUNNER_TEMP": str(temp),
                 **(extra_env or {}),

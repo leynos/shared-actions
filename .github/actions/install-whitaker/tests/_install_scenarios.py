@@ -588,6 +588,8 @@ def _base_env(root: Path, scenario: InstallScenario, path: str) -> dict[str, str
         "RUNNER_TEMP": bash_path(runner_temp),
         "SIDECAR_SHA256": scenario.expected_sidecar,
         "STUB_CURL_VERSION": scenario.curl_version,
+        # The action installs under it when set; a developer's must not leak in.
+        "XDG_BIN_HOME": "",
     }
 
 

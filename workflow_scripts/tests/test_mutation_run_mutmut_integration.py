@@ -5,13 +5,15 @@ from __future__ import annotations
 import dataclasses
 import os
 import sys
-import tempfile
-from pathlib import Path
+import typing as typ
 
 import pytest
 
 from test_support.cyclopts_app_support import _invoke_cyclopts_successfully
 from workflow_scripts import mutation_run_mutmut as run_mutmut
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 if sys.platform == "win32":
     pytestmark = pytest.mark.skip(reason="mutmut requires a POSIX runtime")
@@ -52,36 +54,36 @@ class MutmutProject:
     root: Path
     summary_path: Path
     results_path: Path
-    repository: Path
+    environment: Path
 
 
 def _create_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MutmutProject:
     """Create a small caller project configured for a scoped mutmut run."""
     for name in ("INPUT_FILES", "INPUT_MUTMUT_VERSION", "INPUT_EXTRA_ARGS"):
         monkeypatch.delenv(name, raising=False)
-    (tmp_path / "src/pkg").mkdir(parents=True)
-    (tmp_path / "src/pkg/calc.py").write_text(_CALC_SOURCE, encoding="utf-8")
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests/test_calc.py").write_text(_CALC_TEST, encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text(_PYPROJECT, encoding="utf-8")
-    summary_path = tmp_path / "summary.md"
-    results_path = tmp_path / "results.txt"
+    root = tmp_path / "project"
+    (root / "src/pkg").mkdir(parents=True)
+    (root / "src/pkg/calc.py").write_text(_CALC_SOURCE, encoding="utf-8")
+    (root / "tests").mkdir()
+    (root / "tests/test_calc.py").write_text(_CALC_TEST, encoding="utf-8")
+    (root / "pyproject.toml").write_text(_PYPROJECT, encoding="utf-8")
+    summary_path = root / "summary.md"
+    results_path = root / "results.txt"
     summary_path.touch()
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.chdir(root)
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_path))
     monkeypatch.setenv("INPUT_MODULE_PREFIX_STRIP", "src/")
     monkeypatch.setenv("INPUT_RESULTS_FILE", str(results_path))
-    repository = Path(__file__).resolve().parents[2]
-    return MutmutProject(tmp_path, summary_path, results_path, repository)
+    # Beside the project, not in this repository: other tests copy the whole
+    # repository while this one runs.
+    environment = tmp_path / "environment"
+    return MutmutProject(root, summary_path, results_path, environment)
 
 
 def _run_project(project: MutmutProject, monkeypatch: pytest.MonkeyPatch) -> None:
     """Run the CLI inside a temporary uv project environment."""
-    with tempfile.TemporaryDirectory(
-        prefix=".mutmut-e2e-", dir=project.repository
-    ) as work:
-        monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(Path(work) / ".venv"))
-        _invoke_cyclopts_successfully(run_mutmut.app, [])
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(project.environment))
+    _invoke_cyclopts_successfully(run_mutmut.app, [])
 
 
 def _mutant_names(results_path: Path) -> list[str]:

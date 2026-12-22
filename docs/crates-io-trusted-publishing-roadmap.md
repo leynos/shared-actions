@@ -190,6 +190,38 @@ and
     rehearsal path with one exact candidate. Library callers supply no binary
     artefacts or GitHub release assets.
 
+### 1.5. Check what a fresh consumer resolves before publishing
+
+This step answers whether each published library builds at its declared minimum
+Rust version for a consumer that inherits nothing from its repository. It needs
+no Lading capability and can proceed beside steps 1.1–1.4. See
+[design §5.7](crates-io-trusted-publishing-design.md#57-fresh-consumer).
+
+- [ ] 1.5.1. Deliver the `fresh-consumer` action.
+  - See
+    [design §5.7](crates-io-trusted-publishing-design.md#57-fresh-consumer) and
+    [§9](crates-io-trusted-publishing-design.md#9-verification-obligations).
+  - Success: an offline fixture whose resolver-3 control passes fails under
+    resolver 2 and names the incompatible dependency; the corrected fixture
+    passes. No input changes the toolchain, resolver, substituted archives, or
+    canary.
+- [ ] 1.5.2. Pilot the check on pgtestkit.
+  - Requires 1.5.1.
+  - Success: published 0.9.0 with `diesel-support` on Rust 1.94.0 fails and
+    names `smallvec`, or the registry's change is recorded; a corrected
+    candidate passes. The pilot shows whether repackaging in CI reproduces the
+    checked digest, and records the job's duration.
+- [ ] 1.5.3. Pilot sibling substitution on ortho_config.
+  - Requires 1.5.1.
+  - Success: the crates released together resolve to each other's candidate
+    archives, every declared selection is reported, and default, no-default,
+    and optional-dependency selections are covered.
+- [ ] 1.5.4. Run the check weekly and track failures in one issue.
+  - Requires 1.5.2. See
+    [design §5.7.6](crates-io-trusted-publishing-design.md#576-when-and-where-it-runs).
+  - Success: an unchanged failure adds no comment, a changed failure updates
+    the issue, and a fully passing run closes it.
+
 ## 2. Publish and finalize verified crates.io releases
 
 Idea: if a caller can publish only an admitted retained candidate,
@@ -248,6 +280,13 @@ which paths may proceed to independent verification. See
     response, or cancellation never triggers blind upload retries, automatic
     credential refresh, repackaging, or a long-lived-token fallback.
 
+- [ ] 2.1.4. Gate upload on the fresh-consumer report.
+  - Requires 1.5.1, 2.1.1, and 2.1.2. See
+    [design §5.7.5](crates-io-trusted-publishing-design.md#575-report-and-evidence).
+  - Success: `fresh-consumer-admit` runs before upload, and the publisher
+    compares the report's archive digests with the admitted candidate. A
+    missing, failed, or mismatched report blocks publication.
+
 ### 2.2. Verify remote bytes and consumer usability in independent jobs
 
 This step answers whether the published candidate is both present in the
@@ -265,14 +304,13 @@ code from changing the registry evidence consumed by finalization. See
     job needs no publishing credential, OIDC permission, source checkout, or
     candidate execution and retains a complete strict verification report.
 - [ ] 2.2.2. Add isolated consumer smoke profiles to the verification workflow.
-  - Requires 2.2.1. See
+  - Requires 1.5.1 and 2.2.1. See
     [design §5.4](crates-io-trusted-publishing-design.md#54-verify-crates-releaseyml)
     and [§9](crates-io-trusted-publishing-design.md#9-verification-obligations).
-  - Success: a separate job resolves the release from the registry in a fresh
-    workspace without local path overrides or a stale lockfile. Approved caller
-    profiles declare the minimum supported Rust version and features. Candidate
-    build code cannot alter the registry job's report, and library profiles
-    require no binary release inventory.
+  - Success: a separate job runs `fresh-consumer` with `source: registry`
+    against the exact released versions, using each library's declaration.
+    Candidate build code cannot alter the registry job's report, and library
+    profiles require no binary release inventory.
 - [ ] 2.2.3. Gate verification results on explicit successful lifecycle paths.
   - Requires 2.1.3, 2.2.1, and 2.2.2. See
     [design §6](crates-io-trusted-publishing-design.md#6-lifecycle-and-failure-handling)

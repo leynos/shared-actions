@@ -5,14 +5,23 @@ Refuse to publish `.crate` files that a passing
 
 ## Inputs
 
-| Name                  | Default | Description                                      | Required |
-| --------------------- | ------- | ------------------------------------------------ | -------- |
-| `report-path`         | (none)  | Report of a `source: candidate` run.             | Yes      |
-| `candidate-directory` | (none)  | Directory of the `.crate` files to be published. | Yes      |
+| Name                  | Type   | Default | Description                                      | Required |
+| --------------------- | ------ | ------- | ------------------------------------------------ | -------- |
+| `report-path`         | string | (none)  | Report of a `source: candidate` run.             | Yes      |
+| `candidate-directory` | string | (none)  | Directory of the `.crate` files to be published. | Yes      |
 
-It has no outputs. It fails unless every library archive has the digest the
-report records and was checked with the feature selections and toolchain that
-archive declares.
+_Table 1: Inputs of `fresh-consumer-admit`._
+
+## Outputs
+
+| Name   | Description               |
+| ------ | ------------------------- |
+| (none) | The action has no output. |
+
+_Table 2: Outputs of `fresh-consumer-admit`._
+
+It fails unless every library archive has the digest the report records and was
+checked with the feature selections and toolchain that archive declares.
 
 ## Usage
 

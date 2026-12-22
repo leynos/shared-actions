@@ -17,10 +17,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from fc_changes import pull_request_base, reason_to_skip
+from fc_changes import Verdict
+from fc_changeset import pull_request_decision
 from fc_check import Request, check
 from fc_fixtures import build_fixture, host_toolchain
-from run_fresh_consumer import scratch_parent
+from fc_toolchain import Git
+from run_fresh_consumer import pull_request_base, scratch_parent
 
 if typ.TYPE_CHECKING:
     from fc_fixtures import Fixture
@@ -57,7 +59,15 @@ def _git(directory: Path, *arguments: str) -> str:
 
 
 class Checkout(typ.NamedTuple):
-    """The fixture workspace committed once, and that commit."""
+    """The fixture workspace committed once, and that commit.
+
+    Attributes
+    ----------
+    fixture:
+        The workspace and runtime.
+    base:
+        The commit.
+    """
 
     fixture: Fixture
     base: str
@@ -65,7 +75,13 @@ class Checkout(typ.NamedTuple):
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Checkout:
-    """Commit the candidate workspace with some documentation beside it."""
+    """Commit the candidate workspace with some documentation beside it.
+
+    Returns
+    -------
+    Checkout
+        The workspace and its commit.
+    """
     assert HOST is not None, "the module is skipped without a host Cargo"
     fixture = build_fixture(tmp_path, HOST, requirement="1")
     (fixture.workspace / "NOTES.md").write_text("notes\n", encoding="utf-8")
@@ -76,16 +92,13 @@ def checkout(tmp_path: Path) -> Checkout:
     return Checkout(fixture, _git(fixture.workspace, "rev-parse", "HEAD"))
 
 
-def _skip_reason(checkout: Checkout, base: str) -> str | None:
-    """Ask whether the workspace's current changes since *base* may be skipped."""
+def _verdict(checkout: Checkout, base: str) -> Verdict:
+    """Decide on the workspace's current changes since *base*."""
     assert HOST is not None, "the module is skipped without a host Cargo"
     fixture = checkout.fixture
-    return reason_to_skip(
-        fixture.runtime.cargo(HOST.version),
-        fixture.workspace / "Cargo.toml",
-        fixture.runtime.work,
-        base,
-    )
+    cargo = fixture.runtime.cargo(HOST.version)
+    manifest = fixture.workspace / "Cargo.toml"
+    return pull_request_decision(cargo, Git(), manifest, base).verdict
 
 
 def _change(checkout: Checkout, path: str) -> None:
@@ -99,55 +112,80 @@ def _change(checkout: Checkout, path: str) -> None:
 
 
 @needs_cargo
-@pytest.mark.parametrize("path", ["NOTES.md", "docs/guide.md", "Cargo.lock"])
-def test_a_change_no_consumer_can_see_is_skipped(checkout: Checkout, path: str) -> None:
-    """Documentation and the lockfile are outside every package input."""
-    _change(checkout, path)
-
-    assert _skip_reason(checkout, checkout.base) is not None
-
-
-@needs_cargo
 @pytest.mark.parametrize(
-    "path",
+    ("path", "verdict"),
     [
-        "Cargo.toml",
-        "core/src/lib.rs",
-        "front/consumer/canary.rs",
-        "rust-toolchain.toml",
-        ".cargo/config.toml",
-        ".github/workflows/ci.yml",
+        ("NOTES.md", Verdict.SKIP),
+        ("docs/guide.md", Verdict.SKIP),
+        ("Cargo.lock", Verdict.SKIP),
+        ("Cargo.toml", Verdict.RUN),
+        ("core/src/lib.rs", Verdict.RUN),
+        ("front/consumer/canary.rs", Verdict.RUN),
+        ("rust-toolchain.toml", Verdict.RUN),
+        (".cargo/config.toml", Verdict.RUN),
+        (".github/workflows/ci.yml", Verdict.RUN),
+        (".gitignore", Verdict.RUN),
     ],
 )
-def test_a_change_to_a_check_input_runs_the_check(
-    checkout: Checkout, path: str
+def test_a_change_runs_the_check_only_if_it_could_matter(
+    checkout: Checkout, path: str, verdict: Verdict
 ) -> None:
-    """Anything that reaches a package or the check's setup is checked."""
+    """Documentation and the lockfile are skipped; every input is checked.
+
+    Parameters
+    ----------
+    checkout:
+        The committed workspace.
+    path:
+        The file changed.
+    verdict:
+        What the change allows.
+    """
     _change(checkout, path)
 
-    assert _skip_reason(checkout, checkout.base) is None
+    assert _verdict(checkout, checkout.base) is verdict, path
 
 
 @needs_cargo
 def test_a_deleted_file_runs_the_check(checkout: Checkout) -> None:
-    """A deleted file is in no package list, so it cannot be ruled out."""
+    """A deleted file is in no package list, so it cannot be ruled out.
+
+    Parameters
+    ----------
+    checkout:
+        The committed workspace.
+    """
     (checkout.fixture.workspace / "NOTES.md").unlink()
 
-    assert _skip_reason(checkout, checkout.base) is None
+    assert _verdict(checkout, checkout.base) is Verdict.RUN, "checked"
 
 
 @needs_cargo
 @pytest.mark.parametrize("base", ["", "0" * 40], ids=["unnamed", "unfetchable"])
 def test_an_unknown_change_set_runs_the_check(checkout: Checkout, base: str) -> None:
-    """Without a base to compare against, the check runs in full."""
+    """Without a base to compare against, the check runs in full.
+
+    Parameters
+    ----------
+    checkout:
+        The committed workspace.
+    base:
+        An unusable base.
+    """
     _change(checkout, "NOTES.md")
 
-    assert _skip_reason(checkout, base) is None
+    assert _verdict(checkout, base) is Verdict.UNKNOWN, base
 
 
 @needs_cargo
 def test_a_skipped_check_passes_and_says_why(checkout: Checkout) -> None:
-    """The job still reports when there is nothing to check."""
+    """The job still reports when there is nothing to check.
+
+    Parameters
+    ----------
+    checkout:
+        The committed workspace.
+    """
     _change(checkout, "NOTES.md")
     manifest = checkout.fixture.workspace / "Cargo.toml"
 
@@ -155,8 +193,8 @@ def test_a_skipped_check_passes_and_says_why(checkout: Checkout) -> None:
         Request("workspace", manifest, base=checkout.base), checkout.fixture.runtime
     )
 
-    assert (report["verdict"], report["libraries"]) == ("pass", [])
-    assert "changed files" in report["skipped"]
+    assert (report["verdict"], report["libraries"]) == ("pass", []), report
+    assert "changed files" in report["skipped"], report["skipped"]
 
 
 @pytest.mark.parametrize(
@@ -173,20 +211,40 @@ def test_a_skipped_check_passes_and_says_why(checkout: Checkout) -> None:
 def test_only_a_pull_request_has_a_base(
     tmp_path: Path, event: str, payload: object, expected: str | None
 ) -> None:
-    """Release, scheduled and push runs never skip."""
+    """Release, scheduled and push runs never skip.
+
+    Parameters
+    ----------
+    tmp_path:
+        Holds the event file.
+    event:
+        The event name.
+    payload:
+        The event body.
+    expected:
+        The base read from it.
+    """
     path = tmp_path / "event.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
 
     environment = {"GITHUB_EVENT_NAME": event, "GITHUB_EVENT_PATH": str(path)}
 
-    assert pull_request_base(environment) == expected
+    assert pull_request_base(environment) == expected, (event, payload)
 
 
 @pytest.mark.parametrize("configured", [False, True], ids=["clean", "configured"])
 def test_consumers_build_in_the_runner_temporary_directory(
     tmp_path: Path, *, configured: bool
 ) -> None:
-    """Unless Cargo configuration above it would reach the consumer."""
+    """Unless Cargo configuration above it would reach the consumer.
+
+    Parameters
+    ----------
+    tmp_path:
+        Holds the runner tree.
+    configured:
+        Whether the home has Cargo configuration.
+    """
     runner = tmp_path / "home" / "work" / "_temp"
     runner.mkdir(parents=True)
     if configured:
@@ -195,4 +253,4 @@ def test_consumers_build_in_the_runner_temporary_directory(
 
     chosen = scratch_parent({"RUNNER_TEMP": str(runner)})
 
-    assert chosen == (None if configured else str(runner))
+    assert chosen == (None if configured else str(runner)), configured

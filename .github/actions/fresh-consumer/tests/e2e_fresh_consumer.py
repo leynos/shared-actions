@@ -19,9 +19,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+from fc_admission import admit
 from fc_check import Request, check
 from fc_fixtures import TOO_NEW, build_fixture, host_toolchain
-from fc_report import admit, summary
+from fc_summary import summary
 
 
 def _expect(condition: object, what: str) -> None:
@@ -63,8 +64,30 @@ def _run(root: Path, requirement: str, canary: str | None = None) -> tuple[dict,
     return release, offered
 
 
+def _published_twice(root: Path) -> None:
+    """Check one published library offered twice, in registry mode."""
+    host = host_toolchain()
+    if host is None:
+        sys.exit("FAILED: rustup cannot name a cargo")
+    fixture = build_fixture(root, host, requirement="1")
+    specs = ("jm5fx-solo@1.0.0", "jm5fx-solo@1.0.0")
+    request = Request("registry", fixture.workspace / "Cargo.toml", packages=specs)
+    report = check(request, fixture.runtime)
+    print(summary(report))
+    _expect(
+        [library["verdict"] for library in report["libraries"]] == ["pass", "pass"],
+        "a published library is built from the registry, even offered twice",
+    )
+
+
 def main() -> int:
-    """Run the failing and the corrected candidate."""
+    """Run the negative and positive controls.
+
+    Returns
+    -------
+    int
+        0; any unmet expectation exits with a message instead.
+    """
     with tempfile.TemporaryDirectory(prefix="fc-e2e-") as directory:
         root = Path(directory)
         broken, _ = _run(root / "broken", "1")
@@ -103,6 +126,10 @@ def main() -> int:
             hollow["verdict"] == "fail",
             "a canary that never names the library fails",
         )
+        allows = "#![allow(unused_crate_dependencies)]\nfn main() {}\n"
+        allowed, _ = _run(root / "allows", "=1.0.0", allows)
+        _expect(allowed["verdict"] == "fail", "a canary cannot allow the lint away")
+        _published_twice(root / "published")
         panics = "fn main() {\n    assert_eq!(jm5fx_core::value(), 2);\n}\n"
         broken_run, _ = _run(root / "panics", "=1.0.0", panics)
         _expect(

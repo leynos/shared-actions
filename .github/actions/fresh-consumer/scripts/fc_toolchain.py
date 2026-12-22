@@ -1,4 +1,4 @@
-"""Run Cargo on an exact toolchain, in an environment the caller cannot shape."""
+"""Run Cargo and Git in environments the caller cannot shape."""
 
 from __future__ import annotations
 
@@ -22,19 +22,82 @@ _TIMEOUT_SECONDS = 1800
 
 @dc.dataclass(frozen=True)
 class Toolchain:
-    """An installed toolchain's version and `cargo` executable."""
+    """An installed toolchain.
+
+    Attributes
+    ----------
+    version:
+        Its release.
+    cargo:
+        Its `cargo` executable.
+    """
 
     version: str
     cargo: Path
 
     @property
     def triple(self) -> tuple[int, int, int]:
-        """Return the version as a comparable triple."""
+        """The version as a comparable triple."""
         return version_tuple(self.version)
 
 
+def run(
+    command: list[str], cwd: Path, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run one command and capture its output.
+
+    Parameters
+    ----------
+    command:
+        The argument vector.
+    cwd:
+        The working directory.
+    env:
+        The whole environment.
+
+    Returns
+    -------
+    subprocess.CompletedProcess[str]
+        The result, whatever the exit status.
+
+    Raises
+    ------
+    FreshConsumerError
+        If the command cannot be started or does not finish in time.
+    """
+    try:
+        return subprocess.run(  # noqa: S603,TID251 - fixed argv, stdlib-only action
+            command,
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        message = f"{command[0]} could not be run: {error}"
+        raise FreshConsumerError(message) from error
+
+
 def install_toolchain(version: str) -> Toolchain:
-    """Install *version* with rustup and locate its `cargo`."""
+    """Install a toolchain with rustup and locate its `cargo`.
+
+    Parameters
+    ----------
+    version:
+        The exact release.
+
+    Returns
+    -------
+    Toolchain
+        The installed toolchain.
+
+    Raises
+    ------
+    FreshConsumerError
+        If rustup fails.
+    """
     install = ["rustup", "toolchain", "install", version, "--profile", "minimal"]
     which = ["rustup", "which", "--toolchain", version, "cargo"]
     for command in ([*install, "--no-self-update"], which):
@@ -49,6 +112,20 @@ def clean_environment(
     inherited: cabc.Mapping[str, str], cargo_home: Path, toolchain: Toolchain
 ) -> dict[str, str]:
     """Return the environment a Cargo command runs in.
+
+    Parameters
+    ----------
+    inherited:
+        The job's environment.
+    cargo_home:
+        The isolated Cargo home.
+    toolchain:
+        The toolchain, put first on ``PATH``.
+
+    Returns
+    -------
+    dict[str, str]
+        The environment without compiler and Cargo settings.
 
     Examples
     --------
@@ -65,43 +142,67 @@ def clean_environment(
     return {**kept, "CARGO_HOME": str(cargo_home), "PATH": path}
 
 
-def run(
-    command: list[str], cwd: Path, env: dict[str, str]
-) -> subprocess.CompletedProcess[str]:
-    """Run one command and capture its output without raising on failure."""
-    try:
-        return subprocess.run(  # noqa: S603,TID251 - fixed argv, stdlib-only action
-            command,
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        message = f"{command[0]} could not be run: {error}"
-        raise FreshConsumerError(message) from error
-
-
 @dc.dataclass(frozen=True)
 class Cargo:
-    """One toolchain's Cargo, bound to an isolated home."""
+    """One toolchain's Cargo, bound to an isolated home.
+
+    Attributes
+    ----------
+    toolchain:
+        The toolchain.
+    cargo_home:
+        The isolated home.
+    """
 
     toolchain: Toolchain
     cargo_home: Path
 
     def __call__(self, cwd: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-        """Run `cargo` with *arguments* from *cwd*.
+        """Run `cargo`.
 
         Cargo reads configuration from the working directory upwards, so *cwd*
         is always a directory the action created.
+
+        Parameters
+        ----------
+        cwd:
+            The working directory.
+        *arguments:
+            Cargo's arguments.
+
+        Returns
+        -------
+        subprocess.CompletedProcess[str]
+            The result, whatever the exit status.
+
+        Raises
+        ------
+        FreshConsumerError
+            If Cargo cannot be run or does not finish in time.
         """
         env = clean_environment(os.environ, self.cargo_home, self.toolchain)
         return run([str(self.toolchain.cargo), *arguments], cwd, env)
 
     def require(self, cwd: Path, *arguments: str) -> str:
-        """Run `cargo` and return its standard output, raising on failure."""
+        """Run `cargo` and require success.
+
+        Parameters
+        ----------
+        cwd:
+            The working directory.
+        *arguments:
+            Cargo's arguments.
+
+        Returns
+        -------
+        str
+            Standard output.
+
+        Raises
+        ------
+        FreshConsumerError
+            If Cargo fails.
+        """
         result = self(cwd, *arguments)
         if result.returncode != 0:
             message = (
@@ -110,3 +211,43 @@ class Cargo:
             )
             raise FreshConsumerError(message)
         return result.stdout
+
+
+@dc.dataclass(frozen=True)
+class Git:
+    """Git, told never to prompt.
+
+    Attributes
+    ----------
+    settings:
+        Environment variables added to the job's own.
+    """
+
+    settings: cabc.Mapping[str, str] = dc.field(default_factory=dict)
+
+    def __call__(self, cwd: Path, *arguments: str) -> str | None:
+        """Run `git`.
+
+        Parameters
+        ----------
+        cwd:
+            The working directory.
+        *arguments:
+            Git's arguments.
+
+        Returns
+        -------
+        str | None
+            Standard output, or ``None`` when Git fails or cannot be run.
+        """
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", **self.settings}
+        try:
+            result = run(["git", *arguments], cwd, env)
+        except FreshConsumerError:
+            return None
+        return result.stdout if result.returncode == 0 else None
+
+
+#: A Git that reads nothing of the user's or the system's configuration, for
+#: repositories the action creates itself.
+ISOLATED_GIT = Git({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})

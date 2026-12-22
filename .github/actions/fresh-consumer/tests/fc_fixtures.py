@@ -25,7 +25,13 @@ TOO_NEW = "1.999"
 
 
 def host_toolchain() -> Toolchain | None:
-    """Return the host's Cargo, or ``None`` when rustup cannot name one."""
+    """Find the host's Cargo.
+
+    Returns
+    -------
+    Toolchain | None
+        The toolchain, or ``None`` when rustup cannot name one.
+    """
     rustup = shutil.which("rustup")
     if rustup is None:
         return None
@@ -42,7 +48,19 @@ def host_toolchain() -> Toolchain | None:
 
 
 class Fixture(typ.NamedTuple):
-    """The synthetic registry, its candidate workspace and a runtime."""
+    """The synthetic registry, its candidate workspace and a runtime.
+
+    Attributes
+    ----------
+    root:
+        The fixture's directory.
+    workspace:
+        The candidate workspace.
+    runtime:
+        A runtime that sees the synthetic registry.
+    host:
+        The toolchain used for every release.
+    """
 
     root: Path
     workspace: Path
@@ -76,28 +94,60 @@ def _cargo_package(host: Toolchain, directory: Path, home: Path) -> Path:
 
 
 class Registry(typ.NamedTuple):
-    """Where the synthetic registry is, and the Cargo that fills it."""
+    """Where the synthetic registry is, and the Cargo that fills it.
+
+    Attributes
+    ----------
+    host:
+        The Cargo that packages fixtures.
+    root:
+        Where their sources go.
+    path:
+        The registry.
+    """
 
     host: Toolchain
     root: Path
     path: Path
 
 
-def _publish(target: Registry, version: str, rust: str) -> None:
-    """Add one `jm5fx-floor` version to the synthetic registry."""
+class Crate(typ.NamedTuple):
+    """One version to publish to the synthetic registry.
+
+    Attributes
+    ----------
+    name, version, rust:
+        Its identity and floor.
+    manifest_tail:
+        Extra manifest text.
+    """
+
+    name: str
+    version: str
+    rust: str
+    manifest_tail: str = ""
+
+
+def _publish(target: Registry, crate: Crate) -> None:
+    """Add one crate version to the synthetic registry."""
     host, root, registry = target
-    source = root / "published" / version
+    name, version, rust, manifest_tail = crate
+    source = root / "published" / f"{name}-{version}"
     _write(
         source / "Cargo.toml",
-        f'[package]\nname = "jm5fx-floor"\nversion = "{version}"\n'
+        f'[package]\nname = "{name}"\nversion = "{version}"\n'
         f'edition = "2021"\nrust-version = "{rust}"\nlicense = "ISC"\n'
-        'description = "fixture"\n',
+        f'description = "fixture"\n{manifest_tail}',
     )
     _write(source / "src" / "lib.rs", "pub fn floor() -> u32 { 1 }\n")
+    _write(
+        source / "consumer" / "canary.rs",
+        "fn main() {\n    assert_eq!(jm5fx_solo::floor(), 1);\n}\n",
+    )
     archive = _cargo_package(host, source, root / "fixture-home")
     shutil.copy(archive, registry / archive.name)
     entry = {
-        "name": "jm5fx-floor",
+        "name": name,
         "vers": version,
         "rust_version": rust,
         "deps": [],
@@ -105,14 +155,22 @@ def _publish(target: Registry, version: str, rust: str) -> None:
         "yanked": False,
         "cksum": hashlib.sha256(archive.read_bytes()).hexdigest(),
     }
-    index = registry / "index" / "jm" / "5f" / "jm5fx-floor"
+    index = registry / "index" / "jm" / "5f" / name
     index.parent.mkdir(parents=True, exist_ok=True)
     with index.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
 
 
 class Member(typ.NamedTuple):
-    """One candidate workspace member."""
+    """One candidate workspace member.
+
+    Attributes
+    ----------
+    name, body, canary:
+        Its name suffix, extra manifest text and canary source.
+    siblings:
+        The `siblings` array.
+    """
 
     name: str
     body: str
@@ -145,12 +203,35 @@ def _member(workspace: Path, floor: str, member: Member) -> None:
 def build_fixture(
     root: Path, host: Toolchain, *, requirement: str, canary: str | None = None
 ) -> Fixture:
-    """Create the registry and a candidate asking for `jm5fx-floor` *requirement*."""
+    """Create the registry and a candidate workspace.
+
+    Parameters
+    ----------
+    root:
+        An empty directory.
+    host:
+        The toolchain to use.
+    requirement:
+        The candidate's requirement on `jm5fx-floor`.
+    canary:
+        A canary to use instead of the one that calls the library.
+
+    Returns
+    -------
+    Fixture
+        The registry, workspace and runtime.
+    """
     registry = root / "registry"
     (registry / "index").mkdir(parents=True)
     target = Registry(host, root, registry)
-    _publish(target, "1.0.0", "1.70")
-    _publish(target, "1.1.0", TOO_NEW)
+    _publish(target, Crate("jm5fx-floor", "1.0.0", "1.70"))
+    _publish(target, Crate("jm5fx-floor", "1.1.0", TOO_NEW))
+    # A published library with a declaration, for the registry source.
+    declared = (
+        '[package.metadata.df12.consumer]\ncanary = "consumer/canary.rs"\n'
+        "no-default-features = false\n"
+    )
+    _publish(target, Crate("jm5fx-solo", "1.0.0", host.version, declared))
     workspace = root / "workspace"
     _write(
         workspace / "Cargo.toml",

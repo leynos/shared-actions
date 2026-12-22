@@ -30,18 +30,23 @@ features = ["diesel-support"]      # may also set default-features, canary
 `canary` and `no-default-features` are required. Default features are always
 checked. Every feature that enables an optional dependency must be in the
 default features, in a feature set, or in `internal-features` with a reason,
-and not in both of the last two. Unknown keys fail. The canary must use the
-library and each sibling: an unused dependency fails the build.
+and not in both of the last two. A feature set names the library's own
+features; to check `dependency/feature`, give the library a feature that
+enables it. Unknown keys fail. The canary must use the library and each
+sibling: an unused dependency fails the build, and the canary cannot allow the
+lint away.
 
 ## Inputs
 
-| Name                  | Default                      | Description                                                        | Required |
-| --------------------- | ---------------------------- | ------------------------------------------------------------------ | -------- |
-| `source`              | `workspace`                  | `workspace` (package the checkout), `candidate`, or `registry`.    | No       |
-| `manifest-path`       | `Cargo.toml`                 | Workspace manifest, for `workspace` and `registry`.                | No       |
-| `candidate-directory` | (empty)                      | Directory of `.crate` files, for `candidate`.                      | No       |
-| `packages`            | (empty)                      | For `registry`: `name` or `name@version` entries; empty means all. | No       |
-| `report-path`         | `fresh-consumer-report.json` | Where to write the JSON report.                                    | No       |
+| Name                  | Type   | Default                      | Description                                                        | Required |
+| --------------------- | ------ | ---------------------------- | ------------------------------------------------------------------ | -------- |
+| `source`              | string | `workspace`                  | `workspace` (package the checkout), `candidate`, or `registry`.    | No       |
+| `manifest-path`       | string | `Cargo.toml`                 | Workspace manifest, for `workspace` and `registry`.                | No       |
+| `candidate-directory` | string | (empty)                      | Directory of `.crate` files, for `candidate`.                      | No       |
+| `packages`            | string | (empty)                      | For `registry`: `name` or `name@version` entries; empty means all. | No       |
+| `report-path`         | string | `fresh-consumer-report.json` | Where to write the JSON report.                                    | No       |
+
+_Table 1: Inputs of `fresh-consumer`._
 
 No input selects a toolchain, resolver, feature set, or canary.
 
@@ -51,6 +56,8 @@ No input selects a toolchain, resolver, feature set, or canary.
 | ------------- | ------------------- |
 | `report-path` | Path of the report. |
 | `verdict`     | `pass` or `fail`.   |
+
+_Table 2: Outputs of `fresh-consumer`._
 
 The `registry` source looks up only packages whose `publish` setting permits
 crates.io, unless `packages` names them.
@@ -85,16 +92,40 @@ the publishing job and admit the archives immediately before upload. A
 different archive is refused:
 
 ```yaml
-  - uses: leynos/shared-actions/.github/actions/fresh-consumer@<commit-sha>
-    with:
-      source: candidate
-      candidate-directory: target/package
-      report-path: ${{ runner.temp }}/consumer-report.json
-  # ... later, in the publishing job, after `cargo package` ...
-  - uses: leynos/shared-actions/.github/actions/fresh-consumer-admit@<commit-sha>
-    with:
-      report-path: consumer-report.json
-      candidate-directory: target/package
+jobs:
+  consumer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<commit-sha>
+        with:
+          persist-credentials: false
+      - run: cargo package --no-verify
+      - uses: leynos/shared-actions/.github/actions/fresh-consumer@<commit-sha>
+        with:
+          source: candidate
+          candidate-directory: target/package
+          report-path: ${{ runner.temp }}/consumer-report.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: consumer-report
+          path: ${{ runner.temp }}/consumer-report.json
+  publish:
+    needs: consumer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<commit-sha>
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: consumer-report
+          path: ${{ runner.temp }}/consumer
+      - run: cargo package --no-verify
+      - uses: leynos/shared-actions/.github/actions/fresh-consumer-admit@<commit-sha>
+        with:
+          report-path: ${{ runner.temp }}/consumer/consumer-report.json
+          candidate-directory: target/package
+      # Upload only after this point.
 ```
 
 Whether repackaging in another CI job reproduces the same bytes has not yet

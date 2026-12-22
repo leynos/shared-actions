@@ -1,7 +1,7 @@
 """Read a library's consumer declaration and check that it covers its features.
 
-The package description is the one `cargo metadata` prints for the packaged,
-normalized manifest, so the declaration checked is the one published.
+The package record is made from the packaged, normalized manifest, so the
+declaration checked is the one published.
 """
 
 from __future__ import annotations
@@ -12,7 +12,10 @@ import typing as typ
 from fc_model import FreshConsumerError, Selection
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
     from fc_model import Json
+    from fc_records import Package
 
 _TABLE_KEYS = frozenset(
     {
@@ -27,37 +30,28 @@ _TABLE_KEYS = frozenset(
 )
 _SET_KEYS = frozenset({"name", "features", "default-features", "canary"})
 _DEPENDENCY_KEYS = frozenset({"version", "features", "default-features"})
-_LIBRARY_KINDS = frozenset(
-    {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
-)
 
 
 @dc.dataclass(frozen=True)
 class Declaration:
-    """The check a library declares in `package.metadata.df12.consumer`."""
+    """The check a library declares.
+
+    Attributes
+    ----------
+    selections:
+        The feature selections to build.
+    dependencies:
+        The canary's own crates.io dependencies, as TOML values.
+    siblings:
+        Packages released with this one that a consumer names too.
+    exclusions:
+        Internal features left unchecked, each with its reason.
+    """
 
     selections: tuple[Selection, ...]
     dependencies: tuple[tuple[str, str], ...]
     siblings: tuple[str, ...]
     exclusions: tuple[tuple[str, str], ...]
-
-
-def is_library(package: Json) -> bool:
-    """Return whether *package* offers a library or procedural-macro target."""
-    return any(
-        _LIBRARY_KINDS.intersection(target["kind"]) for target in package["targets"]
-    )
-
-
-def is_publishable(package: Json) -> bool:
-    """Return whether *package* does not set `publish = false`."""
-    return package.get("publish") != []
-
-
-def permits_crates_io(package: Json) -> bool:
-    """Return whether *package* may be published to crates.io."""
-    publish = package.get("publish")
-    return publish is None or "crates-io" in publish
 
 
 def _require(condition: object, message: str) -> None:
@@ -102,6 +96,14 @@ def _toml_string(value: str) -> str:
     return f'"{escaped}"'
 
 
+def _feature_list(value: object, where: str) -> str:
+    """Return a dependency's features as a TOML array."""
+    names = _strings(value, where)
+    slashed = [n for n in names if "/" in n]
+    _require(not slashed, f"{where} features cannot contain '/': {slashed}")
+    return f"[{', '.join(map(_toml_string, names))}]"
+
+
 def _dependency(name: str, value: object) -> str:
     """Return the TOML value of one extra canary dependency, from crates.io only."""
     where = f"dependencies.{name}"
@@ -114,15 +116,16 @@ def _dependency(name: str, value: object) -> str:
     table = _keys(value, _DEPENDENCY_KEYS, where)
     fields = [f"version = {_toml_string(_string(table.get('version'), where))}"]
     if "features" in table:
-        names = ", ".join(map(_toml_string, _strings(table["features"], where)))
-        fields.append(f"features = [{names}]")
+        fields.append(f"features = {_feature_list(table['features'], where)}")
     if "default-features" in table:
         flag = _boolean(table["default-features"], where)
         fields.append(f"default-features = {str(flag).lower()}")
     return "{ " + ", ".join(fields) + " }"
 
 
-def _closure(features: Json, roots: typ.Iterable[str]) -> set[str]:
+def _closure(
+    features: cabc.Mapping[str, cabc.Sequence[str]], roots: cabc.Iterable[str]
+) -> set[str]:
     """Return every feature that enabling *roots* turns on.
 
     `x/f` turns on dependency `x`, and with it the feature `x` where there is
@@ -140,15 +143,6 @@ def _closure(features: Json, roots: typ.Iterable[str]) -> set[str]:
     return seen
 
 
-def _optional_dependencies(package: Json) -> set[str]:
-    """Return the names by which features refer to optional dependencies."""
-    return {
-        dependency.get("rename") or dependency["name"]
-        for dependency in package["dependencies"]
-        if dependency["optional"]
-    }
-
-
 def _turns_on(entry: str, optional: set[str]) -> bool:
     """Return whether one feature entry turns an optional dependency on."""
     if entry.startswith("dep:"):
@@ -157,10 +151,21 @@ def _turns_on(entry: str, optional: set[str]) -> bool:
     return bool(slash) and head in optional
 
 
-def optional_features(package: Json) -> set[str]:
-    """Return the features whose selection enables an optional dependency."""
-    features = package["features"]
-    optional = _optional_dependencies(package)
+def optional_features(package: Package) -> set[str]:
+    """Return the features whose selection enables an optional dependency.
+
+    Parameters
+    ----------
+    package:
+        The package.
+
+    Returns
+    -------
+    set[str]
+        Feature names, other than ``default``.
+    """
+    features = package.features
+    optional = {d.alias for d in package.dependencies if d.optional}
     direct = {
         name
         for name, entries in features.items()
@@ -173,14 +178,22 @@ def optional_features(package: Json) -> set[str]:
     }
 
 
-def _require_known(wanted: tuple[str, ...], features: Json, where: str) -> None:
-    """Refuse a selection that names no feature, or one that does not exist."""
+def _require_known(
+    wanted: tuple[str, ...], features: cabc.Collection[str], where: str
+) -> None:
+    """Require a selection to name the library's own features.
+
+    A consumer's dependency table cannot name `x/f`, so the library has to
+    offer a feature of its own for it.
+    """
     _require(wanted, f"{where}.features must name at least one feature")
-    unknown = sorted(f for f in wanted if "/" not in f and f not in features)
+    unknown = sorted(f for f in wanted if f not in features)
     _require(not unknown, f"{where} names unknown features: {', '.join(unknown)}")
 
 
-def _selection(entry: Json, table: Json, features: Json, where: str) -> Selection:
+def _selection(
+    entry: Json, table: Json, features: cabc.Collection[str], where: str
+) -> Selection:
     """Return one declared feature set as a selection."""
     wanted = _strings(entry.get("features", []), f"{where}.features")
     _require_known(wanted, features, where)
@@ -215,7 +228,7 @@ def _standard_selections(table: Json) -> list[Selection]:
     return selections
 
 
-def _selections(table: Json, features: Json) -> tuple[Selection, ...]:
+def _selections(table: Json, features: cabc.Collection[str]) -> tuple[Selection, ...]:
     """Return the default, no-default and declared selections."""
     selections = _standard_selections(table)
     entries = table.get("feature-sets", [])
@@ -231,7 +244,9 @@ def _selections(table: Json, features: Json) -> tuple[Selection, ...]:
     return tuple(selections)
 
 
-def _exclusions(table: Json, features: Json) -> tuple[tuple[str, str], ...]:
+def _exclusions(
+    table: Json, features: cabc.Collection[str]
+) -> tuple[tuple[str, str], ...]:
     """Return the internal features left unchecked, each with its reason."""
     entries = table.get("internal-features", [])
     _require(isinstance(entries, list), "internal-features must be an array")
@@ -274,23 +289,21 @@ def _require_one_fate(
     _require(not both, f"both checked and internal: {', '.join(both)}")
 
 
-def _read(raw: object, package: Json) -> Declaration:
-    """Return the declaration that the table *raw* makes."""
-    features = package["features"]
-    table = _keys(raw, _TABLE_KEYS, "the table")
-    selections = _selections(table, features)
-    exclusions = _exclusions(table, features)
+def _read(package: Package) -> Declaration:
+    """Return the declaration that a package's table makes."""
+    table = _keys(package.consumer, _TABLE_KEYS, "the table")
+    selections = _selections(table, package.features)
+    exclusions = _exclusions(table, package.features)
     _require_one_fate(selections, exclusions)
     dependencies = _dependencies(table)
-    siblings = _siblings(table, package["name"], dependencies)
+    siblings = _siblings(table, package.name, dependencies)
     return Declaration(selections, dependencies, siblings, exclusions)
 
 
-def _require_coverage(package: Json, declaration: Declaration) -> None:
+def _require_coverage(package: Package, declaration: Declaration) -> None:
     """Require every optional dependency's feature to be checked or excluded."""
-    features = package["features"]
     wanted = ["default", *(f for s in declaration.selections for f in s.features)]
-    covered = _closure(features, wanted)
+    covered = _closure(package.features, wanted)
     covered.update(name for name, _ in declaration.exclusions)
     missing = sorted(optional_features(package) - covered)
     _require(
@@ -300,18 +313,18 @@ def _require_coverage(package: Json, declaration: Declaration) -> None:
     )
 
 
-def parse_declaration(package: Json) -> Declaration | None:
-    """Return the check *package* declares, or ``None`` when it declares none.
+def parse_declaration(package: Package) -> Declaration | None:
+    """Return the check a package declares.
 
     Parameters
     ----------
     package:
-        One package as `cargo metadata` describes it.
+        The package.
 
     Returns
     -------
     Declaration | None
-        The selections, extra canary dependencies, siblings and exclusions.
+        The declaration, or ``None`` when the package declares none.
 
     Raises
     ------
@@ -319,13 +332,12 @@ def parse_declaration(package: Json) -> Declaration | None:
         If the table is malformed, or a feature that enables an optional
         dependency is neither checked nor excluded with a reason.
     """
-    raw = ((package.get("metadata") or {}).get("df12") or {}).get("consumer")
-    if raw is None:
+    if package.consumer is None:
         return None
     try:
-        declaration = _read(raw, package)
+        declaration = _read(package)
         _require_coverage(package, declaration)
     except FreshConsumerError as error:
-        message = f"{package['name']}: package.metadata.df12.consumer: {error}"
+        message = f"{package.name}: package.metadata.df12.consumer: {error}"
         raise FreshConsumerError(message) from None
     return declaration

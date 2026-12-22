@@ -10,28 +10,38 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from fc_declaration import is_library, is_publishable, parse_declaration
+from fc_declaration import parse_declaration
 from fc_manifest import sibling_requirements
+from fc_metadata import package_record
 from fc_model import FreshConsumerError, exact_toolchain
 
+if typ.TYPE_CHECKING:
+    from fc_records import Package
 
-def _package(table: object, **features: list[str]) -> dict[str, typ.Any]:
+_EXCLUDED = {"name": "json", "reason": "x"}
+
+
+def _package(table: object, **features: list[str]) -> Package:
     """Return a package with optional dependencies `pq` and `json`."""
-    return {
-        "name": "lib",
-        "metadata": {"df12": {"consumer": table}},
-        "features": {
-            "default": [],
-            "plain": [],
-            "pq": ["dep:pq"],
-            "json": ["dep:json"],
-            **features,
-        },
-        "dependencies": [
-            {"name": "pq", "rename": None, "optional": True},
-            {"name": "serde-json", "rename": "json", "optional": True},
-        ],
-    }
+    return package_record(
+        {
+            "name": "lib",
+            "version": "0.3.0",
+            "metadata": None if table is None else {"df12": {"consumer": table}},
+            "features": {
+                "default": [],
+                "plain": [],
+                "pq": ["dep:pq"],
+                "json": ["dep:json"],
+                **features,
+            },
+            "dependencies": [
+                {"name": "pq", "rename": None, "optional": True},
+                {"name": "serde-json", "rename": "json", "optional": True},
+                {"name": "lib-macros", "req": "^0.4", "kind": None},
+            ],
+        }
+    )
 
 
 def _sets(*features: str, **extra: object) -> dict[str, object]:
@@ -49,6 +59,7 @@ def test_selections_start_with_the_default_features() -> None:
     declaration = parse_declaration(
         _package(_sets("pq", "json", **{"no-default-features": True, "run": False}))
     )
+
     assert declaration is not None, "the table is valid"
     assert [(s.name, s.default_features, s.run) for s in declaration.selections] == [
         ("default", True, False),
@@ -59,9 +70,7 @@ def test_selections_start_with_the_default_features() -> None:
 
 def test_no_table_is_no_declaration() -> None:
     """A package without the table is undeclared, not invalid."""
-    package = _package(None)
-    package["metadata"] = None
-    assert parse_declaration(package) is None
+    assert parse_declaration(_package(None)) is None, "nothing is declared"
 
 
 @pytest.mark.parametrize(
@@ -76,19 +85,29 @@ def test_no_table_is_no_declaration() -> None:
 def test_an_unchecked_optional_dependency_feature_fails(
     table: dict[str, object], features: dict[str, list[str]], named: str
 ) -> None:
-    """A feature that enables an optional dependency must be checked."""
+    """A feature that enables an optional dependency must be checked.
+
+    Parameters
+    ----------
+    table:
+        The declaration.
+    features:
+        Features added to the package.
+    named:
+        The features the refusal must name.
+    """
     with pytest.raises(FreshConsumerError, match=f"exclusion: {named}$"):
         parse_declaration(_package(table, **features))
 
 
 def test_an_exclusion_with_a_reason_is_accepted_and_recorded() -> None:
     """An excluded internal feature is reported with its reason."""
-    exclusions = [{"name": "json", "reason": "test only"}]
     declaration = parse_declaration(
-        _package(_sets("pq", **{"internal-features": exclusions}))
+        _package(_sets("pq", **{"internal-features": [_EXCLUDED]}))
     )
+
     assert declaration is not None, "the table is valid"
-    assert declaration.exclusions == (("json", "test only"),)
+    assert declaration.exclusions == (("json", "x"),), "the reason is kept"
 
 
 @pytest.mark.parametrize(
@@ -99,9 +118,7 @@ def test_an_exclusion_with_a_reason_is_accepted_and_recorded() -> None:
         ({"canary": "c.rs"}, "no-default-features must be true or false"),
         (_sets(), "at least one feature"),
         (
-            _sets(
-                "pq", "json", **{"internal-features": [{"name": "json", "reason": "x"}]}
-            ),
+            _sets("pq", "json", **{"internal-features": [_EXCLUDED]}),
             "both checked and internal: json",
         ),
         (_sets("pq", "json", siblings=["lib"]), "not its own sibling"),
@@ -111,6 +128,15 @@ def test_an_exclusion_with_a_reason_is_accepted_and_recorded() -> None:
         ),
         (_sets("pq", "json", run="no"), "run must be true or false"),
         (_sets("pq", "nope"), "unknown features: nope"),
+        (_sets("pq/tls", "json"), "unknown features: pq/tls"),
+        (
+            _sets(
+                "pq",
+                "json",
+                dependencies={"a": {"version": "1", "features": ["b/c"]}},
+            ),
+            "cannot contain '/'",
+        ),
         (
             _sets("pq", **{"internal-features": [{"name": "json", "reason": " "}]}),
             "reason must be a non-empty",
@@ -130,7 +156,15 @@ def test_an_exclusion_with_a_reason_is_accepted_and_recorded() -> None:
     ],
 )
 def test_a_malformed_table_fails_by_name(table: object, message: str) -> None:
-    """Unknown keys, empty reasons and non-registry dependencies are refused."""
+    """Unknown keys, empty reasons and unusable requirements are refused.
+
+    Parameters
+    ----------
+    table:
+        The declaration.
+    message:
+        What the refusal must say.
+    """
     with pytest.raises(FreshConsumerError, match=message):
         parse_declaration(_package(table))
 
@@ -138,34 +172,57 @@ def test_a_malformed_table_fails_by_name(table: object, message: str) -> None:
 def test_extra_dependencies_render_as_registry_requirements() -> None:
     """A canary's own dependencies become crates.io requirements."""
     extra = {"clap": {"version": "4", "features": ["derive"]}, "serde": "1"}
+
     declaration = parse_declaration(_package(_sets("pq", "json", dependencies=extra)))
+
     assert declaration is not None, "the table is valid"
     assert dict(declaration.dependencies) == {
         "clap": '{ version = "4", features = ["derive"] }',
         "serde": '"1"',
-    }
+    }, "each becomes a TOML requirement"
 
 
 @pytest.mark.parametrize(
     ("kinds", "publish", "expected"),
     [
-        (["lib"], None, (True, True)),
-        (["proc-macro"], ["crates-io"], (True, True)),
-        (["bin"], None, (False, True)),
-        (["lib"], [], (True, False)),
+        (["lib"], None, (True, True, True)),
+        (["proc-macro"], ["crates-io"], (True, True, True)),
+        (["lib"], ["private"], (True, True, False)),
+        (["bin"], None, (False, True, True)),
+        (["lib"], [], (True, False, False)),
     ],
 )
 def test_libraries_and_publishability(
-    kinds: list[str], publish: list[str] | None, expected: tuple[bool, bool]
+    kinds: list[str], publish: list[str] | None, expected: tuple[bool, bool, bool]
 ) -> None:
-    """Only libraries that do not set `publish = false` are checked."""
-    package = {"targets": [{"kind": kinds}], "publish": publish}
-    assert (is_library(package), is_publishable(package)) == expected
+    """Only libraries that do not set `publish = false` are checked.
+
+    Parameters
+    ----------
+    kinds:
+        The target's kinds.
+    publish:
+        The `publish` setting.
+    expected:
+        Whether it is a library, publishable, and allowed on crates.io.
+    """
+    package = package_record(
+        {
+            "name": "a",
+            "version": "1.0.0",
+            "targets": [{"kind": kinds}],
+            "publish": publish,
+        }
+    )
+
+    found = (package.is_library, package.is_publishable, package.permits_crates_io)
+
+    assert found == expected, (kinds, publish)
 
 
 def test_a_two_part_floor_names_its_first_release() -> None:
     """`1.94` means 1.94.0, not the newest 1.94 patch release."""
-    assert exact_toolchain("1.94") == "1.94.0"
+    assert exact_toolchain("1.94") == "1.94.0", "the floor is exact"
 
 
 @pytest.mark.parametrize(
@@ -179,46 +236,57 @@ def test_a_two_part_floor_names_its_first_release() -> None:
 def test_a_sibling_takes_its_version_from_the_source(
     release: dict[str, str], expected: str
 ) -> None:
-    """Archives fix the version; a published release follows the library."""
-    package = {
-        "version": "0.3.0",
-        "dependencies": [{"name": "lib-macros", "req": "^0.4", "kind": None}],
-    }
+    """Archives fix the version; a published release follows the library.
 
-    found = sibling_requirements(package, ("lib-macros",), release)
+    Parameters
+    ----------
+    release:
+        Candidate versions, or none for a published release.
+    expected:
+        The requirement placed on the sibling.
+    """
+    found = sibling_requirements(_package(None), ("lib-macros",), release)
 
-    assert found == (("lib-macros", expected),)
+    assert found == (("lib-macros", expected),), "the source fixes the version"
 
 
 def test_a_sibling_outside_the_archives_fails() -> None:
     """A sibling must be one of the packages released together."""
     with pytest.raises(FreshConsumerError, match="not among the packages: other"):
-        sibling_requirements({}, ("other",), {"lib": "1.0.0"})
+        sibling_requirements(_package(None), ("other",), {"lib": "1.0.0"})
 
 
 @pytest.mark.parametrize(
     ("default", "feature_set"),
     [
-        (["pq/tls", "json"], ["plain"]),
-        ([], ["pq/tls", "json"]),
+        (["pq/tls", "json", "via"], ["plain"]),
+        ([], ["via", "json"]),
     ],
-    ids=["through-default", "named-in-a-feature-set"],
+    ids=["through-default", "through-a-feature-set"],
 )
 def test_a_dependency_feature_covers_the_feature_it_turns_on(
     default: list[str], feature_set: list[str]
 ) -> None:
-    """`pq/tls` enables `pq`, so checking it checks the feature `pq` too."""
-    table = _sets(*feature_set)
+    """`pq/tls` enables `pq`, so checking it checks the feature `pq` too.
 
-    declaration = parse_declaration(_package(table, default=default))
+    Parameters
+    ----------
+    default:
+        The default features.
+    feature_set:
+        The declared set.
+    """
+    package = _package(_sets(*feature_set), default=default, via=["pq/tls"])
 
-    assert declaration is not None, "every optional dependency is reached"
+    assert parse_declaration(package) is not None, "every dependency is reached"
 
 
 def test_a_weak_dependency_feature_covers_nothing() -> None:
     """`pq?/tls` does not turn the dependency on."""
+    package = _package(_sets("weak", "json"), weak=["pq?/tls"])
+
     with pytest.raises(FreshConsumerError, match=r"exclusion: pq$"):
-        parse_declaration(_package(_sets("pq?/tls", "json")))
+        parse_declaration(package)
 
 
 def test_an_internal_feature_does_not_cover_what_it_enables() -> None:

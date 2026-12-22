@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import dataclasses as dc
+import tempfile
 import typing as typ
+from pathlib import Path
 
-from fc_changes import reason_to_skip
+from fc_archives import read_canaries
+from fc_changes import Verdict
+from fc_changeset import pull_request_decision
 from fc_consumer import Cargos, Cell, check_selection, needs_newer_control
 from fc_declaration import parse_declaration
 from fc_manifest import Subject, sibling_requirements
 from fc_model import PACKAGING_TOOLCHAIN, FreshConsumerError, exact_toolchain
-from fc_sources import Release, from_archives, published, registry_specs
-from fc_toolchain import Cargo, install_toolchain
+from fc_sources import Release, fetch_published, from_archives, registry_specs
+from fc_toolchain import Cargo, Git, install_toolchain
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-    from pathlib import Path
 
     from fc_declaration import Declaration
     from fc_model import Json
@@ -27,30 +30,73 @@ SOURCES = ("workspace", "candidate", "registry")
 
 @dc.dataclass(frozen=True)
 class Request:
-    """What to check. Every field locates something; none weakens the check."""
+    """What to check. Every field locates something; none weakens the check.
+
+    Attributes
+    ----------
+    source:
+        ``workspace``, ``candidate`` or ``registry``.
+    manifest:
+        The workspace manifest.
+    candidate_directory:
+        Where the `.crate` files are, for ``candidate``.
+    packages:
+        ``name`` or ``name@version`` entries, for ``registry``.
+    base:
+        The pull request's base commit, empty when unknown; ``None`` when this
+        is not a pull request.
+    """
 
     source: str
     manifest: Path
     candidate_directory: Path | None = None
     packages: tuple[str, ...] = ()
-    #: The pull request's base commit, empty when unknown; ``None`` when this
-    #: is not a pull request.
     base: str | None = None
 
 
 @dc.dataclass(frozen=True)
 class Runtime:
-    """The scratch directory and toolchains a check runs with."""
+    """The scratch directory and tools a check runs with.
+
+    Attributes
+    ----------
+    work:
+        The scratch directory.
+    toolchain:
+        Installs a release and returns it.
+    packaging:
+        The release that packages and fetches.
+    test_config:
+        Configuration for the isolated `CARGO_HOME`. Only the tests set it, to
+        stand a synthetic registry in for crates.io; no action input reaches it.
+    git:
+        The Git that reads the checkout.
+    """
 
     work: Path
     toolchain: cabc.Callable[[str], Toolchain] = install_toolchain
     packaging: str = PACKAGING_TOOLCHAIN
-    #: Configuration for the isolated `CARGO_HOME`. Only the tests set it, to
-    #: stand a synthetic registry in for crates.io; no action input reaches it.
     test_config: str = ""
+    git: Git = dc.field(default_factory=Git)
 
     def cargo(self, version: str) -> Cargo:
-        """Return *version*'s Cargo with this check's isolated home."""
+        """Return a release's Cargo with this check's isolated home.
+
+        Parameters
+        ----------
+        version:
+            The exact release, installed if absent.
+
+        Returns
+        -------
+        Cargo
+            That Cargo.
+
+        Raises
+        ------
+        FreshConsumerError
+            If it cannot be installed.
+        """
         home = self.work / "cargo-home"
         home.mkdir(parents=True, exist_ok=True)
         if self.test_config:
@@ -72,22 +118,28 @@ def _run_selections(
     """Check each declared selection of a library that has a floor."""
     package = offer.package
     subject = Subject(
-        name=package["name"],
-        version=package["version"],
-        floor=package["rust_version"],
-        root=offer.root,
+        name=package.name,
+        version=package.version,
+        floor=typ.cast("str", package.rust_version),
         declaration=declaration,
+        canaries=read_canaries(
+            package.name, offer.root, (s.canary for s in declaration.selections)
+        ),
         release=release.versions,
         siblings=sibling_requirements(package, declaration.siblings, release.versions),
         repository=release.repository,
     )
     cargos = _cargos(runtime, subject.floor)
     cells = runtime.work / "cells"
+    cells.mkdir(exist_ok=True)
     return [
         check_selection(
-            cargos, cells / f"{subject.name}-{index}", Cell(subject, selection)
+            cargos,
+            # A new directory each time: one library can be offered twice.
+            Path(tempfile.mkdtemp(prefix=f"{subject.name}-", dir=cells)),
+            Cell(subject, selection),
         )
-        for index, selection in enumerate(declaration.selections)
+        for selection in declaration.selections
     ]
 
 
@@ -108,9 +160,9 @@ def _check_library(runtime: Runtime, offer: Offer, release: Release) -> Json:
     """Check one library's declared selections."""
     package = offer.package
     result: Json = {
-        "name": package["name"],
-        "version": package["version"],
-        "rust_version": package["rust_version"],
+        "name": package.name,
+        "version": package.version,
+        "rust_version": package.rust_version,
         "sha256": offer.sha256,
         "selections": [],
         "exclusions": [],
@@ -122,7 +174,7 @@ def _check_library(runtime: Runtime, offer: Offer, release: Release) -> Json:
             "message": "declares no package.metadata.df12.consumer table",
         }
     result |= _declared(declaration)
-    if not package["rust_version"]:
+    if not package.rust_version:
         return result | {
             "verdict": "fail",
             "message": "declares no rust-version, so there is no floor to check",
@@ -151,7 +203,7 @@ def _check_archives(request: Request, runtime: Runtime) -> list[Json]:
     return [
         _guarded(
             lambda o=offer: _check_library(runtime, o, release),
-            offer.package["name"],
+            offer.package.name,
         )
         for offer in offers
     ]
@@ -159,13 +211,13 @@ def _check_archives(request: Request, runtime: Runtime) -> list[Json]:
 
 def _check_published(runtime: Runtime, spec: str, index: int) -> Json:
     """Fetch and check one published library."""
-    offer = published(runtime, spec, index)
+    offer = fetch_published(runtime, spec, index)
     package = offer.package
-    if package["rust_version"]:
+    if package.rust_version:
         return _check_library(runtime, offer, Release())
     return {
-        "name": package["name"],
-        "version": package["version"],
+        "name": package.name,
+        "version": package.version,
         "rust_version": None,
         "verdict": "fail",
         "message": "the published release declares no rust-version",
@@ -190,7 +242,8 @@ def _skip_reason(request: Request, runtime: Runtime) -> str | None:
     if request.source != "workspace" or request.base is None:
         return None
     cargo = runtime.cargo(runtime.packaging)
-    return reason_to_skip(cargo, request.manifest, runtime.work, request.base)
+    decision = pull_request_decision(cargo, runtime.git, request.manifest, request.base)
+    return decision.reason if decision.verdict is Verdict.SKIP else None
 
 
 def check(request: Request, runtime: Runtime) -> Json:
@@ -201,7 +254,7 @@ def check(request: Request, runtime: Runtime) -> Json:
     request:
         Where the packages come from.
     runtime:
-        The scratch directory and toolchains.
+        The scratch directory and tools.
 
     Returns
     -------

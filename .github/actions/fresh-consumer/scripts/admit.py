@@ -9,13 +9,22 @@ import sys
 import tempfile
 from pathlib import Path
 
+import fc_admission
 from fc_check import Runtime
 from fc_model import FreshConsumerError
-from fc_report import admit
 
 
 def main() -> int:
-    """Compare the report with the archives about to be published."""
+    """Compare the report with the archives about to be published.
+
+    Reads ``INPUT_REPORT_PATH`` and ``INPUT_CANDIDATE_DIRECTORY``, and prints
+    an annotation for each problem.
+
+    Returns
+    -------
+    int
+        0 when the report admits the archives, else 1.
+    """
     try:
         report = json.loads(
             Path(os.environ["INPUT_REPORT_PATH"]).read_text(encoding="utf-8")
@@ -25,7 +34,7 @@ def main() -> int:
             prefix="fresh-consumer-", ignore_cleanup_errors=True
         ) as work:
             runtime = Runtime(Path(work))
-            problems = admit(
+            problems = fc_admission.admit(
                 report, directory, runtime.cargo(runtime.packaging), runtime.work
             )
     except (FreshConsumerError, OSError, KeyError, TypeError, ValueError) as error:

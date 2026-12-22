@@ -1,145 +1,128 @@
-"""Decide whether a pull request changed anything a fresh consumer could see.
+"""Decide whether a set of changes could alter the result of the check.
 
 Callers put no `if:` on the action, so it filters changes itself. It skips only
-when it can list what changed and none of it reaches a library's package or the
-way the check runs. Whatever it cannot determine means a full check.
+when it knows what changed and can rule every file out. This module only
+decides; `fc_changeset` finds out what changed.
 """
 
 from __future__ import annotations
 
-import json
-import os
+import dataclasses as dc
+import enum
 import typing as typ
-from pathlib import Path
-
-from fc_archives import release_set, workspace_packages
-from fc_model import FreshConsumerError
-from fc_toolchain import run
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-
-    from fc_toolchain import Cargo
+    from pathlib import Path, PurePosixPath
 
 #: Files that change what Cargo does wherever they sit.
-_ALWAYS = frozenset({"Cargo.toml", "rust-toolchain", "rust-toolchain.toml"})
-#: A lockfile never reaches a consumer.
-_NEVER = frozenset({"Cargo.lock"})
+_ALWAYS = frozenset(
+    {"Cargo.toml", "rust-toolchain", "rust-toolchain.toml", ".gitignore"}
+)
+_WORKFLOW_DIRECTORIES = frozenset({(".github", "workflows"), (".github", "actions")})
 
 
-def pull_request_base(environment: cabc.Mapping[str, str]) -> str | None:
-    """Return the base commit of the pull request being built.
+@dc.dataclass(frozen=True)
+class Change:
+    """One changed path.
+
+    Attributes
+    ----------
+    status:
+        Git's status letter.
+    path:
+        The path within the repository.
+    location:
+        The resolved path on disk.
+    is_directory:
+        Whether it is a directory, as a submodule is.
+    is_lockfile:
+        Whether it is a `Cargo.lock` beside a manifest.
+    """
+
+    status: str
+    path: PurePosixPath
+    location: Path
+    is_directory: bool = False
+    is_lockfile: bool = False
+
+
+class Verdict(enum.Enum):
+    """What a set of changes allows."""
+
+    SKIP = "skip"
+    RUN = "run"
+    UNKNOWN = "unknown"
+
+
+@dc.dataclass(frozen=True)
+class Decision:
+    """Whether to check, and why.
+
+    Attributes
+    ----------
+    verdict:
+        ``SKIP``; ``RUN``; or ``UNKNOWN``, which also means run.
+    reason:
+        Why, for the report.
+    """
+
+    verdict: Verdict
+    reason: str
+
+
+def reaches(change: Change, packaged: cabc.Set[Path]) -> bool:
+    """Return whether one change could alter the result of the check.
 
     Parameters
     ----------
-    environment:
-        The job's environment.
+    change:
+        The change.
+    packaged:
+        Every file that a release of the libraries reads.
 
     Returns
     -------
-    str | None
-        ``None`` outside a pull request, where nothing is ever skipped, and
-        an empty string when the event does not name its base.
+    bool
+        Whether it cannot be ruled out.
     """
-    if environment.get("GITHUB_EVENT_NAME") != "pull_request":
-        return None
-    try:
-        payload = Path(environment["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")
-        base = json.loads(payload)["pull_request"]["base"]["sha"]
-    except (KeyError, OSError, TypeError, ValueError):
-        return ""
-    return base if isinstance(base, str) and base.isalnum() else ""
-
-
-def _git(directory: Path, *arguments: str) -> str | None:
-    """Return what one Git command prints, or ``None`` when it fails."""
-    environment = dict(os.environ) | {"GIT_TERMINAL_PROMPT": "0"}
-    result = run(["git", *arguments], directory, environment)
-    return result.stdout if result.returncode == 0 else None
-
-
-def _changes(repository: Path, base: str) -> list[tuple[str, str]] | None:
-    """Return each changed path with its status, or ``None`` when unknown."""
-    if _git(repository, "cat-file", "-e", f"{base}^{{commit}}") is None:
-        _git(repository, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", base)
-    output = _git(repository, "diff", "--name-status", "--no-renames", "-z", base, "--")
-    if output is None:
-        return None
-    fields = output.split("\0")[:-1]
-    return list(zip(fields[::2], fields[1::2], strict=True))
-
-
-def _packaged(cargo: Cargo, manifest: Path, work: Path) -> set[Path]:
-    """Return every file that a release of the workspace's libraries reads."""
-    members = workspace_packages(cargo, manifest, work)
-    names = set(release_set(members))
-    files: set[Path] = set()
-    for package in members:
-        if package["name"] not in names:
-            continue
-        root = Path(package["manifest_path"]).parent
-        listed = cargo.require(
-            work,
-            "package",
-            "--list",
-            "--allow-dirty",
-            "--manifest-path",
-            package["manifest_path"],
-        ).splitlines()
-        outside = [package.get("readme"), package.get("license_file")]
-        files.update(
-            (root / name).resolve() for name in [*listed, *filter(None, outside)]
-        )
-    return files
-
-
-def _reaches(status: str, path: str, repository: Path, packaged: set[Path]) -> bool:
-    """Return whether one change could alter the result of the check."""
-    changed = Path(path)
-    if changed.name in _NEVER:
+    if change.is_lockfile:
         return False
     return (
         # A deleted file is in no package list, so it cannot be ruled out.
-        status == "D"
-        or changed.name in _ALWAYS
-        or ".cargo" in changed.parts
-        or changed.parts[:2] in {(".github", "workflows"), (".github", "actions")}
+        change.status == "D"
+        or change.path.name in _ALWAYS
+        or ".cargo" in change.path.parts
+        or change.path.parts[:2] in _WORKFLOW_DIRECTORIES
         # A submodule is listed by its directory, not by its files.
-        or (repository / changed).is_dir()
-        or (repository / changed).resolve() in packaged
+        or change.is_directory
+        or change.location in packaged
     )
 
 
-def reason_to_skip(cargo: Cargo, manifest: Path, work: Path, base: str) -> str | None:
-    """Return why the check may be skipped, or ``None`` when it must run.
+def decide(
+    changes: cabc.Sequence[Change] | None, packaged: cabc.Set[Path] | None
+) -> Decision:
+    """Decide from what is known about a pull request.
 
     Parameters
     ----------
-    cargo:
-        The Cargo that lists what each library packages.
-    manifest:
-        The workspace manifest.
-    work:
-        A scratch directory outside the checkout.
-    base:
-        The pull request's base commit; empty when unknown.
+    changes:
+        What changed; ``None`` when that could not be found out.
+    packaged:
+        What the libraries package; ``None`` when that could not be listed.
+
+    Returns
+    -------
+    Decision
+        ``SKIP`` only when both are known and no change reaches the check.
     """
-    if not base:
-        return None
-    top = _git(manifest.parent, "rev-parse", "--show-toplevel")
-    if top is None:
-        return None
-    repository = Path(top.strip()).resolve()
-    changes = _changes(repository, base)
-    if changes is None:
-        return None
-    try:
-        packaged = _packaged(cargo, manifest, work)
-    except FreshConsumerError:
-        return None
-    if any(_reaches(s, p, repository, packaged) for s, p in changes):
-        return None
-    return (
-        f"none of the {len(changes)} changed files is a manifest, toolchain or "
-        "Cargo setting, workflow, or part of a library's package"
+    if changes is None or packaged is None:
+        return Decision(Verdict.UNKNOWN, "the changes or package files are unknown")
+    if any(reaches(change, packaged) for change in changes):
+        return Decision(Verdict.RUN, "a change could reach a consumer")
+    return Decision(
+        Verdict.SKIP,
+        f"none of the {len(changes)} changed files is a manifest, toolchain, "
+        "Cargo or ignore setting, workflow, or part of a library's package",
     )

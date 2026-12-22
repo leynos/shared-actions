@@ -6,13 +6,20 @@ import dataclasses as dc
 import json
 import typing as typ
 
-from fc_model import FIRST_EDITION_2024, FreshConsumerError, version_tuple
+from fc_model import (
+    FIRST_EDITION_2021,
+    FIRST_EDITION_2024,
+    FreshConsumerError,
+    version_tuple,
+)
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     from pathlib import Path
 
     from fc_declaration import Declaration
-    from fc_model import Json, Selection
+    from fc_model import Selection
+    from fc_records import Package
 
 # Cargo 1.100 silences the compiler's unused-dependency lint and reports it
 # through its own, which a manifest has to deny.
@@ -21,21 +28,47 @@ _MANIFEST_LINT = ("", "[lints.cargo]", 'unused_dependencies = "deny"')
 
 @dc.dataclass(frozen=True)
 class Subject:
-    """The package under check and where its substitutes come from."""
+    """The package under check and where its substitutes come from.
+
+    Attributes
+    ----------
+    name, version:
+        Its identity.
+    floor:
+        Its `rust-version`.
+    declaration:
+        The check it declares.
+    canaries:
+        Canary sources by their path in the package.
+    release:
+        Candidate versions by name; empty for a published release.
+    siblings:
+        Requirements the consumer places on sibling packages.
+    repository:
+        URL of the candidate repository.
+    """
 
     name: str
     version: str
     floor: str
-    root: Path
     declaration: Declaration
-    release: typ.Mapping[str, str] = dc.field(default_factory=dict)
+    canaries: cabc.Mapping[str, str]
+    release: cabc.Mapping[str, str] = dc.field(default_factory=dict)
     siblings: tuple[tuple[str, str], ...] = ()
     repository: str = ""
 
 
 @dc.dataclass(frozen=True)
 class Mode:
-    """How a consumer workspace resolves."""
+    """How a consumer workspace resolves.
+
+    Attributes
+    ----------
+    resolver:
+        The resolver version.
+    policy:
+        `resolver.incompatible-rust-versions`.
+    """
 
     resolver: str
     policy: str
@@ -48,7 +81,7 @@ CONTROL = Mode("3", "fallback")
 
 
 def _candidate_requirements(
-    names: tuple[str, ...], release: typ.Mapping[str, str]
+    names: tuple[str, ...], release: cabc.Mapping[str, str]
 ) -> tuple[tuple[str, str], ...]:
     """Require the exact candidate of each sibling."""
     missing = sorted(set(names) - set(release))
@@ -59,42 +92,59 @@ def _candidate_requirements(
 
 
 def _published_requirements(
-    package: Json, names: tuple[str, ...]
+    package: Package, names: tuple[str, ...]
 ) -> tuple[tuple[str, str], ...]:
     """Require what the published library does, else the version beside it."""
-    required = {d["name"]: d["req"] for d in package["dependencies"] if not d["kind"]}
-    return tuple((name, required.get(name, f"={package['version']}")) for name in names)
+    required = {d.name: d.requirement for d in package.dependencies if not d.kind}
+    return tuple((name, required.get(name, f"={package.version}")) for name in names)
 
 
 def sibling_requirements(
-    package: Json,
+    package: Package,
     names: tuple[str, ...],
-    release: typ.Mapping[str, str],
+    release: cabc.Mapping[str, str],
 ) -> tuple[tuple[str, str], ...]:
     """Return the requirement the consumer places on each declared sibling.
 
     Parameters
     ----------
     package:
-        The library under check, as `cargo metadata` describes it.
+        The library under check.
     names:
         The declared siblings.
     release:
         Candidate versions by name; empty for a published release.
+
+    Returns
+    -------
+    tuple[tuple[str, str], ...]
+        Name and requirement pairs.
+
+    Raises
+    ------
+    FreshConsumerError
+        If a sibling is not among the candidates.
     """
     if release:
         return _candidate_requirements(names, release)
     return _published_requirements(package, names)
 
 
+def _edition(floor: str) -> str:
+    """Return the newest edition that the floor's Cargo reads."""
+    triple = version_tuple(floor)
+    if triple >= FIRST_EDITION_2024:
+        return "2024"
+    return "2021" if triple >= FIRST_EDITION_2021 else "2018"
+
+
 def _package_lines(subject: Subject, mode: Mode) -> list[str]:
     """Return the consumer's own package and target."""
-    edition = "2024" if version_tuple(subject.floor) >= FIRST_EDITION_2024 else "2021"
     return [
         "[package]",
         'name = "fresh-consumer-canary"',
         'version = "0.0.0"',
-        f'edition = "{edition}"',
+        f'edition = "{_edition(subject.floor)}"',
         f'rust-version = "{subject.floor}"',
         f'resolver = "{mode.resolver}"',
         "publish = false",
@@ -157,20 +207,6 @@ def _manifest(subject: Subject, selection: Selection, mode: Mode) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _canary(subject: Subject, selection: Selection) -> str:
-    """Return the canary source, read from inside the packaged crate."""
-    root = subject.root.resolve()
-    path = (root / selection.canary).resolve()
-    inside = path.is_relative_to(root)
-    if inside and path.is_file():
-        return path.read_text(encoding="utf-8")
-    message = (
-        f"{subject.name}: canary {selection.canary!r} is not a file in the "
-        "packaged crate; add it to `package.include`"
-    )
-    raise FreshConsumerError(message)
-
-
 def _refuse_outer_configuration(directory: Path) -> None:
     """Refuse a directory that Cargo configuration above it would reach."""
     configured = [
@@ -187,7 +223,25 @@ def _refuse_outer_configuration(directory: Path) -> None:
 def write_consumer(
     directory: Path, subject: Subject, selection: Selection, mode: Mode
 ) -> None:
-    """Create a consumer workspace with no lockfile."""
+    """Create a consumer workspace with no lockfile.
+
+    Parameters
+    ----------
+    directory:
+        Where to create it.
+    subject:
+        The package under check.
+    selection:
+        The features to build.
+    mode:
+        How it resolves.
+
+    Raises
+    ------
+    FreshConsumerError
+        If outer Cargo configuration would reach it, or a canary dependency
+        belongs to the release set.
+    """
     _refuse_outer_configuration(directory)
     (directory / "src").mkdir(parents=True)
     (directory / ".cargo").mkdir()
@@ -199,5 +253,5 @@ def write_consumer(
         encoding="utf-8",
     )
     (directory / "src" / "main.rs").write_text(
-        _canary(subject, selection), encoding="utf-8"
+        subject.canaries[selection.canary], encoding="utf-8"
     )

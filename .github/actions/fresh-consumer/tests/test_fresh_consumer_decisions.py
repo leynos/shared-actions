@@ -160,6 +160,27 @@ def test_the_base_is_fetched_only_when_missing(
     assert git.commands == commands, "no other command runs"
 
 
+def test_only_the_workspace_lockfile_is_a_lockfile(tmp_path: Path) -> None:
+    """A packaged `Cargo.lock` beside a fixture's manifest is an input."""
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "Cargo.toml").write_text("", encoding="utf-8")
+    answers = {
+        "rev-parse": f"{tmp_path}\n",
+        "cat-file": "",
+        "diff": "M\0Cargo.lock\0M\0data/Cargo.lock\0",
+    }
+
+    changes = list_changes(
+        typ.cast("Git", lambda _, *arguments: answers[arguments[0]]), tmp_path, "abc"
+    )
+
+    packaged = {(tmp_path / "data" / "Cargo.lock").resolve()}
+    assert [(str(c.path), reaches(c, packaged)) for c in changes or []] == [
+        ("Cargo.lock", False),
+        ("data/Cargo.lock", True),
+    ], "only the workspace's own lockfile is excused"
+
+
 def test_a_git_that_cannot_run_gives_no_answer(tmp_path: Path) -> None:
     """A failure to start Git means unknown, not a crash."""
     assert Git()(tmp_path / "absent", "status") is None, "no answer"

@@ -17,16 +17,15 @@ if typ.TYPE_CHECKING:
     from fc_toolchain import Cargo, Git
 
 
-def _change(repository: Path, status: str, name: str) -> Change:
+def _change(repository: Path, lockfile: Path, status: str, name: str) -> Change:
     """Describe one changed path."""
     path = repository / name
-    beside_manifest = path.with_name("Cargo.toml").exists()
     return Change(
         status,
         PurePosixPath(name),
         path.resolve(),
         is_directory=path.is_dir(),
-        is_lockfile=path.name == "Cargo.lock" and beside_manifest,
+        is_lockfile=path.resolve() == lockfile,
     )
 
 
@@ -38,7 +37,7 @@ def list_changes(git: Git, directory: Path, base: str) -> list[Change] | None:
     git:
         The Git to ask.
     directory:
-        A directory of the checkout.
+        The workspace's directory; the `Cargo.lock` there is its lockfile.
     base:
         The base commit, fetched if the checkout lacks it.
 
@@ -57,8 +56,9 @@ def list_changes(git: Git, directory: Path, base: str) -> list[Change] | None:
     if output is None:
         return None
     fields = output.split("\0")[:-1]
+    lockfile = directory.resolve() / "Cargo.lock"
     return [
-        _change(repository, status, name)
+        _change(repository, lockfile, status, name)
         for status, name in zip(fields[::2], fields[1::2], strict=True)
     ]
 

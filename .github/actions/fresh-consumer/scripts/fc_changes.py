@@ -37,7 +37,7 @@ class Change:
     is_directory:
         Whether it is a directory, as a submodule is.
     is_lockfile:
-        Whether it is a `Cargo.lock` beside a manifest.
+        Whether it is the checked workspace's `Cargo.lock`.
     """
 
     status: str

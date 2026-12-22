@@ -47,6 +47,8 @@ jobs:
       - name: Checkout repository
         # v4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Start CI telemetry
+        uses: ./.github/actions/ci-telemetry-start
       - name: Setup uv
         uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
         with:
@@ -165,6 +167,9 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         shell: bash
+      - name: Report CI telemetry
+        if: always()
+        uses: ./.github/actions/ci-telemetry-finish
 
   coverage:
     name: coverage
@@ -195,6 +200,8 @@ jobs:
           # and never pushes back to the repository, so drop the checkout
           # credential rather than persisting GITHUB_TOKEN in .git/config.
           persist-credentials: false
+      - name: Start CI telemetry
+        uses: ./.github/actions/ci-telemetry-start
       - name: Setup uv
         uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
         with:
@@ -281,6 +288,9 @@ jobs:
           # report. A pull-request run keeps the file local to the job so the
           # only published report is the one main uploads to CodeScene.
           publish-artefact: 'false'
+      - name: Report CI telemetry
+        if: always()
+        uses: ./.github/actions/ci-telemetry-finish
 
   act-workflows:
     # The act lane, which runs the workflow fixtures in `tests/workflows`

@@ -64,3 +64,4 @@ jobs:
           echo "version=${{ steps.metadata-2.outputs.version }}"
           [[ -n "${{ steps.metadata-2.outputs.name }}" ]]
           [[ -z "${{ steps.metadata-2.outputs.version }}" ]]
+          echo "env-overrides-verified=export-cargo-metadata"

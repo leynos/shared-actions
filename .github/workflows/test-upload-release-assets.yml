@@ -84,3 +84,4 @@ jobs:
           echo "upload-error=${{ steps.upload-2.outputs.upload-error }}"
           [[ "${{ steps.upload-2.outputs.uploaded-count }}" -gt 0 ]]
           [[ "${{ steps.upload-2.outputs.upload-error }}" == "false" ]]
+          echo "env-overrides-verified=upload-release-assets"

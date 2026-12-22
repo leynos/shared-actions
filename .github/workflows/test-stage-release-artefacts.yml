@@ -124,6 +124,7 @@ jobs:
           [[ -d "${{ steps.stage-2.outputs.artifact-dir }}" ]]
           [[ -f "${{ steps.stage-2.outputs.binary-path }}" ]]
           [[ -f "${{ steps.stage-2.outputs.binary-path }}.sha256" ]]
+          echo "env-overrides-verified=stage-release-artefacts"
 
       - name: "PowerShell help: reset the shared workspace"
         run: rm -rf -- dist target Cargo.toml test-staging.toml

@@ -163,6 +163,10 @@ def _resolve_container_env(
                 expected_patterns=[
                     (r'name["\s]*[:=]["\s]*\S+', "name= not found in logs"),
                     (r'version["\s]*[:=]', "version= not found in logs"),
+                    (
+                        r"env-overrides-verified=export-cargo-metadata",
+                        "the env-override steps did not run",
+                    ),
                 ],
             ),
             id="export-cargo-metadata",
@@ -183,6 +187,10 @@ def _resolve_container_env(
                     (
                         r'staged[-_]files["\s]*[:=]["\s]*\S+',
                         "staged-files not found or empty in logs",
+                    ),
+                    (
+                        r"env-overrides-verified=stage-release-artefacts",
+                        "the env-override steps did not run",
                     ),
                 ],
             ),
@@ -206,6 +214,10 @@ def _resolve_container_env(
                     (
                         r'upload[-_]error["\s]*[:=]["\s]*false',
                         "upload-error=false not found in logs",
+                    ),
+                    (
+                        r"env-overrides-verified=upload-release-assets",
+                        "the env-override steps did not run",
                     ),
                 ],
             ),

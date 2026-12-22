@@ -2712,7 +2712,7 @@ silent on the pull request that breaks the watchdog from somewhere the filter
 does not name, and a check that reports on some pull requests and not others
 cannot become a required check.
 
-`tests/workflows/test_coverage_watchdog_lane.py` holds it to that. Four rules,
+`tests/workflows/test_coverage_watchdog_lane.py` holds it to that. Three rules,
 each of which a plausible edit would otherwise break silently:
 
 <!-- markdownlint-disable MD013 -->
@@ -2720,7 +2720,6 @@ each of which a plausible edit would otherwise break silently:
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The proof runs             | Some step's only command executes `workflow_scripts/prove_cargo_watchdog.py` unconditionally, directly or through `uv run`, with `--runner .github/actions/generate-coverage/scripts/run_rust.py`. |
 | The lane is unfiltered     | The `pull_request` trigger declares none of `paths`, `paths-ignore`, `branches`, `branches-ignore` or `types`.                                                                                     |
-| The runner is mapped       | Every job's `runs-on` sends a fork's or Dependabot's pull request to `ubuntu-latest` and everything else to `ubicloud-standard-2`.                                                                 |
 | The expression is one line | Every job's `runs-on`, read as written, parses without a line break.                                                                                                                               |
 <!-- markdownlint-enable MD013 -->
 
@@ -2754,12 +2753,7 @@ request is finished with. A trigger value that is neither absent nor a mapping,
 such as `pull_request: [opened]`, is refused outright: a reader treating it as
 "no filters" would report the lane unfiltered while it was filtered hard.
 
-The third asserts which arm is which, not that both labels appear. The reversal
-sends forks to the paid runner they cannot obtain and this repository's own
-pull requests to the hosted one, and it satisfies any check that merely looks
-for both labels and the field path.
-
-The fourth reads the raw declaration rather than the parsed value: a folded
+The third reads the raw declaration rather than the parsed value: a folded
 scalar whose continuation is indented more deeply keeps its line break, putting
 a newline inside the expression, and GitHub evaluates it anyway, so a green run
 is not evidence.
@@ -4811,11 +4805,19 @@ minutes are free on a public repository. `ci.yml`'s `coverage` job stays on
 Ubicloud because it restores the ratchet baseline that `coverage-main.yml`
 saves to the Ubicloud cache store, which a hosted reader cannot see.
 
-For the per-action self-tests this is the point rather than a saving. A
-self-test is the only place an action meets a real runner, and the runners that
-consume these actions are Ubicloud. An action proved only on GitHub's image is
-proved somewhere nobody ships: the image differs, the cache service differs,
-and the difference is exactly what a self-test exists to find.
+The short self-tests that are not required checks run on `ubuntu-latest` for
+every event: the `install-makeutil`, `install-mdtablefix`, `install-whitaker`,
+`setup-rust` clang/lld and mold, coverage watchdog (its
+`terminates-an-overrunning-cargo` job) and cold-runner uploader lanes. Nothing
+waits on them and hosted minutes are free on a public repository. The watchdog
+lane therefore has no runner-mapping rule. The sccache wrapper and proxy lanes
+stay on Ubicloud.
+
+For the other per-action self-tests Ubicloud is the point rather than a saving.
+A self-test is the only place an action meets a real runner, and the runners
+that consume these actions are Ubicloud. An action proved only on GitHub's
+image is proved somewhere nobody ships: the image differs, the cache service
+differs, and the difference is exactly what a self-test exists to find.
 
 Start at `ubicloud-standard-2` and move to a larger shape only on measured disk
 or wall-time evidence from a run in this repository. The larger labels are

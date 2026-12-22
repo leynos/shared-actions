@@ -777,6 +777,10 @@ decision and its reasons are in
 [ADR 0008](adrs/adr-0008-ci-telemetry-start-and-finish.md); this section is the
 contract a maintainer needs.
 
+This repository runs the pair from its local paths in the `python-tests` and
+`coverage` jobs of `ci.yml`, so that their runner size can be judged from
+measured load.
+
 ### State files
 
 Both actions use `$RUNNER_TEMP/ci-telemetry/` (falling back to `/tmp`):

@@ -580,8 +580,20 @@ is one code path.
 - `registry`: after upload and in the weekly run. The action resolves exact
   published versions from crates.io with no substitution.
 
-Its other inputs locate things: the workspace manifest, the candidate
-directory, and the versions to check.
+The other inputs locate things:
+
+| Input                 | Meaning                                             |
+| --------------------- | --------------------------------------------------- |
+| `source`              | `workspace` (default), `candidate`, or `registry`.  |
+| `manifest-path`       | Workspace manifest, for `workspace` and `registry`. |
+| `candidate-directory` | Directory of `.crate` files, for `candidate`.       |
+| `packages`            | For `registry`, `name` or `name@version` entries.   |
+| `report-path`         | Where to write the JSON report.                     |
+
+The outputs are `report-path` and `verdict`. Release admission is a second
+action, `.github/actions/fresh-consumer-admit`, with the required inputs
+`report-path` and `candidate-directory`, so that no input turns a check into a
+verification of an earlier one.
 
 #### 5.7.2. Declaration
 
@@ -595,6 +607,7 @@ canary = "consumer/canary.rs"
 run = true
 no-default-features = true
 dependencies = { clap = { version = "4", features = ["derive"] } }
+siblings = ["example-macros"]
 internal-features = [{ name = "loom-tests", reason = "test-only model checking" }]
 
 [[package.metadata.df12.consumer.feature-sets]]
@@ -608,19 +621,28 @@ features = ["diesel-support"]
   its own canary.
 - The canary is always built. It is run unless `run = false`, which suits
   usage that needs a service the runner lacks.
-- Default features are always checked. `no-default-features` adds a build
-  without them, and each feature set adds another.
+- Default features are always checked, and nothing turns that off.
+  `no-default-features` is required: `true` adds a build without default
+  features. Each feature set adds another build.
 - `dependencies` lists what the canary itself needs from crates.io. Path, Git,
   alternative-registry, and release-set dependencies are refused.
+- `siblings` names other published packages of the same workspace that a real
+  consumer depends on directly, such as a macro crate. The action supplies the
+  version: the candidate archive in CI and at release, and the matching
+  published version in registry mode.
 - Every feature that enables an optional dependency must be in the default set,
   in a declared feature set, or in `internal-features` with a non-empty reason.
-  An empty reason fails. The report lists every exclusion.
+  An empty reason fails. The report lists every exclusion. A feature cannot be
+  both internal and in a feature set.
+- Unknown keys fail, so a misspelt key cannot narrow the check. The report
+  states every `run = false` and `no-default-features = false`.
 
 A library is a package with a library or procedural-macro target that does not
-set `publish = false`. A library with no table is a warning in ordinary CI and
-the weekly run, and a failure when that package is itself being released. A
-declared library with no `rust-version` always fails; the action does not guess
-a floor.
+set `publish = false` or `publish = []`. A `publish` list of registries counts
+as public, as an unset `publish` does. A public library with no table is a
+warning in ordinary CI and the weekly run, and a failure when that package is
+itself being released. A declared library with no `rust-version` always fails;
+the action does not guess a floor.
 
 #### 5.7.3. Archives and substitution
 
@@ -660,8 +682,12 @@ that toolchain's Cargo both resolves and builds. Cargo before 1.84 warns that
 it ignores the resolver setting and behaves as `allow`, which is what its users
 get. Cargo 1.84 and later honour the setting. An older Cargo that cannot read a
 manifest or index entry is a real consumer failure and is reported as one. The
-canary is built with `-D unused_crate_dependencies` on its own target, which
-rejects a canary that never names the library. It cannot judge whether the use
+consumer rejects a canary that never names the library. Cargo before 1.100
+leaves this to the `unused_crate_dependencies` compiler lint, denied on the
+canary alone. Cargo 1.100 silences that lint and reports unused dependencies
+itself, so the consumer manifest also denies `unused_dependencies` under
+`[lints.cargo]`, and the build selects no target, which would switch Cargo's
+lint off (observed with Cargo 1.100.1). Neither lint can judge whether the use
 is meaningful; review does that.
 
 A resolver-3 control is resolved and reported for every check. It is built only
@@ -691,10 +717,16 @@ no version-control information. **This is unproven in CI until the pilot.**
 
 #### 5.7.6. When and where it runs
 
-- Pull requests that change manifests, features, the toolchain file, Cargo
-  configuration, packaging inputs, canaries, or the workflow. The job always
-  reports, and skips its work when nothing relevant changed, so that it can
-  later be required.
+Concordat credits the check under its `rust-consumer-compatibility` rules,
+FC-001 to FC-003: declaration, pull-request and weekly wiring, and release
+admission.
+
+- Every pull request. The action filters changes itself, so callers put no
+  `if:` on the step or job, and the job always reports and can later be
+  required. It skips the check only when it can tell that no manifest, feature,
+  toolchain file, Cargo configuration, packaging input, canary, or workflow
+  changed. When it cannot determine the change set, it runs the full check.
+  Release and weekly runs never skip.
 - Every release, before upload and again against the registry.
 - Weekly, for the packaged default branch and for the latest published version
   of each declared library. A published version with no declaration or no

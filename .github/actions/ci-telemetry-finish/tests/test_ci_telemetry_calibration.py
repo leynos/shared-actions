@@ -213,15 +213,17 @@ def _run_fragment(
     env: dict[str, str],
     *,
     python: str | None,
-    exit_status: int = 0,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the action's single step with a PATH holding only *python*, if any."""
+    """Run the action's single step with a PATH holding only *python*, if any.
+
+    The stub interpreter exits with ``STUB_STATUS`` from *env*, or 0.
+    """
     step = yaml.safe_load(action.read_text(encoding="utf-8"))["runs"]["steps"][0]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     if python is not None:
         stub = bin_dir / python
-        script = f'#!/bin/sh\necho "$@" > "{tmp_path}/args"\nexit {exit_status}\n'
+        script = f'#!/bin/sh\necho "$@" > "{tmp_path}/args"\nexit ${{STUB_STATUS:-0}}\n'
         stub.write_text(script, encoding="utf-8")
         stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     return subprocess.run(  # noqa: S603,TID251 - exercise the bash fragment.
@@ -271,9 +273,8 @@ class TestManifestFragments:
         self, action: Path, variable: str, tmp_path: Path
     ) -> None:
         """A script that dies before it can catch anything does not fail the step."""
-        done = _run_fragment(
-            action, tmp_path, {variable: "x.py"}, python="python3", exit_status=1
-        )
+        env = {variable: "x.py", "STUB_STATUS": "1"}
+        done = _run_fragment(action, tmp_path, env, python="python3")
         assert done.returncode == 0, done.stderr
         warnings = [ln for ln in done.stdout.splitlines() if "::warning" in ln]
         assert len(warnings) == 1, done.stdout

@@ -267,8 +267,10 @@ def start(interval: int, disk_path: str) -> int:
     try:
         (directory / "sampler.pid").write_text(f"{child.pid}\n", encoding="utf-8")
     except OSError:
-        # Without its PID, finish could never stop the loop.
-        child.terminate()
+        # Without its PID, finish could never stop the loop. SIGKILL, because
+        # the child may have inherited an ignored SIGTERM and the wait below
+        # has no bound; the loop writes whole lines, so nothing is half-written.
+        child.kill()
         child.wait()
         raise
     print(

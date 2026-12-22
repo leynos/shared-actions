@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import signal
 import subprocess
 import sys
 import typing as typ
@@ -301,13 +302,21 @@ def test_a_loop_whose_pid_cannot_be_recorded_is_stopped(
     def spawn(_interval: int) -> subprocess.Popen[bytes]:
         """Start a real child, then put a directory where its PID file goes."""
         (tmp_path / "ci-telemetry" / "sampler.pid").mkdir()
-        child = subprocess.Popen(  # a sleeping stand-in for the loop
-            [sys.executable, "-c", "import time; time.sleep(60)"]
+        code = (
+            "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "print(flush=True); time.sleep(60)"
         )
+        child = subprocess.Popen(  # noqa: S603 - a stand-in that ignores SIGTERM
+            [sys.executable, "-c", code], stdout=subprocess.PIPE
+        )
+        assert child.stdout is not None, "the child's output must be piped"
+        child.stdout.readline()  # SIGTERM is ignored from here on
         children.append(child)
         return child
 
     with mock.patch.object(SAMPLER, "_spawn_loop", side_effect=spawn):
         assert SAMPLER.main(["sampler.py", "start"]) == 0, "start must not fail"
     (child,) = children
-    assert child.poll() is not None, "the sampler was left running"
+    assert child.poll() == -signal.SIGKILL, "the sampler was left running"
+    assert child.stdout is not None, "the child's output must be piped"
+    child.stdout.close()

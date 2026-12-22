@@ -1,10 +1,10 @@
 # Release candidates and crates.io trusted publishing design
 
 **Status:** Proposed; no component in this design is implemented by this
-documentation change. **Date:** 2 December 2026. **Audience:** shared-actions
-maintainers, Lading maintainers, and release owners for Wireframe and Netsuke.
-**Scope:** GitHub orchestration around Lading's proposed portable candidate
-commands. **Delivery:**
+documentation change. **Date:** 2 December 2026; fresh-consumer check added
+22 December 2026. **Audience:** shared-actions maintainers, Lading maintainers,
+and release owners for Wireframe and Netsuke. **Scope:** GitHub orchestration
+around Lading's proposed portable candidate commands. **Delivery:**
 [Crates.io trusted publishing roadmap](crates-io-trusted-publishing-roadmap.md).
 
 Lading owns candidate construction, registry observation, and retained-archive
@@ -70,14 +70,15 @@ These requirements derive from the requested shared infrastructure and Lading's
 proposed invariants. Their identifiers link the design to the gaps and
 verification obligations in §§8–9; they do not record approval.
 
-| ID  | Required outcome                                                                                                                              | Design response                                                                                          | Verification |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------ |
-| R1  | Every registry write uses the exact admitted candidate from the intended repository, source commit, tag, workflow, run, and producer attempt. | Closed receipt, independent expected values, immutable artefact IDs, and Lading digest validation (§4).  | V1           |
-| R2  | No candidate-controlled executable, build, hook, or credential provider runs anywhere in the OIDC-capable job.                                | Pinned installer and helpers; source-free publisher composite (§§5.1, 5.3, 7).                           | V2           |
-| R3  | A partial or ambiguous publication resumes only from current verified registry state, within one bounded credential session.                  | Lading owns reconciliation; the adapter bounds sessions and records outcomes (§§5.3, 6).                 | V3           |
-| R4  | GitHub release promotion requires independent registry verification and the caller's required consumer checks for the same candidate.         | Separate verification and smoke jobs; guarded finalizer (§§5.4–5.5).                                     | V4           |
-| R5  | Shared mechanics support library-only and binary-producing callers without taking over their release policy.                                  | Caller-owned trigger, environment, checks, and promotion; optional binary gates (§3).                    | V5           |
-| R6  | Consumers can pin, audit, and qualify the complete installed release path against an explicit upstream contract.                              | Locked tool bootstrap, strict reports, workflow contracts, and release qualification (§§5.1, 5.6, 8–10). | V6           |
+| ID  | Required outcome                                                                                                                              | Design response                                                                                              | Verification |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------ |
+| R1  | Every registry write uses the exact admitted candidate from the intended repository, source commit, tag, workflow, run, and producer attempt. | Closed receipt, independent expected values, immutable artefact IDs, and Lading digest validation (§4).      | V1           |
+| R2  | No candidate-controlled executable, build, hook, or credential provider runs anywhere in the OIDC-capable job.                                | Pinned installer and helpers; source-free publisher composite (§§5.1, 5.3, 7).                               | V2           |
+| R3  | A partial or ambiguous publication resumes only from current verified registry state, within one bounded credential session.                  | Lading owns reconciliation; the adapter bounds sessions and records outcomes (§§5.3, 6).                     | V3           |
+| R4  | GitHub release promotion requires independent registry verification and the caller's required consumer checks for the same candidate.         | Separate verification and smoke jobs; guarded finalizer (§§5.4–5.5).                                         | V4           |
+| R5  | Shared mechanics support library-only and binary-producing callers without taking over their release policy.                                  | Caller-owned trigger, environment, checks, and promotion; optional binary gates (§3).                        | V5           |
+| R6  | Consumers can pin, audit, and qualify the complete installed release path against an explicit upstream contract.                              | Locked tool bootstrap, strict reports, workflow contracts, and release qualification (§§5.1, 5.6, 8–10).     | V6           |
+| R7  | A published library builds at its declared minimum Rust version for a consumer that inherits nothing from the library's repository.           | One fresh-consumer check for ordinary CI, release admission, the published version, and a weekly run (§5.7). | V7           |
 
 _Table 2: Requirements and traceability._
 
@@ -90,9 +91,10 @@ may use additional caller-approved runners without changing publisher policy.
 A **candidate** is Lading's sealed manifest and archive set. A **receipt**
 binds that candidate to GitHub producer outputs. **Admission** combines that
 binding with caller release policy. **Verification evidence** records fresh
-registry observations independently of publication. A **consumer smoke
-profile** defines the exact published versions, minimum supported Rust version
-(MSRV), features, and example usage that the caller must compile or run.
+registry observations independently of publication. A **consumer declaration**
+is a library's manifest table naming the feature selections and example usage
+(its **canary**) to build at its minimum supported Rust version (MSRV); §5.7
+defines it.
 
 The threat model includes malicious pull requests, candidate substitution,
 conflicting registry versions, stale or expired artefacts, malformed reports,
@@ -109,11 +111,12 @@ different questions without introducing competing specifications.
 
 ## 3. Ownership and topology
 
-| Owner               | Responsibilities                                                                                                                                                                                                                      | Excluded responsibilities                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Lading              | Candidate schema and archives; workspace reconstruction; crate graph and order; Cargo upload metadata; complete-train survey; retained-byte upload; registry verification; strict command reports.                                    | GitHub API calls, OIDC exchange, workflow events, `GITHUB_OUTPUT`, and GitHub release promotion. |
-| shared-actions      | Verified Lading installation; receipt creation and validation; exact artefact download; reusable preparation and verification; conditional authentication; structured outputs; GitHub asset reconciliation; workflow contract checks. | Duplicating registry classification or constructing publication metadata from workspace files.   |
-| Consumer repository | Allowed tags and source ancestry; required checks; protected environment; permissions; enrolled crates; smoke intent; optional binary inventory; release notes and promotion decision.                                                | Reimplementing the shared transport and report adapters for each release.                        |
+| Owner                           | Responsibilities                                                                                                                                                                                                                      | Excluded responsibilities                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Lading                          | Candidate schema and archives; workspace reconstruction; crate graph and order; Cargo upload metadata; complete-train survey; retained-byte upload; registry verification; strict command reports.                                    | GitHub API calls, OIDC exchange, workflow events, `GITHUB_OUTPUT`, and GitHub release promotion. |
+| shared-actions                  | Verified Lading installation; receipt creation and validation; exact artefact download; reusable preparation and verification; conditional authentication; structured outputs; GitHub asset reconciliation; workflow contract checks. | Duplicating registry classification or constructing publication metadata from workspace files.   |
+| shared-actions (fresh consumer) | The `fresh-consumer` action: consumer construction, resolution, build, canary execution, and its report (§5.7).                                                                                                                       | Choosing feature sets, writing canaries, or making the check required.                           |
+| Consumer repository             | Allowed tags and source ancestry; required checks; protected environment; permissions; enrolled crates; consumer declarations and canaries; optional binary inventory; release notes and promotion decision.                          | Reimplementing the shared transport and report adapters for each release.                        |
 
 _Table 3: Ownership boundary._
 
@@ -124,7 +127,8 @@ outputs; the finalizer needs both results.
 ```mermaid
 flowchart TD
     P["Prepare candidate"] --> A["Admit receipt"]
-    A --> U["Protected publisher"]
+    A --> C["Build candidate as fresh consumer"]
+    C --> U["Protected publisher"]
     U --> V["Verify registry"]
     U --> S["Build registry consumer"]
     V --> E["Admit release evidence"]
@@ -146,9 +150,10 @@ cycle.[^3]
 | ---------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Prepare                            | Shared reusable workflow                             | `contents: read`; source checkout and Cargo allowed; no OIDC, registry token, or repository write permission.                               |
 | Admit candidate / release evidence | Consumer workflow, using shared receipt validation   | Read-only artefact/source access; distinct caller jobs evaluate initial policy and final evidence. Extra check-read scope only if required. |
+| Fresh consumer (candidate)         | Separate job using the shared action                 | `contents: read`; Cargo builds candidate code; no OIDC, registry token, or write permission.                                                |
 | Publish                            | Consumer workflow, calling `publish-crates-io`       | Protected environment; `contents: read`, `actions: read`, `id-token: write`; trusted tooling and candidate data only.                       |
 | Verify registry                    | Shared reusable workflow                             | Artefact/source metadata read access; Lading read-only verification; no source build, OIDC, or registry credential.                         |
-| Consumer smoke                     | Separate job in the verification workflow            | Read access to the approved smoke fixture; Cargo allowed in a fresh workspace; no OIDC, registry token, or write permission.                |
+| Consumer smoke                     | Separate job in the verification workflow            | Read access to the admitted source declaration; Cargo allowed in a fresh workspace; no OIDC, registry token, or write permission.           |
 | Finalize                           | Consumer workflow, calling `finalize-crates-release` | `contents: write` and artefact read access; trusted GitHub adapter only; no OIDC or candidate execution.                                    |
 
 _Table 4: Job permission and execution boundaries._
@@ -421,9 +426,9 @@ helper, package build, caller-provided shell callback, or credential provider.
 ### 5.4. `verify-crates-release.yml`
 
 The workflow accepts the same candidate receipt and independent expected
-identity, the successful publisher result/evidence, and an approved consumer
-smoke profile. It returns distinct registry and consumer evidence receipts,
-plus a combined success result only after both jobs complete successfully.
+identity, and the successful publisher result/evidence. It returns distinct
+registry and consumer evidence receipts, plus a combined success result only
+after both jobs complete successfully.
 
 The registry job revalidates the handoff and invokes `lading candidate verify`
 without a registry credential. It independently observes each public archive,
@@ -433,19 +438,16 @@ candidate digest, expected source, verifier job/run/attempt, and supported
 report schema.
 
 The consumer job uses a different runner and no writable storage shared with
-the verifier. It obtains the caller-approved fixture at the admitted source
-commit, copies only that fixture into a fresh consumer workspace, and resolves
-exact released versions from crates.io. The profile declares MSRV, features,
-and the usage to compile or execute. It rejects local path dependencies,
-`[patch]` overrides, registry replacement, and a retained lockfile or cache
-that would bypass the intended registry resolution. Cargo may generate a fresh
-lockfile during the check, which the report retains as evidence.
+the verifier. It runs the fresh-consumer check (§5.7) with `source: registry`,
+for the exact released versions, at the admitted source commit's declaration.
+It applies no `[patch]`, registry replacement, retained lockfile, or restored
+build cache. Cargo generates a fresh lockfile, which the report retains as
+evidence.
 
-The shared runner accepts a declared profile and fixture location, not a shell
-string embedded in the candidate manifest. Consumer code may execute here
-because this job has no publishing authority. Its result demonstrates the
-selected usage and configuration, not the absence of all defects in the crate.
-The verifier's report remains available even if this build fails.
+Consumer code may execute here because this job has no publishing authority.
+Its result demonstrates the declared usage and configuration, not the absence
+of all defects in the crate. The verifier's report remains available even if
+this build fails.
 
 ### 5.5. `finalize-crates-release`
 
@@ -469,13 +471,13 @@ single producer job fixed by the approved profile (§4.2).
 
 Registry verification must come from the finalizer's current run attempt.
 Candidate and publisher evidence may come from earlier successful attempts;
-consumer evidence may do so only for the identical candidate, source, and smoke
-profile. GitHub preserves outputs from jobs omitted from a partial rerun.[^12]
-Rerunning a failed finalizer alone therefore refuses stale registry evidence.
-The operator reruns the registry-verification job and its dependent admission
-and finalization jobs. A full workflow rerun also works, but creates a new
-candidate receipt and requires new admission. Hosted qualification must cover
-these exact dependency edges and output-retention semantics.
+consumer evidence may do so only for the identical candidate, source, and
+consumer declaration. GitHub preserves outputs from jobs omitted from a partial
+rerun.[^12] Rerunning a failed finalizer alone therefore refuses stale registry
+evidence. The operator reruns the registry-verification job and its dependent
+admission and finalization jobs. A full workflow rerun also works, but creates
+a new candidate receipt and requires new admission. Hosted qualification must
+cover these exact dependency edges and output-retention semantics.
 
 Every GitHub release requires a `crates-release-identity.json` asset, even when
 its optional or binary asset inventory is empty. Its closed v1 object contains
@@ -548,11 +550,226 @@ same-run rerun cases. Remote environment protection, branch/tag rules, and
 per-crate enrolment remain operational evidence that static YAML analysis
 cannot establish.
 
+### 5.7. `fresh-consumer`
+
+A library's lockfile and resolver setting do not reach its consumers. A
+repository can therefore pass its minimum-version job while a new downstream
+workspace resolves a dependency that needs a newer compiler.
+[pgtestkit 0.9.0](https://github.com/leynos/pg-embed-setup-unpriv/issues/523)
+declares Rust 1.94, yet a resolver-2 consumer resolves `smallvec 2.0.0-rc.2`,
+which needs Rust 1.100. This design adds a second path beside the locked
+development build, and neither replaces the other
+([shared-actions #777](https://github.com/leynos/shared-actions/issues/777)).
+
+The action lives at `.github/actions/fresh-consumer`. Estate policy credits the
+check only to that full path, so no input may weaken it: there is no input for
+the toolchain, resolver, incompatible-version policy, feature selection, or
+canary. A failure is never repaired by pinning the library's lockfile, changing
+the consumer's resolver, or raising the declared version without an explicit
+owner decision. This check needs nothing from Lading and can ship before it.
+
+#### 5.7.1. One implementation, two callers
+
+The `source` input selects where the packages come from. Everything after that
+is one code path.
+
+- `workspace`: ordinary CI and the weekly run. The action packages the
+  checkout's publishable libraries with a Cargo release that the action pins.
+- `candidate`: release admission before upload. The action takes the exact
+  `.crate` files offered for publication and records each SHA-256 digest.
+- `registry`: after upload and in the weekly run. The action resolves exact
+  published versions from crates.io with no substitution.
+
+The other inputs locate things:
+
+| Input                 | Meaning                                             |
+| --------------------- | --------------------------------------------------- |
+| `source`              | `workspace` (default), `candidate`, or `registry`.  |
+| `manifest-path`       | Workspace manifest, for `workspace` and `registry`. |
+| `candidate-directory` | Directory of `.crate` files, for `candidate`.       |
+| `packages`            | For `registry`, `name` or `name@version` entries.   |
+| `report-path`         | Where to write the JSON report.                     |
+
+The outputs are `report-path` and `verdict`. Release admission is a second
+action, `.github/actions/fresh-consumer-admit`, with the required inputs
+`report-path` and `candidate-directory`, so that no input turns a check into a
+verification of an earlier one.
+
+#### 5.7.2. Declaration
+
+Each library declares its check in its own manifest, so that the declaration
+travels in the packaged, normalized manifest. Cargo 1.83.0 and 1.94.0 both
+preserve this table (observed 22 December 2026).
+
+```toml
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+run = true
+no-default-features = true
+dependencies = { clap = { version = "4", features = ["derive"] } }
+siblings = ["example-macros"]
+internal-features = [{ name = "loom-tests", reason = "test-only model checking" }]
+
+[[package.metadata.df12.consumer.feature-sets]]
+name = "diesel"
+features = ["diesel-support"]
+```
+
+- `canary` is a single Rust program with a `main` function that uses the
+  library's public API. It is read from the packaged archive, so it must be in
+  the package and always matches the version under test. A feature set may name
+  its own canary.
+- The canary is always built. It is run unless `run = false`, which suits
+  usage that needs a service the runner lacks.
+- Default features are always checked, and nothing turns that off.
+  `no-default-features` is required: `true` adds a build without default
+  features. Each feature set adds another build.
+- `dependencies` lists what the canary itself needs from crates.io. Path, Git,
+  alternative-registry, and release-set dependencies are refused.
+- `siblings` names other published packages of the same workspace that a real
+  consumer depends on directly, such as a macro crate. The action supplies the
+  version: the candidate archive in CI and at release, and the matching
+  published version in registry mode.
+- Every feature that enables an optional dependency must be in the default set,
+  in a declared feature set, or in `internal-features` with a non-empty reason.
+  An empty reason fails. The report lists every exclusion. A feature cannot be
+  both internal and in a feature set.
+- Unknown keys fail, so a misspelt key cannot narrow the check. The report
+  states every `run = false` and `no-default-features = false`.
+
+A library is a package with a library or procedural-macro target that does not
+set `publish = false` or `publish = []`. A `publish` list of registries counts
+as public, as an unset `publish` does. A public library with no table is a
+warning in ordinary CI and the weekly run, and a failure when that package is
+itself being released. A declared library with no `rust-version` always fails;
+the action does not guess a floor.
+
+The `registry` source and the weekly registry run look a version up on
+crates.io only when the package's `publish` setting permits crates.io: unset,
+or a list that names `crates-io`. A public library whose list excludes
+crates.io is reported as not checked there, because a crate of the same name on
+crates.io would be someone else's. A caller that names versions in `packages`
+chooses them itself.
+
+#### 5.7.3. Archives and substitution
+
+For `workspace` and `candidate` sources, the action unpacks the archives
+outside every workspace, commits them to a temporary Git repository, and
+generates one `[patch.crates-io]` entry for each release-set crate. This is the
+only substitution. Crates released together then resolve to each other's
+candidates, because Cargo has already rewritten their path dependencies into
+version requirements.
+
+A Git substitution matters. Cargo treats a path patch as local code and applies
+the crate's own lint levels to it, so a candidate can fail for a lint that no
+registry consumer would see. A Git dependency has its lints capped, as a
+registry dependency does (observed with Cargo 1.94.0).
+
+The action then checks the resolved graph, because Cargo only warns about an
+unused patch:
+
+- the package under check, and every other release-set package in the graph,
+  comes from the temporary repository;
+- the consumer's direct requirement is the exact candidate version;
+- every other non-local package comes from crates.io; and
+- the consumer contains no other `[patch]`, `[replace]`, or `[source]` entry.
+
+The report lists each substituted package with its version and archive digest.
+
+#### 5.7.4. Consumer, Cargo, and toolchain
+
+For each package and feature selection, the action creates a new workspace
+outside the repository, with no lockfile, an explicit `resolver = "2"`, and
+`resolver.incompatible-rust-versions = "allow"`. It runs Cargo from that
+directory, with its own `CARGO_HOME` and without inherited `CARGO_*`,
+`RUSTFLAGS`, compiler overrides, wrappers, or toolchain overrides.
+
+The exact `rust-version` in the packaged manifest selects the toolchain, and
+that toolchain's Cargo both resolves and builds. Cargo before 1.84 warns that
+it ignores the resolver setting and behaves as `allow`, which is what its users
+get. Cargo 1.84 and later honour the setting. An older Cargo that cannot read a
+manifest or index entry is a real consumer failure and is reported as one. The
+consumer rejects a canary that never names the library. Cargo before 1.100
+leaves this to the `unused_crate_dependencies` compiler lint, denied on the
+canary alone. Cargo 1.100 silences that lint and reports unused dependencies
+itself, so the consumer manifest also denies `unused_dependencies` under
+`[lints.cargo]`, and the build selects no target, which would switch Cargo's
+lint off (observed with Cargo 1.100.1). Neither lint can judge whether the use
+is meaningful; review does that.
+
+A resolver-3 control is resolved and reported for every check. It is the same
+consumer with `resolver = "3"` and
+`resolver.incompatible-rust-versions = "fallback"` in place of `allow`. It is
+built only when resolver 2 fails, to show whether the floor itself or the
+unconstrained graph is at fault. A floor older than 1.84 needs a newer Cargo to
+resolve the control; the floor toolchain still builds it. The control never
+changes the verdict.
+
+#### 5.7.5. Report and evidence
+
+The action writes a JSON report and a job summary. For each selection it
+records the toolchain, features, resolved packages, substitutions, exclusions,
+control result, and verdict. A failure names the offending crate, the Rust
+version that crate declares, and its dependency path, or states that it
+declares none.
+
+Release admission binds the report to the package, version, archive digest,
+feature selections, and toolchain. A report that differs in any of them is
+rejected. A missing or failed result blocks upload even when the locked build
+passes.
+
+The publisher also requires each archive digest in the admitted report to equal
+the digest that the admitted candidate manifest records for that archive, where
+that manifest matches the receipt's candidate digest (§4). A report for other
+bytes rejects the upload, on the retained-archive path as on any other.
+
+Until a retained-archive publisher uploads the checked bytes, the release job
+packages again immediately before upload, compares each SHA-256 digest with the
+checked one, and refuses to publish on a mismatch. Repeated packaging of the
+same source gave identical bytes locally, with one toolchain and directory and
+no version-control information. **This is unproven in CI until the pilot.**
+
+#### 5.7.6. When and where it runs
+
+Concordat credits the check under its `rust-consumer-compatibility` rules,
+FC-001 to FC-003: declaration, pull-request and weekly wiring, and release
+admission.
+
+- Every pull request. The action filters changes itself, so callers put no
+  `if:` on the step or job, and the job always reports and can later be
+  required. It skips the check only when it can tell that no manifest, feature,
+  toolchain file, Cargo configuration, packaging input, canary, or workflow
+  changed. When it cannot determine the change set, it runs the full check.
+  Release and weekly runs never skip.
+- Every release, before upload and again against the registry.
+- Weekly, for the packaged default branch and for the latest published version
+  of each declared library. A published version with no declaration or no
+  `rust-version` is reported as unchecked or failing respectively.
+
+A scheduled failure is tracked in one issue per repository. The issue is
+updated when the set of failures changes, is left alone when it does not, and
+is closed when every check passes. The reporter is a separate job with
+`issues: write`, and follows the lane marker proposed in
+[shared-actions #775](https://github.com/leynos/shared-actions/issues/775).
+
+The check runs on a free GitHub-hosted runner, in its own small job with
+`contents: read`. It is never part of the full CI or coverage jobs. An estimate
+of three to eight minutes covers one crate with two feature selections; the
+pilot measures it. No repository makes this check required without its owner's
+agreement, and none before 4 January 2027.
+
+The locked minimum-version build is the other path, for which
+[shared-actions #622](https://github.com/leynos/shared-actions/pull/622)
+proposes the `msrv-check` action. Neither action counts as the other. A
+consumer build that uses the minimum-version-aware resolver, such as an edition
+2024 fixture that declares `rust-version`, does not satisfy this section.
+
 ## 6. Lifecycle and failure handling
 
 | Observation or failure                                                             | Required next action                                                                                                                             |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Rehearsal candidate                                                                | Retain and report preparation/survey evidence; never enter the publisher or finalizer.                                                           |
+| Fresh-consumer check missing or failed for the candidate                           | Refuse upload. Correct the published constraints or ask the owner; never pin the library's lockfile.                                             |
 | Entire release set absent, or a verified mixture of absent and identical versions  | Complete metadata validation, authenticate once, and let Lading publish absent crates in dependency order.                                       |
 | Entire release set identical and not yanked                                        | Return successful `identical` without exchange; still require independent verification and consumer smoke.                                       |
 | Conflict, yank, indeterminate evidence, or incomplete report anywhere in the train | Refuse before exchange and before any new write. A successful survey process alone does not override refusal.                                    |
@@ -627,16 +844,17 @@ reuse precedents, not completed implementations. Lading's linked tasks are also
 proposed. Each provider must demonstrate the named capability before its
 consumer can pass acceptance.
 
-| Gap                                                                | Target and resolution owner                                                                           | Local delivery and upstream unblock condition                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Obligation             |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| G1: Unsettled cross-project contract                               | Lading and shared-actions maintainers agree ownership, schemas, and the supported profile.            | Local 1.1.1–1.1.2 consume [Lading 6.1.1](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#61-prepare-a-portable-candidate-with-explicit-provenance); final caller fixtures arrive through 6.6.1 at release qualification.                                                                                                                                                                                                                                                                                                                                     | R1, R5, R6; V1, V5, V6 |
-| G2: No candidate-capable locked installer                          | shared-actions supplies a verified runtime/wheel profile and isolated launcher.                       | Local 1.2.1–1.2.2 can develop against fixtures; production task 2.4.4 requires the actual distribution from [Lading 6.5.2](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#65-ship-an-installable-candidate-contract-alongside-the-existing-command).                                                                                                                                                                                                                                                                                                        | R2, R6; V2, V6         |
-| G3: No immutable preparation handoff                               | shared-actions retains candidates and reports, emits receipts, and validates GitHub provenance.       | Local 1.3.1–1.4.2 consume [Lading 6.1.5 and 6.1.2](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#61-prepare-a-portable-candidate-with-explicit-provenance). Preparation reaches source reconstruction through 6.1.3 and its 5.2.2 dependency.                                                                                                                                                                                                                                                                                                              | R1; V1                 |
-| G4: No source-free publisher or complete survey adapter            | shared-actions gates exchange and invokes Lading; Lading supplies semantics and recovery.             | Local 1.4.3 requires [Lading 6.2.3–6.2.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#62-survey-and-verify-candidates-without-release-credentials). Local 2.1.1–2.1.2 require [6.3.1 and 6.3.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#63-publish-one-retained-archive-without-executing-candidate-code); 2.1.3 requires [6.4.3–6.4.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#64-resume-an-ordered-release-train-after-partial-failure). | R1–R3; V1–V3           |
-| G5: No isolated verification handoff                               | shared-actions runs independent registry verification and consumer smoke; consumers own smoke intent. | Local 2.2.1–2.2.3 consume [Lading 6.2.3–6.2.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#62-survey-and-verify-candidates-without-release-credentials) and the local publisher result contract.                                                                                                                                                                                                                                                                                                                                                         | R4, R5; V4, V5         |
-| G6: Existing asset uploader has different reconciliation semantics | shared-actions supplies exact-inventory finalization under consumer authority.                        | Local 2.3.1–2.3.3 require local 2.2.3's complete evidence, transitively depending on Lading's strict report/verify capabilities.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | R4; V4                 |
-| G7: No qualified estate-wide release profile                       | shared-actions provides static contracts, hosted qualification, and release guidance.                 | Local 1.4.4 qualifies rehearsal; 2.4.1 extends the contracts. Local 2.4.2 requires [Lading 6.4.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#64-resume-an-ordered-release-train-after-partial-failure); release qualification 2.4.4 requires 6.5.2 and [6.6.1](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#66-adopt-the-contract-through-shared-github-orchestration).                                                                                                                               | R2, R5, R6; V2, V5, V6 |
-| G8: Callers still use local crate infrastructure                   | Wireframe and Netsuke maintainers migrate their respective release lanes.                             | Local 2.5.1 requires qualified shared release 2.4.4; 2.5.2 follows Wireframe. Completion supplies [Lading 6.6.3 and 6.6.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#66-adopt-the-contract-through-shared-github-orchestration).                                                                                                                                                                                                                                                                                                                       | R5, R6; V5, V6         |
+| Gap                                                                | Target and resolution owner                                                                                              | Local delivery and upstream unblock condition                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Obligation             |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| G1: Unsettled cross-project contract                               | Lading and shared-actions maintainers agree ownership, schemas, and the supported profile.                               | Local 1.1.1–1.1.2 consume [Lading 6.1.1](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#61-prepare-a-portable-candidate-with-explicit-provenance); final caller fixtures arrive through 6.6.1 at release qualification.                                                                                                                                                                                                                                                                                                                                     | R1, R5, R6; V1, V5, V6 |
+| G2: No candidate-capable locked installer                          | shared-actions supplies a verified runtime/wheel profile and isolated launcher.                                          | Local 1.2.1–1.2.2 can develop against fixtures; production task 2.4.4 requires the actual distribution from [Lading 6.5.2](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#65-ship-an-installable-candidate-contract-alongside-the-existing-command).                                                                                                                                                                                                                                                                                                        | R2, R6; V2, V6         |
+| G3: No immutable preparation handoff                               | shared-actions retains candidates and reports, emits receipts, and validates GitHub provenance.                          | Local 1.3.1–1.4.2 consume [Lading 6.1.5 and 6.1.2](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#61-prepare-a-portable-candidate-with-explicit-provenance). Preparation reaches source reconstruction through 6.1.3 and its 5.2.2 dependency.                                                                                                                                                                                                                                                                                                              | R1; V1                 |
+| G4: No source-free publisher or complete survey adapter            | shared-actions gates exchange and invokes Lading; Lading supplies semantics and recovery.                                | Local 1.4.3 requires [Lading 6.2.3–6.2.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#62-survey-and-verify-candidates-without-release-credentials). Local 2.1.1–2.1.2 require [6.3.1 and 6.3.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#63-publish-one-retained-archive-without-executing-candidate-code); 2.1.3 requires [6.4.3–6.4.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#64-resume-an-ordered-release-train-after-partial-failure). | R1–R3; V1–V3           |
+| G5: No isolated verification handoff                               | shared-actions runs independent registry verification and consumer smoke; consumers own their declarations and canaries. | Local 2.2.1–2.2.3 consume [Lading 6.2.3–6.2.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#62-survey-and-verify-candidates-without-release-credentials) and the local publisher result contract.                                                                                                                                                                                                                                                                                                                                                         | R4, R5; V4, V5         |
+| G6: Existing asset uploader has different reconciliation semantics | shared-actions supplies exact-inventory finalization under consumer authority.                                           | Local 2.3.1–2.3.3 require local 2.2.3's complete evidence, transitively depending on Lading's strict report/verify capabilities.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | R4; V4                 |
+| G7: No qualified estate-wide release profile                       | shared-actions provides static contracts, hosted qualification, and release guidance.                                    | Local 1.4.4 qualifies rehearsal; 2.4.1 extends the contracts. Local 2.4.2 requires [Lading 6.4.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#64-resume-an-ordered-release-train-after-partial-failure); release qualification 2.4.4 requires 6.5.2 and [6.6.1](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#66-adopt-the-contract-through-shared-github-orchestration).                                                                                                                               | R2, R5, R6; V2, V5, V6 |
+| G8: Callers still use local crate infrastructure                   | Wireframe and Netsuke maintainers migrate their respective release lanes.                                                | Local 2.5.1 requires qualified shared release 2.4.4; 2.5.2 follows Wireframe. Completion supplies [Lading 6.6.3 and 6.6.4](https://github.com/leynos/lading/blob/553dc062a1160bd26d570c0acaa844ef56c537b1/docs/roadmap.md#66-adopt-the-contract-through-shared-github-orchestration).                                                                                                                                                                                                                                                                                                                       | R5, R6; V5, V6         |
+| G9: Nothing resolves as a fresh consumer does                      | shared-actions supplies `fresh-consumer`; libraries declare tables and canaries.                                         | Local 1.5.1–1.5.4 need no Lading capability. Release admission with retained bytes additionally needs the publisher tasks in 2.1, and task 2.1.4 binds it.                                                                                                                                                                                                                                                                                                                                                                                                                                                  | R7; V7                 |
 
 _Table 7: Gaps, owners, dependency scopes, and acceptance links._
 
@@ -669,6 +887,7 @@ runtime obligations or approve the architecture.
 | V4: R4 promotes only matching, complete independent evidence.         | Enumerate job conclusions and report states through the actual finalization predicate. Exercise GitHub create/upload/retry boundaries, verifying that missing assets resume and mismatched assets never overwrite.                                                                           | Include successful `published` and `identical` paths; seed a stale tag, failed smoke, truncated report, wrong candidate at the same commit, old-attempt registry evidence, and skipped publisher. Confirm consumer-job writes cannot alter the verifier artefact. Remote changes after the final check remain an external race.     |
 | V5: R5 supports distinct library and application policies.            | Run positive caller fixtures for Wireframe and Netsuke through the workflow checker and hosted rehearsal path. Reject permission, trigger, environment, pin, and finalization mutations while allowing optional binary gates.                                                                | A library fixture succeeds with no binary inventory. The application fixture retains pre-promotion binary checks and post-promotion public-URL smoke. Static fixtures cannot demonstrate the actual remote environment or crate-owner settings.                                                                                     |
 | V6: R6 qualifies the exact installed tool and action contract.        | Install the reviewed distribution on a clean qualified target, run candidate/report compatibility fixtures, and retain runtime/wheel/action digests and hosted qualification results. Action release acceptance requires the actual Lading 6.5.2 distribution and 6.6.1 caller fixtures.     | An old candidate-incapable beta, missing wheel, tampered cache, changed launcher, or unknown schema must fail. Qualification covers the recorded target and tool versions only; pin or upstream contract changes invalidate the affected evidence.                                                                                  |
+| V7: R7 finds a floor violation that a resolver-2 consumer would meet. | Run the action against a synthetic registry whose newest dependency version needs a newer compiler than the candidate declares. Require failure that names that dependency, and success once the candidate's constraint excludes it.                                                         | The resolver-3 control passes on the failing case. Seed an unused patch, a missing sibling, an undeclared optional feature, an empty exclusion reason, and a mismatched digest. Only the tests may replace the registry. The live registry can still differ tomorrow; the weekly run bounds that.                                   |
 
 _Table 8: Verification methods, non-vacuity checks, and evidence limits._
 

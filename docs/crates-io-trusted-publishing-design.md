@@ -630,10 +630,13 @@ features = ["diesel-support"]
   consumer depends on directly, such as a macro crate. The action supplies the
   version: the candidate archive in CI and at release, and the matching
   published version in registry mode.
-- Every feature that enables an optional dependency must be in the default set,
-  in a declared feature set, or in `internal-features` with a non-empty reason.
-  An empty reason fails. The report lists every exclusion. A feature cannot be
-  both internal and in a feature set.
+- Every feature that enables an optional dependency, and every feature that
+  holds `dep/feature` or `dep?/feature`, must be in the default set, in a
+  declared feature set, or in `internal-features` with a non-empty reason. A
+  feature reached through a checked feature or the default set counts as
+  checked. A dependency's feature can bring in optional dependencies that the
+  library's own manifest does not show. An empty reason fails. The report lists
+  every exclusion. A feature cannot be both internal and in a feature set.
 - Unknown keys fail, so a misspelt key cannot narrow the check. The report
   states every `run = false` and `no-default-features = false`.
 

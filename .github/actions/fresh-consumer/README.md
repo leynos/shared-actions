@@ -28,13 +28,14 @@ features = ["diesel-support"]      # may also set default-features, canary
 ```
 
 `canary` and `no-default-features` are required. Default features are always
-checked. Every feature that enables an optional dependency must be in the
+checked. Every feature that enables an optional dependency, and every feature
+that holds `dependency/feature` or `dependency?/feature`, must be in the
 default features, in a feature set, or in `internal-features` with a reason,
-and not in both of the last two. A feature set names the library's own
-features; to check `dependency/feature`, give the library a feature that
-enables it. Unknown keys fail. The canary must use the library and each
-sibling: an unused dependency fails the build, and the canary cannot allow the
-lint away.
+and not in both of the last two. A feature reached through one of those counts
+as checked. A feature set names the library's own features; to check
+`dependency/feature`, give the library a feature that enables it. Unknown keys
+fail. The canary must use the library and each sibling: an unused dependency
+fails the build, and the canary cannot allow the lint away.
 
 ## Inputs
 

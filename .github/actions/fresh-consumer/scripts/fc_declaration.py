@@ -178,6 +178,30 @@ def optional_features(package: Package) -> set[str]:
     }
 
 
+def dependency_feature_holders(package: Package) -> set[str]:
+    """Return the features that name a feature of a dependency.
+
+    `dep/feature` and `dep?/feature` change what a consumer compiles, and may
+    bring in the dependency's own optional dependencies, which this package's
+    manifest does not show.
+
+    Parameters
+    ----------
+    package:
+        The package.
+
+    Returns
+    -------
+    set[str]
+        Feature names, other than ``default``.
+    """
+    return {
+        name
+        for name, entries in package.features.items()
+        if name != "default" and any("/" in entry for entry in entries)
+    }
+
+
 def _require_known(
     wanted: tuple[str, ...], features: cabc.Collection[str], where: str
 ) -> None:
@@ -300,16 +324,25 @@ def _read(package: Package) -> Declaration:
     return Declaration(selections, dependencies, siblings, exclusions)
 
 
+def _uncovered(package: Package, name: str) -> str:
+    """Name an unchecked feature, what it enables and the set that checks it."""
+    enables = ", ".join(package.features[name])
+    line = f'{{ name = "{name}", features = ["{name}"] }}'
+    return f"{name} (enables {enables}): add {line} to feature-sets"
+
+
 def _require_coverage(package: Package, declaration: Declaration) -> None:
-    """Require every optional dependency's feature to be checked or excluded."""
+    """Require features that reach into dependencies to be checked or excluded."""
     wanted = ["default", *(f for s in declaration.selections for f in s.features)]
     covered = _closure(package.features, wanted)
     covered.update(name for name, _ in declaration.exclusions)
-    missing = sorted(optional_features(package) - covered)
+    required = optional_features(package) | dependency_feature_holders(package)
+    missing = [_uncovered(package, name) for name in sorted(required - covered)]
     _require(
         not missing,
-        "these features enable optional dependencies and are in no checked "
-        f"selection or exclusion: {', '.join(missing)}",
+        "these features enable optional dependencies or dependency features and "
+        f"are in no checked selection or exclusion: {'; '.join(missing)}; or list "
+        'one in internal-features as { name = "...", reason = "..." }',
     )
 
 
@@ -330,7 +363,8 @@ def parse_declaration(package: Package) -> Declaration | None:
     ------
     FreshConsumerError
         If the table is malformed, or a feature that enables an optional
-        dependency is neither checked nor excluded with a reason.
+        dependency or a dependency's feature is neither checked nor excluded
+        with a reason.
     """
     if package.consumer is None:
         return None

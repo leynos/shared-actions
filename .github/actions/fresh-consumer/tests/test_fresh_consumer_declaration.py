@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import typing as typ
 from pathlib import Path
@@ -42,6 +43,11 @@ def _package(table: object, **features: list[str]) -> Package:
             ],
         }
     )
+
+
+def _named(error: FreshConsumerError) -> list[str]:
+    """Return the features a coverage refusal names."""
+    return re.findall(r'add \{ name = "([^"]+)"', str(error))
 
 
 def _sets(*features: str, **extra: object) -> dict[str, object]:
@@ -96,8 +102,10 @@ def test_an_unchecked_optional_dependency_feature_fails(
     named:
         The features the refusal must name.
     """
-    with pytest.raises(FreshConsumerError, match=f"exclusion: {named}$"):
+    with pytest.raises(FreshConsumerError) as refused:
         parse_declaration(_package(table, **features))
+
+    assert _named(refused.value) == named.split(", "), refused.value
 
 
 def test_an_exclusion_with_a_reason_is_accepted_and_recorded() -> None:
@@ -285,13 +293,68 @@ def test_a_weak_dependency_feature_covers_nothing() -> None:
     """`pq?/tls` does not turn the dependency on."""
     package = _package(_sets("weak", "json"), weak=["pq?/tls"])
 
-    with pytest.raises(FreshConsumerError, match=r"exclusion: pq$"):
+    with pytest.raises(FreshConsumerError) as refused:
         parse_declaration(package)
+
+    assert _named(refused.value) == ["pq"], refused.value
 
 
 def test_an_internal_feature_does_not_cover_what_it_enables() -> None:
     """Excluding a feature excuses that name only."""
     table = _sets("json", **{"internal-features": [{"name": "full", "reason": "x"}]})
 
-    with pytest.raises(FreshConsumerError, match=r"exclusion: pq$"):
+    with pytest.raises(FreshConsumerError) as refused:
         parse_declaration(_package(table, full=["pq"]))
+
+    assert _named(refused.value) == ["pq"], refused.value
+
+
+_YAML = {"yaml": ["lib-macros/yaml"]}
+
+
+@pytest.mark.parametrize("entry", ["lib-macros/yaml", "lib-macros?/yaml"])
+def test_an_unchecked_dependency_feature_says_what_to_add(entry: str) -> None:
+    """The dependency's own optional dependencies are invisible from here.
+
+    Parameters
+    ----------
+    entry:
+        The strong or the weak form.
+    """
+    with pytest.raises(FreshConsumerError) as refused:
+        parse_declaration(_package(_sets("pq", "json"), yaml=[entry]))
+
+    message = str(refused.value)
+    assert f"yaml (enables {entry})" in message, message
+    assert 'add { name = "yaml", features = ["yaml"] } to feature-sets' in message, (
+        message
+    )
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        _sets("pq", "json", "yaml"),
+        _sets("pq", "json", **{"internal-features": [{"name": "yaml", "reason": "x"}]}),
+        _sets("pq", "json", "full"),
+    ],
+    ids=["checked", "excluded-with-a-reason", "through-a-checked-feature"],
+)
+def test_a_dependency_feature_that_is_accounted_for_passes(table: object) -> None:
+    """Checking, excluding or reaching the feature all count.
+
+    Parameters
+    ----------
+    table:
+        The declaration.
+    """
+    package = _package(table, full=["yaml"], **_YAML)
+
+    assert parse_declaration(package) is not None, "yaml is accounted for"
+
+
+def test_the_default_features_account_for_what_they_reach() -> None:
+    """The default selection is always built."""
+    package = _package(_sets("pq", "json"), default=["yaml"], **_YAML)
+
+    assert parse_declaration(package) is not None, "yaml is built by default"

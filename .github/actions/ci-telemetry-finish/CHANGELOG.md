@@ -24,3 +24,5 @@ this file.
   `thresholds`. A breach on a push to the default branch prints a `::warning::`
   and never fails the job. The fields are additive to schema 1 and null when no
   snapshot is supplied.
+- A failure while reporting the record is one warning and exit 0, never a
+  failed job.

@@ -344,15 +344,22 @@ def emit(
         print(f"::warning title=ci-telemetry::outputs not written: {exc}")
 
 
-def main() -> int:
-    """Finish the job's telemetry; always exits 0."""
-    directory = state_dir()
+def _report(directory: Path, env: typ.Mapping[str, str]) -> None:
+    """Build the record, or a degraded one saying why not, and emit it."""
     try:
-        record = finish(directory, os.environ)
+        record = finish(directory, env)
     except Exception as exc:  # noqa: BLE001 - telemetry must never fail a job
         print(f"::warning title=ci-telemetry::telemetry failed: {exc!r}")
-        record = degraded_record(os.environ, exc)
-    emit(record, directory, os.environ)
+        record = degraded_record(env, exc)
+    emit(record, directory, env)
+
+
+def main() -> int:
+    """Finish the job's telemetry; always exits 0."""
+    try:
+        _report(state_dir(), os.environ)
+    except Exception as exc:  # noqa: BLE001 - telemetry must never fail a job
+        print(f"::warning title=ci-telemetry::record not reported: {exc!r}")
     return 0
 
 

@@ -32,4 +32,5 @@ runs:
           echo "::warning title=ci-telemetry::no Python on PATH; telemetry is off for this job"
           exit 0
         fi
-        "${py}" "${CT_SAMPLER}" start
+        "${py}" "${CT_SAMPLER}" start ||
+          echo "::warning title=ci-telemetry::sampler did not start: ${py} exited $?"

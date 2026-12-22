@@ -208,15 +208,23 @@ def test_load_really_runs_and_exits_zero() -> None:
 
 
 def _run_fragment(
-    action: Path, tmp_path: Path, env: dict[str, str], *, python: str | None
+    action: Path,
+    tmp_path: Path,
+    env: dict[str, str],
+    *,
+    python: str | None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the action's single step with a PATH holding only *python*, if any."""
+    """Run the action's single step with a PATH holding only *python*, if any.
+
+    The stub interpreter exits with ``STUB_STATUS`` from *env*, or 0.
+    """
     step = yaml.safe_load(action.read_text(encoding="utf-8"))["runs"]["steps"][0]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     if python is not None:
         stub = bin_dir / python
-        stub.write_text(f'#!/bin/sh\necho "$@" > "{tmp_path}/args"\n', encoding="utf-8")
+        script = f'#!/bin/sh\necho "$@" > "{tmp_path}/args"\nexit ${{STUB_STATUS:-0}}\n'
+        stub.write_text(script, encoding="utf-8")
         stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     return subprocess.run(  # noqa: S603,TID251 - exercise the bash fragment.
         [shutil.which("bash") or "bash", "-c", step["run"]],
@@ -260,6 +268,17 @@ class TestManifestFragments:
         args = (tmp_path / "args").read_text(encoding="utf-8").split()
         assert args[0] == "the-script.py"
         assert args[1:] == (["start"] if action == START_ACTION else [])
+
+    def test_a_failing_interpreter_is_a_warning_not_a_failure(
+        self, action: Path, variable: str, tmp_path: Path
+    ) -> None:
+        """A script that dies before it can catch anything does not fail the step."""
+        env = {variable: "x.py", "STUB_STATUS": "1"}
+        done = _run_fragment(action, tmp_path, env, python="python3")
+        assert done.returncode == 0, done.stderr
+        warnings = [ln for ln in done.stdout.splitlines() if "::warning" in ln]
+        assert len(warnings) == 1, done.stdout
+        assert "exited 1" in warnings[0], "the warning must name the failure"
 
 
 def test_start_declares_its_inputs_with_defaults() -> None:

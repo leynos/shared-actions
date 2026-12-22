@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from ci_telemetry_support import FIXTURES, SCRIPTS, START_SCRIPT, finish, load
@@ -365,3 +366,60 @@ def test_console_and_markdown_summaries_show_the_sccache_rows(
     text = target.read_text(encoding="utf-8")
     for measure, value in SCCACHE_ROWS:
         assert f"| {measure} | {value} |" in text
+
+
+def _warnings(output: str) -> list[str]:
+    """Return the warning annotations in *output*."""
+    return [ln for ln in output.splitlines() if ln.startswith("::warning")]
+
+
+def test_start_exits_zero_with_one_warning_on_an_unwritable_state_directory(
+    blocked_state: Path,
+) -> None:
+    """A state directory start cannot write costs a warning, not the job."""
+    done = _run(START_SCRIPT, blocked_state)
+    assert done.returncode == 0, f"start failed: {done.stderr}"
+    assert len(_warnings(done.stdout)) == 1, f"one warning expected: {done.stdout}"
+    assert "Traceback" not in done.stderr, done.stderr
+
+
+def test_finish_exits_zero_on_an_unwritable_state_directory(
+    blocked_state: Path,
+) -> None:
+    """Finish still prints one record when it can neither read nor write state."""
+    done = _run(SCRIPTS / "finish.py", blocked_state)
+    assert done.returncode == 0, f"finish failed: {done.stderr}"
+    assert done.stdout.count(MARKER) == 1, f"one record expected: {done.stdout}"
+    assert "Traceback" not in done.stderr, done.stderr
+
+
+@pytest.mark.parametrize(
+    "written",
+    [(), ("meta.json",), ("meta.json", "samples.tsv")],
+    ids=["nothing", "meta-only", "no-pid"],
+)
+def test_finish_copes_with_what_a_failed_start_left_behind(
+    tmp_path: Path, written: tuple[str, ...]
+) -> None:
+    """A missing state file degrades the record and never fails the job."""
+    directory = tmp_path / "ci-telemetry"
+    directory.mkdir()
+    for name in written:
+        body = json.dumps(META) if name == "meta.json" else ""
+        (directory / name).write_text(body, encoding="utf-8")
+    done = _run(SCRIPTS / "finish.py", tmp_path)
+    assert done.returncode == 0, f"finish failed: {done.stderr}"
+    assert done.stdout.count(MARKER) == 1, f"one record expected: {done.stdout}"
+    assert "Traceback" not in done.stderr, done.stderr
+
+
+def test_a_failure_while_reporting_is_one_warning_and_exit_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An error after the record is built does not fail the job either."""
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    with mock.patch.object(F, "emit", side_effect=ValueError("boom")):
+        assert F.main() == 0, "a reporting failure must not fail the job"
+    out = capsys.readouterr().out
+    (warning,) = _warnings(out)
+    assert "boom" in warning, f"the warning must name the error: {out}"

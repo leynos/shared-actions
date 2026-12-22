@@ -264,7 +264,15 @@ def start(interval: int, disk_path: str) -> int:
     child = _spawn_loop(interval)
     if child is None:
         return 0
-    (directory / "sampler.pid").write_text(f"{child.pid}\n", encoding="utf-8")
+    try:
+        (directory / "sampler.pid").write_text(f"{child.pid}\n", encoding="utf-8")
+    except OSError:
+        # Without its PID, finish could never stop the loop. SIGKILL, because
+        # the child may have inherited an ignored SIGTERM and the wait below
+        # has no bound; the loop writes whole lines, so nothing is half-written.
+        child.kill()
+        child.wait()
+        raise
     print(
         f"ci-telemetry: {kind} sampler started, pid {child.pid}, "
         f"interval {interval}s, state {directory}"
@@ -292,11 +300,20 @@ def _interval() -> int:
 
 
 def main(argv: list[str]) -> int:
-    """Run the ``start`` or ``run`` command."""
+    """Run the ``start`` or ``run`` command.
+
+    ``start`` always exits 0: whatever goes wrong while it sets up (the state
+    directory, a file, the sampling process) is one warning, and the finish
+    action copes with what is left.
+    """
     command = argv[1] if len(argv) > 1 else ""
     disk_path = os.environ.get("CT_DISK_PATH") or "."
     if command == "start":
-        return start(_interval(), disk_path)
+        try:
+            return start(_interval(), disk_path)
+        except Exception as exc:  # noqa: BLE001 - telemetry must never fail a job
+            print(f"::warning title=ci-telemetry::sampler did not start: {exc!r}")
+            return 0
     if command == "run":
         run_loop(_interval(), disk_path)
         return 0

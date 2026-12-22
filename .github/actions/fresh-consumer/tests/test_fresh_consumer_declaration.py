@@ -358,3 +358,17 @@ def test_the_default_features_account_for_what_they_reach() -> None:
     package = _package(_sets("pq", "json"), default=["yaml"], **_YAML)
 
     assert parse_declaration(package) is not None, "yaml is built by default"
+
+
+def test_a_slash_entry_on_a_required_dependency_reaches_no_feature() -> None:
+    """`lib-macros/derive` does not turn on a feature called `lib-macros`."""
+    package = _package(
+        _sets("json"),
+        default=["lib-macros/derive"],
+        **{"lib-macros": ["dep:pq"]},
+    )
+
+    with pytest.raises(FreshConsumerError) as refused:
+        parse_declaration(package)
+
+    assert _named(refused.value) == ["lib-macros", "pq"], refused.value

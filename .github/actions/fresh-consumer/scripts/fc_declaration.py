@@ -123,23 +123,29 @@ def _dependency(name: str, value: object) -> str:
     return "{ " + ", ".join(fields) + " }"
 
 
-def _closure(
-    features: cabc.Mapping[str, cabc.Sequence[str]], roots: cabc.Iterable[str]
-) -> set[str]:
+def _optional_dependencies(package: Package) -> set[str]:
+    """Return the names by which the package's optional dependencies are known."""
+    return {d.alias for d in package.dependencies if d.optional}
+
+
+def _closure(package: Package, roots: cabc.Iterable[str]) -> set[str]:
     """Return every feature that enabling *roots* turns on.
 
-    `x/f` turns on dependency `x`, and with it the feature `x` where there is
-    one. The weak form `x?/f` turns nothing on.
+    As in Cargo, `x/f` turns on the feature `x` only when `x` is an optional
+    dependency; for a required one it sets the dependency's feature and nothing
+    else. The weak form `x?/f` turns nothing on.
     """
+    features = package.features
+    optional = _optional_dependencies(package)
     seen: set[str] = set()
     pending = list(roots)
     while pending:
-        entry = pending.pop()
-        head, slash, _ = entry.partition("/")
-        name = head if slash else entry
-        if name in features and name not in seen:
-            seen.add(name)
-            pending.extend(features[name])
+        head, slash, _ = pending.pop().partition("/")
+        if slash and head not in optional:
+            continue
+        if head in features and head not in seen:
+            seen.add(head)
+            pending.extend(features[head])
     return seen
 
 
@@ -165,7 +171,7 @@ def optional_features(package: Package) -> set[str]:
         Feature names, other than ``default``.
     """
     features = package.features
-    optional = {d.alias for d in package.dependencies if d.optional}
+    optional = _optional_dependencies(package)
     direct = {
         name
         for name, entries in features.items()
@@ -174,7 +180,7 @@ def optional_features(package: Package) -> set[str]:
     return {
         name
         for name in features
-        if name != "default" and direct.intersection(_closure(features, [name]))
+        if name != "default" and direct.intersection(_closure(package, [name]))
     }
 
 
@@ -334,7 +340,7 @@ def _uncovered(package: Package, name: str) -> str:
 def _require_coverage(package: Package, declaration: Declaration) -> None:
     """Require features that reach into dependencies to be checked or excluded."""
     wanted = ["default", *(f for s in declaration.selections for f in s.features)]
-    covered = _closure(package.features, wanted)
+    covered = _closure(package, wanted)
     covered.update(name for name, _ in declaration.exclusions)
     required = optional_features(package) | dependency_feature_holders(package)
     missing = [_uncovered(package, name) for name in sorted(required - covered)]

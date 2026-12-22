@@ -280,12 +280,28 @@ class _ConditionParser:
 
     def _parse_and(self) -> object:
         """Parse an ``&&`` expression."""
-        value = self._parse_unary()
+        value = self._parse_comparison()
         while self._accept("operator", "&&"):
-            right = self._parse_unary()
+            right = self._parse_comparison()
             if _truthy(value):
                 value = right
         return value
+
+    def _parse_comparison(self) -> object:
+        """Parse an ``==`` or ``!=`` comparison.
+
+        The operands are unary expressions, not primaries, because GitHub
+        applies ``!`` before ``==``: ``!inputs.flag == 'false'`` negates the
+        operand and then compares it, while ``!(inputs.flag == 'false')``
+        negates the comparison through the grouped primary.
+        """
+        left = self._parse_unary()
+        comparison = self._peek()
+        if comparison not in {("operator", "=="), ("operator", "!=")}:
+            return left
+        self._index += 1
+        right = self._parse_unary()
+        return left == right if comparison[1] == "==" else left != right
 
     def _parse_unary(self) -> object:
         """Parse a unary ``!`` or a primary expression."""
@@ -294,7 +310,7 @@ class _ConditionParser:
         return self._parse_primary()
 
     def _parse_primary(self) -> object:
-        """Parse a group, status function, or comparison."""
+        """Parse a group, status function, or operand."""
         if self._accept("operator", "("):
             value = self._parse_or()
             self._expect("operator", ")")
@@ -305,16 +321,7 @@ class _ConditionParser:
         kind, text = token
         if kind == "name" and self._peek(1) == ("operator", "("):
             return self._parse_function(text)
-        left = self._operand(token)
-        comparison = self._peek()
-        if comparison in {("operator", "=="), ("operator", "!=")}:
-            self._index += 1
-            right_token = self._peek()
-            if right_token is None:
-                self._unsupported()
-            right = self._operand(right_token)
-            return left == right if comparison[1] == "==" else left != right
-        return left
+        return self._operand(token)
 
     def _parse_function(self, name: str) -> object:
         """Parse a status function call."""

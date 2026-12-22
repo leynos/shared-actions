@@ -140,40 +140,52 @@ def _closure(features: Json, roots: typ.Iterable[str]) -> set[str]:
     return seen
 
 
-def optional_features(package: Json) -> set[str]:
-    """Return the features whose selection enables an optional dependency."""
-    features = package["features"]
-    optional = {
+def _optional_dependencies(package: Json) -> set[str]:
+    """Return the names by which features refer to optional dependencies."""
+    return {
         dependency.get("rename") or dependency["name"]
         for dependency in package["dependencies"]
         if dependency["optional"]
     }
 
-    def enables(entry: str) -> bool:
-        """Return whether one feature entry turns an optional dependency on."""
-        if entry.startswith("dep:"):
-            return True
-        head, slash, _ = entry.partition("/")
-        return bool(slash) and head in optional
 
+def _turns_on(entry: str, optional: set[str]) -> bool:
+    """Return whether one feature entry turns an optional dependency on."""
+    if entry.startswith("dep:"):
+        return True
+    head, slash, _ = entry.partition("/")
+    return bool(slash) and head in optional
+
+
+def optional_features(package: Json) -> set[str]:
+    """Return the features whose selection enables an optional dependency."""
+    features = package["features"]
+    optional = _optional_dependencies(package)
+    direct = {
+        name
+        for name, entries in features.items()
+        if any(_turns_on(entry, optional) for entry in entries)
+    }
     return {
         name
         for name in features
-        if name != "default"
-        and any(enables(e) for f in _closure(features, [name]) for e in features[f])
+        if name != "default" and direct.intersection(_closure(features, [name]))
     }
 
 
-def _selection(
-    entry: Json, name: str, table: Json, features: Json, where: str
-) -> Selection:
-    """Return one declared feature set as a selection."""
-    wanted = _strings(entry.get("features", []), f"{where}.features")
+def _require_known(wanted: tuple[str, ...], features: Json, where: str) -> None:
+    """Refuse a selection that names no feature, or one that does not exist."""
     _require(wanted, f"{where}.features must name at least one feature")
     unknown = sorted(f for f in wanted if "/" not in f and f not in features)
     _require(not unknown, f"{where} names unknown features: {', '.join(unknown)}")
+
+
+def _selection(entry: Json, table: Json, features: Json, where: str) -> Selection:
+    """Return one declared feature set as a selection."""
+    wanted = _strings(entry.get("features", []), f"{where}.features")
+    _require_known(wanted, features, where)
     return Selection(
-        name=name,
+        name=_string(entry.get("name"), f"{where}.name"),
         features=wanted,
         default_features=_boolean(
             entry.get("default-features", True), f"{where}.default-features"
@@ -183,8 +195,8 @@ def _selection(
     )
 
 
-def _selections(table: Json, features: Json) -> tuple[Selection, ...]:
-    """Return the default, no-default and declared selections."""
+def _standard_selections(table: Json) -> list[Selection]:
+    """Return the default selection and, where declared, the one without it."""
     canary = _string(table.get("canary"), "canary")
     run = _boolean(table.get("run", True), "run")
     selections = [
@@ -200,17 +212,22 @@ def _selections(table: Json, features: Json) -> tuple[Selection, ...]:
                 run=run,
             )
         )
+    return selections
+
+
+def _selections(table: Json, features: Json) -> tuple[Selection, ...]:
+    """Return the default, no-default and declared selections."""
+    selections = _standard_selections(table)
     entries = table.get("feature-sets", [])
     _require(isinstance(entries, list), "feature-sets must be an array of tables")
     for index, raw in enumerate(entries):
         where = f"feature-sets[{index}]"
-        entry = _keys(raw, _SET_KEYS, where)
-        name = _string(entry.get("name"), f"{where}.name")
+        selection = _selection(_keys(raw, _SET_KEYS, where), table, features, where)
         _require(
-            name not in {s.name for s in selections},
-            f"{where} repeats the name {name!r}",
+            selection.name not in {s.name for s in selections},
+            f"{where} repeats the name {selection.name!r}",
         )
-        selections.append(_selection(entry, name, table, features, where))
+        selections.append(selection)
     return tuple(selections)
 
 
@@ -229,6 +246,60 @@ def _exclusions(table: Json, features: Json) -> tuple[tuple[str, str], ...]:
     return tuple(exclusions)
 
 
+def _dependencies(table: Json) -> tuple[tuple[str, str], ...]:
+    """Return the canary's own dependencies."""
+    extra = table.get("dependencies", {})
+    _require(isinstance(extra, dict), "dependencies must be a table")
+    return tuple((name, _dependency(name, value)) for name, value in extra.items())
+
+
+def _siblings(
+    table: Json, package: str, dependencies: tuple[tuple[str, str], ...]
+) -> tuple[str, ...]:
+    """Return the packages a consumer names beside this one."""
+    siblings = _strings(table.get("siblings", []), "siblings")
+    _require(package not in siblings, "a package is not its own sibling")
+    _require(len(set(siblings)) == len(siblings), "siblings repeats a name")
+    twice = sorted(set(siblings).intersection(name for name, _ in dependencies))
+    _require(not twice, f"a sibling is also a dependency: {', '.join(twice)}")
+    return siblings
+
+
+def _require_one_fate(
+    selections: tuple[Selection, ...], exclusions: tuple[tuple[str, str], ...]
+) -> None:
+    """Refuse a feature that is both checked and excluded."""
+    checked = {f for s in selections for f in s.features}
+    both = sorted(checked.intersection(name for name, _ in exclusions))
+    _require(not both, f"both checked and internal: {', '.join(both)}")
+
+
+def _read(raw: object, package: Json) -> Declaration:
+    """Return the declaration that the table *raw* makes."""
+    features = package["features"]
+    table = _keys(raw, _TABLE_KEYS, "the table")
+    selections = _selections(table, features)
+    exclusions = _exclusions(table, features)
+    _require_one_fate(selections, exclusions)
+    dependencies = _dependencies(table)
+    siblings = _siblings(table, package["name"], dependencies)
+    return Declaration(selections, dependencies, siblings, exclusions)
+
+
+def _require_coverage(package: Json, declaration: Declaration) -> None:
+    """Require every optional dependency's feature to be checked or excluded."""
+    features = package["features"]
+    wanted = ["default", *(f for s in declaration.selections for f in s.features)]
+    covered = _closure(features, wanted)
+    covered.update(name for name, _ in declaration.exclusions)
+    missing = sorted(optional_features(package) - covered)
+    _require(
+        not missing,
+        "these features enable optional dependencies and are in no checked "
+        f"selection or exclusion: {', '.join(missing)}",
+    )
+
+
 def parse_declaration(package: Json) -> Declaration | None:
     """Return the check *package* declares, or ``None`` when it declares none.
 
@@ -240,7 +311,7 @@ def parse_declaration(package: Json) -> Declaration | None:
     Returns
     -------
     Declaration | None
-        The selections, extra canary dependencies and exclusions.
+        The selections, extra canary dependencies, siblings and exclusions.
 
     Raises
     ------
@@ -251,36 +322,10 @@ def parse_declaration(package: Json) -> Declaration | None:
     raw = ((package.get("metadata") or {}).get("df12") or {}).get("consumer")
     if raw is None:
         return None
-    where = f"{package['name']}: package.metadata.df12.consumer"
-    features = package["features"]
     try:
-        table = _keys(raw, _TABLE_KEYS, "the table")
-        selections = _selections(table, features)
-        exclusions = _exclusions(table, features)
-        checked = {f for s in selections for f in s.features}
-        both = sorted(checked.intersection(name for name, _ in exclusions))
-        _require(not both, f"both checked and internal: {', '.join(both)}")
-        siblings = _strings(table.get("siblings", []), "siblings")
-        _require(package["name"] not in siblings, "a package is not its own sibling")
-        _require(len(set(siblings)) == len(siblings), "siblings repeats a name")
-        extra = table.get("dependencies", {})
-        _require(isinstance(extra, dict), "dependencies must be a table")
-        dependencies = tuple(
-            (name, _dependency(name, value)) for name, value in extra.items()
-        )
-        twice = sorted(set(siblings).intersection(extra))
-        _require(not twice, f"a sibling is also a dependency: {', '.join(twice)}")
+        declaration = _read(raw, package)
+        _require_coverage(package, declaration)
     except FreshConsumerError as error:
-        message = f"{where}: {error}"
+        message = f"{package['name']}: package.metadata.df12.consumer: {error}"
         raise FreshConsumerError(message) from None
-    covered = _closure(features, ["default"])
-    for selection in selections:
-        covered |= _closure(features, selection.features)
-    covered |= {name for name, _ in exclusions}
-    missing = sorted(optional_features(package) - covered)
-    _require(
-        not missing,
-        f"{where}: these features enable optional dependencies and are in no "
-        f"checked selection or exclusion: {', '.join(missing)}",
-    )
-    return Declaration(selections, dependencies, siblings, exclusions)
+    return declaration

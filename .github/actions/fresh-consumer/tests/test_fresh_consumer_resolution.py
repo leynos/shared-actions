@@ -22,14 +22,17 @@ from fc_archives import (
     workspace_packages,
 )
 from fc_check import Request, check
-from fc_consumer import Subject, check_graph, offenders, resolve, write_consumer
+from fc_consumer import resolve
 from fc_declaration import parse_declaration
 from fc_fixtures import TOO_NEW, build_fixture, host_toolchain
+from fc_graph import check_graph, offenders
+from fc_manifest import AS_CONSUMER, CONTROL, Subject, write_consumer
 from fc_model import FreshConsumerError
 from fc_report import admit
 
 if typ.TYPE_CHECKING:
     from fc_fixtures import Fixture
+    from fc_manifest import Mode
 
 HOST = host_toolchain()
 
@@ -75,16 +78,10 @@ def offered(tmp_path: Path) -> Offered:
     return Offered(fixture, subject, archives)
 
 
-def _resolve(offered: Offered, subject: Subject, resolver: str, policy: str) -> dict:
+def _resolve(offered: Offered, subject: Subject, mode: Mode) -> dict:
     """Write a consumer of *subject* and resolve it."""
-    directory = offered.fixture.runtime.work / f"consumer-{resolver}-{policy}"
-    write_consumer(
-        directory,
-        subject,
-        subject.declaration.selections[0],
-        resolver=resolver,
-        policy=policy,
-    )
+    directory = offered.fixture.runtime.work / f"consumer-{mode.resolver}"
+    write_consumer(directory, subject, subject.declaration.selections[0], mode)
     graph = resolve(offered.fixture.runtime.cargo(HOST.version), directory)
     assert isinstance(graph, dict), graph
     return graph
@@ -92,7 +89,7 @@ def _resolve(offered: Offered, subject: Subject, resolver: str, policy: str) -> 
 
 def test_resolver_2_picks_the_too_new_dependency(offered: Offered) -> None:
     """The offender is named with its requirement and its path."""
-    graph = _resolve(offered, offered.subject, "2", "allow")
+    graph = _resolve(offered, offered.subject, AS_CONSUMER)
 
     assert offenders(graph, offered.subject.floor) == [
         {
@@ -112,14 +109,14 @@ def test_resolver_2_picks_the_too_new_dependency(offered: Offered) -> None:
 
 def test_the_resolver_3_control_avoids_it(offered: Offered) -> None:
     """A rust-version-aware resolution stays within the floor."""
-    graph = _resolve(offered, offered.subject, "3", "fallback")
+    graph = _resolve(offered, offered.subject, CONTROL)
 
     assert offenders(graph, offered.subject.floor) == []
 
 
 def test_an_unsubstituted_candidate_is_reported(offered: Offered) -> None:
     """A release-set package that came from anywhere else is a problem."""
-    graph = _resolve(offered, offered.subject, "2", "allow")
+    graph = _resolve(offered, offered.subject, AS_CONSUMER)
     release = {**offered.subject.release, "jm5fx-floor": "1.1.0"}
     subject = Subject(**{**vars(offered.subject), "release": release})
 
@@ -134,7 +131,7 @@ def test_a_canary_missing_from_the_package_fails(offered: Offered) -> None:
     (offered.subject.root / "consumer" / "canary.rs").unlink()
 
     with pytest.raises(FreshConsumerError, match=r"package\.include"):
-        _resolve(offered, offered.subject, "2", "allow")
+        _resolve(offered, offered.subject, AS_CONSUMER)
 
 
 def _report(offered: Offered) -> dict:
@@ -246,7 +243,7 @@ def test_a_sibling_is_named_directly_and_substituted(offered: Offered) -> None:
         }
     )
 
-    graph = _resolve(offered, subject, "2", "allow")
+    graph = _resolve(offered, subject, AS_CONSUMER)
 
     root = graph["resolve"]["root"]
     (node,) = [n for n in graph["resolve"]["nodes"] if n["id"] == root]

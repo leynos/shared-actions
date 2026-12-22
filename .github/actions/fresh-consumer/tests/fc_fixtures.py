@@ -75,10 +75,17 @@ def _cargo_package(host: Toolchain, directory: Path, home: Path) -> Path:
     return archive
 
 
-def _publish(
-    host: Toolchain, root: Path, registry: Path, version: str, rust: str
-) -> None:
+class Registry(typ.NamedTuple):
+    """Where the synthetic registry is, and the Cargo that fills it."""
+
+    host: Toolchain
+    root: Path
+    path: Path
+
+
+def _publish(target: Registry, version: str, rust: str) -> None:
     """Add one `jm5fx-floor` version to the synthetic registry."""
+    host, root, registry = target
     source = root / "published" / version
     _write(
         source / "Cargo.toml",
@@ -104,16 +111,18 @@ def _publish(
         handle.write(json.dumps(entry) + "\n")
 
 
-def _member(
-    workspace: Path,
-    name: str,
-    floor: str,
-    body: str,
-    canary: str,
-    *,
-    siblings: str = "[]",
-) -> None:
+class Member(typ.NamedTuple):
+    """One candidate workspace member."""
+
+    name: str
+    body: str
+    canary: str
+    siblings: str = "[]"
+
+
+def _member(workspace: Path, floor: str, member: Member) -> None:
     """Write one workspace member with its declaration and canary."""
+    name, body, canary, siblings = member
     _write(
         workspace / name / "Cargo.toml",
         f'[package]\nname = "jm5fx-{name}"\nversion = "0.2.0"\n'
@@ -139,30 +148,25 @@ def build_fixture(
     """Create the registry and a candidate asking for `jm5fx-floor` *requirement*."""
     registry = root / "registry"
     (registry / "index").mkdir(parents=True)
-    _publish(host, root, registry, "1.0.0", "1.70")
-    _publish(host, root, registry, "1.1.0", TOO_NEW)
+    target = Registry(host, root, registry)
+    _publish(target, "1.0.0", "1.70")
+    _publish(target, "1.1.0", TOO_NEW)
     workspace = root / "workspace"
     _write(
         workspace / "Cargo.toml",
         '[workspace]\nmembers = ["core", "front"]\nresolver = "3"\n',
     )
     canary = canary or "fn main() {\n    assert_eq!(jm5fx_core::value(), 1);\n}\n"
+    floor = f'[dependencies]\njm5fx-floor = "{requirement}"\n'
+    _member(workspace, host.version, Member("core", floor, canary))
+    core = '[dependencies]\njm5fx-core = { path = "../core", version = "0.2.0" }\n'
+    # The consumer of `front` also names `core`, as it would a macro crate.
+    direct = canary.replace("jm5fx_core", "jm5fx_front")
+    direct += "const _: fn() -> u32 = jm5fx_core::value;\n"
     _member(
         workspace,
-        "core",
         host.version,
-        f'[dependencies]\njm5fx-floor = "{requirement}"\n',
-        canary,
-    )
-    _member(
-        workspace,
-        "front",
-        host.version,
-        '[dependencies]\njm5fx-core = { path = "../core", version = "0.2.0" }\n',
-        # The consumer of `front` also names `core`, as it would a macro crate.
-        canary.replace("jm5fx_core", "jm5fx_front")
-        + "const _: fn() -> u32 = jm5fx_core::value;\n",
-        siblings='["jm5fx-core"]',
+        Member("front", core, direct, siblings='["jm5fx-core"]'),
     )
     config = (
         '[source.crates-io]\nreplace-with = "synthetic"\n'

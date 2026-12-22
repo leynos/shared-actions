@@ -10,8 +10,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from fc_consumer import sibling_requirements
 from fc_declaration import is_library, is_publishable, parse_declaration
+from fc_manifest import sibling_requirements
 from fc_model import FreshConsumerError, exact_toolchain
 
 

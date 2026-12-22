@@ -49,6 +49,15 @@ def workspace_packages(cargo: Cargo, manifest: Path, cwd: Path) -> list[Json]:
     return json.loads(output)["packages"]
 
 
+def _local_members(package: Json, members: typ.Mapping[str, Json]) -> list[str]:
+    """Return the publishable members that *package* needs to be built."""
+    return [
+        d["name"]
+        for d in package["dependencies"]
+        if d.get("path") and d["kind"] != "dev" and d["name"] in members
+    ]
+
+
 def release_set(packages: list[Json]) -> list[str]:
     """Return the publishable libraries and the members they depend on."""
     members = {p["name"]: p for p in packages if is_publishable(p)}
@@ -56,14 +65,9 @@ def release_set(packages: list[Json]) -> list[str]:
     chosen: set[str] = set()
     while pending:
         name = pending.pop()
-        if name in chosen:
-            continue
-        chosen.add(name)
-        pending.extend(
-            d["name"]
-            for d in members[name]["dependencies"]
-            if d.get("path") and d["kind"] != "dev" and d["name"] in members
-        )
+        if name not in chosen:
+            chosen.add(name)
+            pending.extend(_local_members(members[name], members))
     return sorted(chosen)
 
 
@@ -88,15 +92,20 @@ def package_workspace(
     return sorted((target / "package").glob("*.crate"))
 
 
+def _require_one_tree(names: list[str], archive: str, root: str) -> None:
+    """Refuse an archive that would write outside its package directory."""
+    strays = [n for n in names if Path(n).parts[:1] != (root,)]
+    if strays or not names:
+        message = f"{archive} is not a single {root}/ tree"
+        raise FreshConsumerError(message)
+
+
 def _unpack(archive: Path, destination: Path) -> Path:
     """Unpack one `.crate` archive and return its package directory."""
     root = destination / archive.name.removesuffix(".crate")
     try:
         with tarfile.open(archive, "r:gz") as tar:
-            names = tar.getnames()
-            if not names or any(Path(n).parts[:1] != (root.name,) for n in names):
-                message = f"{archive.name} is not a single {root.name}/ tree"
-                raise FreshConsumerError(message)
+            _require_one_tree(tar.getnames(), archive.name, root.name)
             tar.extractall(destination, filter="data")
     except (OSError, tarfile.TarError) as error:
         message = f"{archive.name} cannot be unpacked: {error}"

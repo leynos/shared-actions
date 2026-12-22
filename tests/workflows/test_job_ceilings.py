@@ -71,10 +71,6 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-determine-release-modes.yml", "test-determine-modes"): "assertion",
     ("test-export-cargo-metadata.yml", "test-export-metadata"): "assertion",
     (
-        "test-export-cargo-metadata.yml",
-        "test-export-metadata-env-overrides",
-    ): "assertion",
-    (
         "test-export-ubicloud-cache-credentials.yml",
         "refuses-a-github-hosted-runner",
     ): "assertion",
@@ -145,19 +141,9 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-setup-rust-mold.yml", "installs-on-linux"): "install",
     ("test-setup-rust-mold.yml", "skips-off-linux"): "assertion",
     ("test-stage-release-artefacts.yml", "test-stage-artefacts"): "assertion",
-    (
-        "test-stage-release-artefacts.yml",
-        "test-stage-artefacts-env-overrides",
-    ): "assertion",
-    (
-        "test-stage-release-artefacts.yml",
-        "test-stage-artefacts-powershell-help",
-    ): "assertion",
-    ("test-stage-release-artefacts.yml", "test-stage-artefacts-binstall"): "assertion",
     ("test-ubicloud-sccache-proxy.yml", "reaches-the-proxy"): "assertion",
     ("test-ubicloud-sccache-proxy.yml", "selects-the-proxy-by-itself"): "assertion",
     ("test-upload-release-assets.yml", "test-upload-assets-dry-run"): "assertion",
-    ("test-upload-release-assets.yml", "test-upload-assets-env-overrides"): "assertion",
 }
 
 #: Jobs in reusable workflows that other repositories call. Their run

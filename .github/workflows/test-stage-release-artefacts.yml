@@ -26,10 +26,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Create test artefacts
+      - name: "Stage: reset the shared workspace"
+        run: rm -rf -- dist target Cargo.toml test-staging.toml
+
+      - name: "Stage: Create test artefacts"
         uses: ./.github/actions/create-test-artefacts
 
-      - name: Create staging config
+      - name: "Stage: Create staging config"
         run: |
           cat > "${TEST_WORKSPACE}/test-staging.toml" << 'EOF'
           [common]
@@ -52,40 +55,32 @@ jobs:
           target = "x86_64-unknown-linux-gnu"
           EOF
 
-      - name: Stage release artefacts
-        id: stage
+      - name: "Stage: Stage release artefacts"
+        id: stage-1
         uses: ./.github/actions/stage-release-artefacts
         with:
           config-file: ${{ env.TEST_WORKSPACE }}/test-staging.toml
           target: linux-x86_64
 
-      - name: Verify outputs
+      - name: "Stage: Verify outputs"
         run: |
-          echo "artifact-dir=${{ steps.stage.outputs.artifact-dir }}"
-          echo "staged-files=${{ steps.stage.outputs.staged-files }}"
+          echo "artifact-dir=${{ steps.stage-1.outputs.artifact-dir }}"
+          echo "staged-files=${{ steps.stage-1.outputs.staged-files }}"
           # Verify staging directory exists
-          [[ -d "${{ steps.stage.outputs.artifact-dir }}" ]]
+          [[ -d "${{ steps.stage-1.outputs.artifact-dir }}" ]]
           # Verify binary was staged
-          [[ -f "${{ steps.stage.outputs.binary-path }}" ]]
+          [[ -f "${{ steps.stage-1.outputs.binary-path }}" ]]
           # Verify checksum sidecar was created
-          [[ -f "${{ steps.stage.outputs.binary-path }}.sha256" ]]
+          [[ -f "${{ steps.stage-1.outputs.binary-path }}.sha256" ]]
 
-  test-stage-artefacts-env-overrides:
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: "Env overrides: reset the shared workspace"
+        run: rm -rf -- dist target Cargo.toml test-staging.toml
 
-      - name: Create test artefacts
+      - name: "Env overrides: Create test artefacts"
         uses: ./.github/actions/create-test-artefacts
 
-      - name: Create staging config
-        id: config
+      - name: "Env overrides: Create staging config"
+        id: config-2
         run: |
           cat > "${TEST_WORKSPACE}/test-staging.toml" << 'EOF'
           [common]
@@ -115,38 +110,31 @@ jobs:
             echo "target=${target}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Stage release artefacts with env overrides
-        id: stage
+      - name: "Env overrides: Stage release artefacts with env overrides"
+        id: stage-2
         uses: ./.github/actions/stage-release-artefacts
         with:
-          config-file: ${{ steps.config.outputs.config_file }}
-          target: ${{ steps.config.outputs.target }}
+          config-file: ${{ steps.config-2.outputs.config_file }}
+          target: ${{ steps.config-2.outputs.target }}
 
-      - name: Verify outputs
+      - name: "Env overrides: Verify outputs"
         run: |
-          echo "artifact-dir=${{ steps.stage.outputs.artifact-dir }}"
-          echo "staged-files=${{ steps.stage.outputs.staged-files }}"
-          [[ -d "${{ steps.stage.outputs.artifact-dir }}" ]]
-          [[ -f "${{ steps.stage.outputs.binary-path }}" ]]
-          [[ -f "${{ steps.stage.outputs.binary-path }}.sha256" ]]
+          echo "artifact-dir=${{ steps.stage-2.outputs.artifact-dir }}"
+          echo "staged-files=${{ steps.stage-2.outputs.staged-files }}"
+          [[ -d "${{ steps.stage-2.outputs.artifact-dir }}" ]]
+          [[ -f "${{ steps.stage-2.outputs.binary-path }}" ]]
+          [[ -f "${{ steps.stage-2.outputs.binary-path }}.sha256" ]]
+          echo "env-overrides-verified=stage-release-artefacts"
 
-  test-stage-artefacts-powershell-help:
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: "PowerShell help: reset the shared workspace"
+        run: rm -rf -- dist target Cargo.toml test-staging.toml
 
-      - name: Create test artefacts
+      - name: "PowerShell help: Create test artefacts"
         uses: ./.github/actions/create-test-artefacts
         with:
           workspace-suffix: powershell
 
-      - name: Create PowerShell sidecar artefacts
+      - name: "PowerShell help: Create PowerShell sidecar artefacts"
         run: |
           set -euo pipefail
           module_dir="${TEST_WORKSPACE}/target/orthohelp/x86_64-pc-windows-msvc/release/powershell/MyTool"
@@ -155,7 +143,7 @@ jobs:
           echo "manifest" > "${module_dir}/MyTool.psd1"
           echo "help" > "${module_dir}/en-US/MyTool-help.xml"
 
-      - name: Create staging config
+      - name: "PowerShell help: Create staging config"
         run: |
           cat > "${TEST_WORKSPACE}/test-staging.toml" << 'EOF'
           [common]
@@ -188,8 +176,8 @@ jobs:
           required = false
           EOF
 
-      - name: Stage release artefacts with PowerShell help
-        id: stage
+      - name: "PowerShell help: Stage release artefacts with PowerShell help"
+        id: stage-3
         uses: ./.github/actions/stage-release-artefacts
         with:
           config-file: ${{ env.TEST_WORKSPACE }}/test-staging.toml
@@ -197,32 +185,22 @@ jobs:
           ps-module-name: MyTool
           normalize-windows-paths: "true"
 
-      - name: Verify PowerShell outputs
+      - name: "PowerShell help: Verify PowerShell outputs"
         run: |
-          echo "powershell_help_dir=${{ steps.stage.outputs.powershell_help_dir }}"
-          [[ -d "${{ steps.stage.outputs.powershell_help_dir }}" ]]
-          [[ -f "${{ steps.stage.outputs.powershell_help_dir }}/MyTool.psm1" ]]
-          [[ -f "${{ steps.stage.outputs.powershell_help_dir }}/en-US/MyTool-help.xml" ]]
+          echo "powershell_help_dir=${{ steps.stage-3.outputs.powershell_help_dir }}"
+          [[ -d "${{ steps.stage-3.outputs.powershell_help_dir }}" ]]
+          [[ -f "${{ steps.stage-3.outputs.powershell_help_dir }}/MyTool.psm1" ]]
+          [[ -f "${{ steps.stage-3.outputs.powershell_help_dir }}/en-US/MyTool-help.xml" ]]
 
-  test-stage-artefacts-binstall:
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: "Binstall: reset the shared workspace"
+        run: rm -rf -- dist target Cargo.toml test-staging.toml
 
-      - name: Create test workspace
+      - name: "Binstall: Create test workspace"
         uses: ./.github/actions/create-test-artefacts
         with:
           workspace-suffix: binstall
 
-      - name: Create cargo-binstall inputs
+      - name: "Binstall: Create cargo-binstall inputs"
         run: |
           mkdir -p "${TEST_WORKSPACE}/target/x86_64-unknown-linux-gnu/release"
           cat > "${TEST_WORKSPACE}/Cargo.toml" << 'EOF'
@@ -259,16 +237,16 @@ jobs:
           target = "x86_64-unknown-linux-gnu"
           EOF
 
-      - name: Stage cargo-binstall archive
-        id: stage
+      - name: "Binstall: Stage cargo-binstall archive"
+        id: stage-4
         uses: ./.github/actions/stage-release-artefacts
         with:
           config-file: ${{ env.TEST_WORKSPACE }}/test-staging.toml
           target: linux-x86_64
 
-      - name: Verify cargo-binstall archive
+      - name: "Binstall: Verify cargo-binstall archive"
         run: |
-          archive="${{ steps.stage.outputs.binstall-archive-path }}"
+          archive="${{ steps.stage-4.outputs.binstall-archive-path }}"
           echo "binstall-archive-path=${archive}"
           [[ -n "${archive}" ]]
           [[ -f "${archive}" ]]

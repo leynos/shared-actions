@@ -39,10 +39,7 @@ jobs:
       matrix:
         include:
           - platform: linux
-            runner: >-
-              ${{ (github.event.pull_request.head.repo.fork
-              || github.event.pull_request.user.login == 'dependabot[bot]')
-              && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+            runner: ubuntu-latest
           - platform: macos
             runner: macos-15
           - platform: windows

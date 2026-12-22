@@ -2712,7 +2712,7 @@ silent on the pull request that breaks the watchdog from somewhere the filter
 does not name, and a check that reports on some pull requests and not others
 cannot become a required check.
 
-`tests/workflows/test_coverage_watchdog_lane.py` holds it to that. Four rules,
+`tests/workflows/test_coverage_watchdog_lane.py` holds it to that. Three rules,
 each of which a plausible edit would otherwise break silently:
 
 <!-- markdownlint-disable MD013 -->
@@ -2720,7 +2720,6 @@ each of which a plausible edit would otherwise break silently:
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The proof runs             | Some step's only command executes `workflow_scripts/prove_cargo_watchdog.py` unconditionally, directly or through `uv run`, with `--runner .github/actions/generate-coverage/scripts/run_rust.py`. |
 | The lane is unfiltered     | The `pull_request` trigger declares none of `paths`, `paths-ignore`, `branches`, `branches-ignore` or `types`.                                                                                     |
-| The runner is mapped       | Every job's `runs-on` sends a fork's or Dependabot's pull request to `ubuntu-latest` and everything else to `ubicloud-standard-2`.                                                                 |
 | The expression is one line | Every job's `runs-on`, read as written, parses without a line break.                                                                                                                               |
 <!-- markdownlint-enable MD013 -->
 
@@ -2754,12 +2753,7 @@ request is finished with. A trigger value that is neither absent nor a mapping,
 such as `pull_request: [opened]`, is refused outright: a reader treating it as
 "no filters" would report the lane unfiltered while it was filtered hard.
 
-The third asserts which arm is which, not that both labels appear. The reversal
-sends forks to the paid runner they cannot obtain and this repository's own
-pull requests to the hosted one, and it satisfies any check that merely looks
-for both labels and the field path.
-
-The fourth reads the raw declaration rather than the parsed value: a folded
+The third reads the raw declaration rather than the parsed value: a folded
 scalar whose continuation is indented more deeply keeps its line break, putting
 a newline inside the expression, and GitHub evaluates it anyway, so a green run
 is not evidence.
@@ -4811,11 +4805,19 @@ minutes are free on a public repository. `ci.yml`'s `coverage` job stays on
 Ubicloud because it restores the ratchet baseline that `coverage-main.yml`
 saves to the Ubicloud cache store, which a hosted reader cannot see.
 
-For the per-action self-tests this is the point rather than a saving. A
-self-test is the only place an action meets a real runner, and the runners that
-consume these actions are Ubicloud. An action proved only on GitHub's image is
-proved somewhere nobody ships: the image differs, the cache service differs,
-and the difference is exactly what a self-test exists to find.
+The short self-tests that are not required checks run on `ubuntu-latest` for
+every event: the `install-makeutil`, `install-mdtablefix`, `install-whitaker`,
+`setup-rust` clang/lld and mold, coverage watchdog (its
+`terminates-an-overrunning-cargo` job) and cold-runner uploader lanes. Nothing
+waits on them and hosted minutes are free on a public repository. The watchdog
+lane therefore has no runner-mapping rule. The sccache wrapper and proxy lanes
+stay on Ubicloud.
+
+For the other per-action self-tests Ubicloud is the point rather than a saving.
+A self-test is the only place an action meets a real runner, and the runners
+that consume these actions are Ubicloud. An action proved only on GitHub's
+image is proved somewhere nobody ships: the image differs, the cache service
+differs, and the difference is exactly what a self-test exists to find.
 
 Start at `ubicloud-standard-2` and move to a larger shape only on measured disk
 or wall-time evidence from a run in this repository. The larger labels are
@@ -4855,11 +4857,9 @@ exceptions are the lanes a fork could not usefully run at all.
 `test-ubicloud-sccache-proxy.yml` proves that sccache reaches Ubicloud's cache
 proxy, and that `setup-rust` selects the proxy on its own, neither of which a
 GitHub-hosted runner can show, so a fallback would leave both jobs green and
-proving nothing. `test-upload-codescene-coverage.yml` installs the pinned CLI
-through the repository's own action tree, which a fork's pull request cannot
-reach in the shape the proof needs. Its service-touching half,
-`test-codescene-parser-proof.yml`, is dispatch-only from main, so no fork
-reaches it and it names the Ubicloud label outright. Both skip a fork's pull
+proving nothing. `test-codescene-parser-proof.yml`, the service-touching half
+of the uploader's proof, is dispatch-only from main, so no fork reaches it and
+it names the Ubicloud label outright. The proxy lanes skip a fork's pull
 request instead, and so stay on Ubicloud for Dependabot, whose pull requests
 are same-repository ones (each carries a `dependabot-runner: exempt` comment
 saying so), and `FORK_FALLBACK_EXEMPTIONS` records why while
@@ -4884,26 +4884,27 @@ sibling field such as `head.repo.private` changes which pull requests fall
 back, and an earlier draft of the contract let exactly that mutation past by
 concluding the lane was no longer a Linux lane at all.
 
-Eight kinds of Linux job stay GitHub-hosted, each recorded with its reason in
+Nine kinds of Linux job stay GitHub-hosted, each recorded with its reason in
 `HOSTED_LINUX_EXEMPTIONS`:
 
-| Job                                                                                         | Why it stays hosted                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test-export-ubicloud-cache-credentials.yml::refuses-a-github-hosted-runner`                | The job proves the action fails closed against a real GitHub-hosted cache endpoint. On Ubicloud that endpoint is the one the action accepts, so the job would pass while testing nothing. |
-| `test-setup-rust-sccache.yml::exports-the-wrapper` and `::refuses_a_missing_ubicloud_proxy` | They prove `setup-rust`'s GitHub-hosted arm and that `expect-cache: ubicloud` fails where there is no proxy. On Ubicloud the action selects the proxy, so both would test the other arm.  |
-| `mutation-cargo.yml` and `mutation-mutmut.yml`                                              | Scheduled, never developer-blocking, and free on public-repository minutes.                                                                                                               |
-| `delayed-pr-comment.yml::delay_and_comment`                                                 | The job sleeps for up to 345 minutes and posts one comment. Nothing waits on it, and a paid runner would bill for the whole sleep.                                                        |
-| `dependabot-automerge.yml::automerge`                                                       | A delayed-comment lane that waits on other checks rather than computing anything.                                                                                                         |
-| `test-generate-coverage.yml::test-generate-coverage-out-no-suffix`                          | The act fixture for `generate-coverage`'s `out` step, never run by GitHub. The harness maps only `ubuntu-latest`, so the Ubicloud label would leave act running no step.                  |
-| `ci.yml::act-workflows`                                                                     | Not a required check and nothing needs it; the lane runs act in Docker, which a hosted runner provides.                                                                                   |
-| Caller jobs that only `uses:` another workflow                                              | They occupy no runner of their own.                                                                                                                                                       |
+| Job                                                                                                                                                                                                 | Why it stays hosted                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test-export-ubicloud-cache-credentials.yml::refuses-a-github-hosted-runner`                                                                                                                        | The job proves the action fails closed against a real GitHub-hosted cache endpoint. On Ubicloud that endpoint is the one the action accepts, so the job would pass while testing nothing. |
+| `test-setup-rust-sccache.yml::exports-the-wrapper` and `::refuses_a_missing_ubicloud_proxy`                                                                                                         | They prove `setup-rust`'s GitHub-hosted arm and that `expect-cache: ubicloud` fails where there is no proxy. On Ubicloud the action selects the proxy, so both would test the other arm.  |
+| `mutation-cargo.yml` and `mutation-mutmut.yml`                                                                                                                                                      | Scheduled, never developer-blocking, and free on public-repository minutes.                                                                                                               |
+| `delayed-pr-comment.yml::delay_and_comment`                                                                                                                                                         | The job sleeps for up to 345 minutes and posts one comment. Nothing waits on it, and a paid runner would bill for the whole sleep.                                                        |
+| `dependabot-automerge.yml::automerge`                                                                                                                                                               | A delayed-comment lane that waits on other checks rather than computing anything.                                                                                                         |
+| `test-generate-coverage.yml::test-generate-coverage-out-no-suffix`                                                                                                                                  | The act fixture for `generate-coverage`'s `out` step, never run by GitHub. The harness maps only `ubuntu-latest`, so the Ubicloud label would leave act running no step.                  |
+| `ci.yml::act-workflows`                                                                                                                                                                             | Not a required check and nothing needs it; the lane runs act in Docker, which a hosted runner provides.                                                                                   |
+| Short self-tests that are not required checks (the `install-makeutil`, `install-mdtablefix`, `install-whitaker`, `setup-rust` clang/lld and mold, coverage watchdog and cold-runner uploader lanes) | Nothing waits on them, so they take the free hosted runner.                                                                                                                               |
+| Caller jobs that only `uses:` another workflow                                                                                                                                                      | They occupy no runner of their own.                                                                                                                                                       |
 
 `ubuntu-24.04-arm` is recognized alongside `windows-11-arm`, as a GitHub-hosted
 Arm label outside the Linux placement rule. The rule concerns x86_64 work, and
 no Ubicloud Arm shape has been measured. `test-setup-rust-mold.yml` uses it for
 the one leg that proves the aarch64 mold archive on real Arm hardware. Its
-x86_64 leg follows the ordinary fork-fallback rule, and both legs carry
-platform-word names so that no check name depends on the runner.
+x86_64 leg is GitHub-hosted too, and both legs carry platform-word names so
+that no check name depends on the runner.
 
 Because the label sits outside the placement rule, that rule cannot see a Linux
 job move onto it. `HOSTED_ARM_LINUX_JOBS` names the jobs allowed to use it,

@@ -79,6 +79,11 @@ _MUTATION_REASON: typ.Final[str] = (
     "block a developer, and public-repository minutes are free there."
 )
 
+_SHORT_SELF_TEST_REASON: typ.Final[str] = (
+    "A short self-test that is not a required check and that nothing waits "
+    "on, so it takes the free hosted runner rather than a paid one."
+)
+
 #: Linux jobs that must stay on a GitHub-hosted runner, each with the
 #: reason. A job absent from this mapping must run on Ubicloud.
 HOSTED_LINUX_EXEMPTIONS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
@@ -130,6 +135,32 @@ HOSTED_LINUX_EXEMPTIONS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
         "no proxy. On Ubicloud the proxy is present and the job would pass "
         "without testing anything."
     ),
+    (
+        "test-coverage-watchdog.yml",
+        "terminates-an-overrunning-cargo",
+    ): _SHORT_SELF_TEST_REASON,
+    ("test-install-makeutil.yml", "install-makeutil"): _SHORT_SELF_TEST_REASON,
+    (
+        "test-install-makeutil.yml",
+        "install-makeutil-cache-restore",
+    ): _SHORT_SELF_TEST_REASON,
+    (
+        "test-install-makeutil.yml",
+        "install-makeutil-digest-mismatch",
+    ): _SHORT_SELF_TEST_REASON,
+    (
+        "test-install-makeutil.yml",
+        "install-makeutil-unknown-version",
+    ): _SHORT_SELF_TEST_REASON,
+    ("test-install-mdtablefix.yml", "install-mdtablefix"): _SHORT_SELF_TEST_REASON,
+    ("test-install-whitaker.yml", "install-whitaker"): _SHORT_SELF_TEST_REASON,
+    ("test-install-whitaker.yml", "install-whitaker-failure"): _SHORT_SELF_TEST_REASON,
+    ("test-setup-rust-clang-lld.yml", "installs-on-linux"): _SHORT_SELF_TEST_REASON,
+    ("test-setup-rust-mold.yml", "installs-on-linux"): _SHORT_SELF_TEST_REASON,
+    (
+        "test-upload-codescene-coverage.yml",
+        "cold-runner-contract",
+    ): _SHORT_SELF_TEST_REASON,
     ("mutation-cargo.yml", "detect"): _MUTATION_REASON,
     ("mutation-cargo.yml", "mutants"): _MUTATION_REASON,
     ("mutation-cargo.yml", "summarize"): _MUTATION_REASON,
@@ -174,17 +205,17 @@ HOSTED_ARM_LINUX_JOBS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-install-makeutil.yml", "install-makeutil"): (
         "The aarch64 musl binary and its digest are proved only on real Arm "
         "hardware, and this repository has measured no Ubicloud Arm shape. "
-        "The job's x86_64 leg follows the ordinary Ubicloud placement."
+        "The job's x86_64 leg is GitHub-hosted too."
     ),
     ("test-install-makeutil.yml", "install-makeutil-cache-restore"): (
         "It restores the entry the aarch64 leg of `install-makeutil` saved, "
-        "so it must run on the same architecture. The x86_64 leg follows the "
-        "ordinary Ubicloud placement."
+        "so it must run on the same architecture. The x86_64 leg is "
+        "GitHub-hosted too."
     ),
     ("test-install-yaml-lint.yml", "install-yaml-lint"): (
         "The aarch64 actionlint and shellcheck archives are proved only on real "
         "Arm hardware, and this repository has measured no Ubicloud Arm shape. "
-        "The job's x86_64 leg follows the ordinary Ubicloud placement."
+        "The job's x86_64 leg is GitHub-hosted too."
     ),
     ("test-install-nixie.yml", "install-nixie"): (
         "The aarch64 Merman archive is proved only on real Arm hardware, and "
@@ -194,7 +225,7 @@ HOSTED_ARM_LINUX_JOBS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-setup-rust-mold.yml", "installs-on-linux"): (
         "The aarch64 mold archive is proved only on real Arm hardware, and "
         "this repository has measured no Ubicloud Arm shape. The job's x86_64 "
-        "leg follows the ordinary Ubicloud placement."
+        "leg is GitHub-hosted too."
     ),
 }
 
@@ -229,12 +260,6 @@ FORK_FALLBACK_EXEMPTIONS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
         "The job proves setup-rust selects Ubicloud's proxy on its own, "
         "which is observable on an Ubicloud runner and nowhere else, so "
         "it skips a fork's pull request rather than falling back."
-    ),
-    ("test-upload-codescene-coverage.yml", "cold-runner-contract"): (
-        "The job installs the pinned CLI through the repository's own "
-        "action tree, which a fork's pull request cannot reach in the shape "
-        "the proof needs, so the job's own guard skips a fork's pull "
-        "request rather than falling back."
     ),
 }
 

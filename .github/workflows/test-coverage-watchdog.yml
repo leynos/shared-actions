@@ -33,20 +33,9 @@ concurrency:
 jobs:
   terminates-an-overrunning-cargo:
     timeout-minutes: 10
-    # A pull request from a fork cannot obtain an Ubicloud runner, so
-    # those fall back to a GitHub-hosted one. The continuation stays at
-    # this indent: a deeper one keeps its line break in a folded scalar
-    # and puts a newline inside the expression, which GitHub evaluates
-    # regardless, so a green run is not evidence that it parsed as one
-    # line. The workflow contract reads the raw value and refuses one
-    # carrying a break.
-    # Dependabot pull requests run on the hosted pool too (free on a public
-    # repository). The author is tested, not the actor, which changes when
-    # someone else pushes to the branch.
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+    # Not a required check and nothing waits on it, so it runs on the free
+    # GitHub-hosted pool rather than a paid Ubicloud runner.
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         # v4

@@ -41,11 +41,6 @@ COVERAGE_RUNNER: typ.Final[str] = (
 #: The ceiling every job in the lane carries, in minutes.
 LANE_CEILING_MINUTES: typ.Final[int] = 10
 
-#: The runner labels the lane chooses between.
-FORK_RUNNER: typ.Final[str] = "ubuntu-latest"
-OWN_RUNNER: typ.Final[str] = "ubicloud-standard-2"
-
-
 #: The shape of the workflow this contract reads, declared rather than
 #: inferred. `yaml.safe_load` returns `Any`, and an `Any` flowing through
 #: these helpers would switch off every check on every field the
@@ -336,18 +331,6 @@ TRIGGER_FILTERS: typ.Final[frozenset[str]] = frozenset(
     {"paths", "paths-ignore", "branches", "branches-ignore", "types"}
 )
 
-#: The fork fallback, parsed rather than searched for tokens, so that
-#: each arm can be tied to the case it serves. The field path is matched
-#: exactly: swapping `fork` for a sibling such as `private` changes which
-#: pull requests fall back and must not match here.
-_FORK_AWARE_RUNS_ON: typ.Final[re.Pattern[str]] = re.compile(
-    r"^\$\{\{\s*\(\s*github\.event\.pull_request\.head\.repo\.fork"
-    r"\s*\|\|\s*github\.event\.pull_request\.user\.login"
-    r"\s*==\s*'dependabot\[bot\]'\s*\)"
-    r"\s*&&\s*'(?P<fork_arm>[^']+)'"
-    r"\s*\|\|\s*'(?P<base_arm>[^']+)'\s*\}\}$"
-)
-
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """Parametrize every `job_name` test over the workflow's jobs.
@@ -487,38 +470,3 @@ class TestCoverageWatchdogLane:
             "the continuation at the same indent as the first line"
         )
         assert folded, f"{job_name} declares an empty runs-on"
-
-    def test_runs_on_maps_each_case_to_its_runner(
-        self, watchdog: _Workflow, job_name: str
-    ) -> None:
-        """A fork gets the GitHub-hosted runner and everything else Ubicloud.
-
-        A pull request from a fork cannot obtain an Ubicloud runner, so a
-        lane naming only the Ubicloud label would queue forever on exactly
-        the contribution it is meant to check.
-
-        Which arm is which is the whole assertion. Checking that both labels
-        and the field path appear somewhere in the expression is satisfied
-        just as well by the reversal, which sends forks to the paid runner
-        they cannot have and this repository's own pull requests to the
-        hosted one. So the expression is parsed and each arm is tied to its
-        case.
-        """
-        parsed = " ".join(str(_jobs(watchdog)[job_name]["runs-on"]).split())
-        match = _FORK_AWARE_RUNS_ON.match(parsed)
-
-        assert match is not None, (
-            f"{job_name} declares runs-on {parsed!r}, which is not the fork "
-            "fallback: it must select its label on "
-            "github.event.pull_request.head.repo.fork with a literal label in "
-            "each arm"
-        )
-        assert match.group("fork_arm") == FORK_RUNNER, (
-            f"{job_name} sends a fork's pull request to "
-            f"{match.group('fork_arm')!r}; it must be {FORK_RUNNER!r}, because a "
-            "fork cannot obtain an Ubicloud runner"
-        )
-        assert match.group("base_arm") == OWN_RUNNER, (
-            f"{job_name} sends this repository's own pull requests to "
-            f"{match.group('base_arm')!r}; it must be {OWN_RUNNER!r}"
-        )

@@ -404,11 +404,33 @@ def test_an_archive_cannot_write_outside_its_own_tree(
     member:
         A path outside the archive's package directory.
     """
+    entry = tarfile.TarInfo(member)
+    entry.size = 1
+
+    _refused(tmp_path, entry, b"x")
+
+
+@pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE])
+def test_an_archive_cannot_carry_a_link(tmp_path: Path, kind: bytes) -> None:
+    """A link inside the tree could still lead a later write out of it.
+
+    Parameters
+    ----------
+    kind:
+        A symbolic or hard link.
+    """
+    entry = tarfile.TarInfo("b-1.0.0/src")
+    entry.type = kind
+    entry.linkname = "../a-1.0.0/src"
+
+    _refused(tmp_path, entry, b"")
+
+
+def _refused(tmp_path: Path, entry: tarfile.TarInfo, data: bytes) -> None:
+    """Assert that an archive holding *entry* is refused."""
     archive = tmp_path / "b-1.0.0.crate"
     with tarfile.open(archive, "w:gz") as tar:
-        entry = tarfile.TarInfo(member)
-        entry.size = 1
-        tar.addfile(entry, io.BytesIO(b"x"))
+        tar.addfile(entry, io.BytesIO(data))
 
     with pytest.raises(FreshConsumerError, match=r"not a single b-1\.0\.0/ tree"):
         load_candidates(FakeCargo({}), [archive], tmp_path / "repository")

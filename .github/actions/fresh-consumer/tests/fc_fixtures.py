@@ -232,6 +232,7 @@ def build_fixture(
         "no-default-features = false\n"
     )
     _publish(target, Crate("jm5fx-solo", "1.0.0", host.version, declared))
+    _publish(target, Crate("jm5fx-solo", "1.1.0", host.version, declared))
     workspace = root / "workspace"
     _write(
         workspace / "Cargo.toml",

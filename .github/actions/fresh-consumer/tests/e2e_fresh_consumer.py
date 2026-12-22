@@ -64,19 +64,20 @@ def _run(root: Path, requirement: str, canary: str | None = None) -> tuple[dict,
     return release, offered
 
 
-def _published_twice(root: Path) -> None:
-    """Check one published library offered twice, in registry mode."""
+def _published_versions(root: Path) -> None:
+    """Check two published versions of one library in one registry run."""
     host = host_toolchain()
     if host is None:
         sys.exit("FAILED: rustup cannot name a cargo")
     fixture = build_fixture(root, host, requirement="1")
-    specs = ("jm5fx-solo@1.0.0", "jm5fx-solo@1.0.0")
+    specs = ("jm5fx-solo@1.0.0", "jm5fx-solo@1.1.0")
     request = Request("registry", fixture.workspace / "Cargo.toml", packages=specs)
     report = check(request, fixture.runtime)
     print(summary(report))
     _expect(
-        [library["verdict"] for library in report["libraries"]] == ["pass", "pass"],
-        "a published library is built from the registry, even offered twice",
+        [(e["version"], e["verdict"]) for e in report["libraries"]]
+        == [("1.0.0", "pass"), ("1.1.0", "pass")],
+        "two published versions of one library are each built from the registry",
     )
 
 
@@ -129,7 +130,7 @@ def main() -> int:
         allows = "#![allow(unused_crate_dependencies)]\nfn main() {}\n"
         allowed, _ = _run(root / "allows", "=1.0.0", allows)
         _expect(allowed["verdict"] == "fail", "a canary cannot allow the lint away")
-        _published_twice(root / "published")
+        _published_versions(root / "published")
         panics = "fn main() {\n    assert_eq!(jm5fx_core::value(), 2);\n}\n"
         broken_run, _ = _run(root / "panics", "=1.0.0", panics)
         _expect(

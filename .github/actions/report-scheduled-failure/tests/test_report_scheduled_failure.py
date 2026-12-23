@@ -13,6 +13,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -266,6 +267,33 @@ def test_an_attempt_marker_counts_only_from_a_trusted_author(
     assert repository.run(_env(2)) == (action, 1), "trust decides whether it counts"
 
 
+def _lane_issues(repository: Repository, lane: str) -> list[dict[str, typ.Any]]:
+    """Return every issue a lane has opened."""
+    marker = mod.lane_marker(lane)
+    return [issue for issue in repository.issues if marker in issue["body"]]
+
+
+def _open_issues(repository: Repository, lane: str) -> list[dict[str, typ.Any]]:
+    """Return a lane's open issues."""
+    return [i for i in _lane_issues(repository, lane) if i["state"] == "open"]
+
+
+def _close(repository: Repository, lane: str) -> None:
+    """Close a lane's open issue, if it has one."""
+    for issue in _open_issues(repository, lane):
+        issue["state"] = "closed"
+
+
+def _recorded_runs(repository: Repository, lane: str) -> list[int]:
+    """Return the runs a lane's issues and comments record, in order."""
+    posts = [
+        post
+        for issue in _lane_issues(repository, lane)
+        for post in [issue, *repository.comments[issue["number"]]]
+    ]
+    return [int(run) for p in posts for run in re.findall(r"run=(\d+)", p["body"])]
+
+
 @given(
     events=st.lists(
         st.tuples(st.sampled_from(["a", "a-b"]), st.sampled_from(["fail", "close"])),
@@ -283,26 +311,16 @@ def test_every_failure_is_recorded_in_one_open_issue_per_lane(
         Failures of two lanes, and closures of a lane's open issue, in order.
     """
     repository = Repository()
-    failures = dict.fromkeys(("a", "a-b"), 0)
+    failed: dict[str, list[int]] = {"a": [], "a-b": []}
     for run, (lane, event) in enumerate(events, start=1):
-        marker = mod.lane_marker(lane)
-        if event == "fail":
-            repository.run(_env(run, LANE=lane))
-            failures[lane] += 1
-        is_open = [
-            issue
-            for issue in repository.issues
-            if marker in issue["body"] and issue["state"] == "open"
-        ]
         if event == "close":
-            for issue in is_open:
-                issue["state"] = "closed"
-        else:
-            assert len(is_open) == 1, "a failure leaves its lane one open issue"
-    for lane, count in failures.items():
-        mine = [i for i in repository.issues if mod.lane_marker(lane) in i["body"]]
-        recorded = sum(1 + len(repository.comments[i["number"]]) for i in mine)
-        assert recorded == count, "each failure is one issue or one comment"
+            _close(repository, lane)
+            continue
+        repository.run(_env(run, LANE=lane))
+        failed[lane].append(run)
+        assert len(_open_issues(repository, lane)) == 1, "one open issue per lane"
+    recorded = {lane: _recorded_runs(repository, lane) for lane in failed}
+    assert recorded == failed, "each failure is recorded once, in its own lane"
 
 
 def test_a_displaced_report_still_leaves_an_issue(repository: Repository) -> None:

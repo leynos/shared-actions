@@ -72,7 +72,8 @@ To make it use an open issue, add the marker to the end of that issue's body:
 ```
 
 The issue must have been opened by GitHub Actions, or by an owner, member or
-collaborator of the repository. A marker in anyone else's issue is ignored.
+collaborator of the repository. A marker that anyone else writes, in an issue
+or a comment, is ignored.
 
 ## Limits
 

@@ -9,6 +9,7 @@ so those tests skip on Windows.
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import json
 import os
@@ -31,8 +32,8 @@ SCRIPT = (
 def _load() -> ModuleType:
     """Import the script as a module."""
     spec = importlib.util.spec_from_file_location("report_scheduled_failure", SCRIPT)
-    assert spec is not None
-    assert spec.loader is not None
+    assert spec is not None, "the script should be importable"
+    assert spec.loader is not None, "the script should have a loader"
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -66,15 +67,36 @@ def _env(run: int = 1, **overrides: str) -> dict[str, str]:
 
 
 class Repository:
-    """An in-memory stand-in for a repository's issues."""
+    """An in-memory stand-in for a repository's issues.
+
+    Attributes
+    ----------
+    issues : list[dict[str, Any]]
+        Every issue ever opened, as the REST API describes it.
+    comments : dict[int, list[dict[str, Any]]]
+        Each issue's comments, by issue number.
+    """
 
     def __init__(self) -> None:
         """Start with no issues."""
         self.issues: list[dict[str, typ.Any]] = []
-        self.comments: dict[int, list[dict[str, str]]] = {}
+        self.comments: dict[int, list[dict[str, typ.Any]]] = {}
 
     def add(self, body: str, **fields: object) -> dict[str, typ.Any]:
-        """Open an issue, by default as the Actions bot."""
+        """Open an issue, by default as the Actions bot.
+
+        Parameters
+        ----------
+        body : str
+            The issue body.
+        **fields : object
+            REST fields to set or replace, such as ``user``.
+
+        Returns
+        -------
+        dict[str, Any]
+            The stored issue.
+        """
         issue = {
             "number": len(self.issues) + 1,
             "title": "",
@@ -88,29 +110,81 @@ class Repository:
         self.comments[issue["number"]] = []
         return issue
 
-    def api(self, path: str, fields: dict[str, str] | None) -> typ.Any:  # noqa: ANN401
-        """Answer the four requests the script makes."""
-        parts = path.split("?")[0].split("/")
-        assert parts[:4] == ["repos", "o", "r", "issues"]
-        if len(parts) == 4:
-            if fields is None:
-                return [i for i in self.issues if i["state"] == "open"]
+    def _comments_at(self, path: str) -> list[dict[str, typ.Any]] | None:
+        """Return the comment list a path names, or ``None`` for the issues."""
+        parts = path.split("/")
+        assert parts[:4] == ["repos", "o", "r", "issues"], f"unexpected path {path}"
+        return self.comments[int(parts[4])] if len(parts) > 4 else None
+
+    def read(self, path: str) -> list[typ.Any]:
+        """List the open issues, or one issue's comments.
+
+        Parameters
+        ----------
+        path : str
+            The REST path the script asks for.
+
+        Returns
+        -------
+        list[Any]
+            The matching items.
+        """
+        comments = self._comments_at(path)
+        if comments is None:
+            return [i for i in self.issues if i["state"] == "open"]
+        return comments
+
+    def create(self, path: str, fields: dict[str, str]) -> dict[str, typ.Any]:
+        """Open an issue, or comment on one, as the Actions bot.
+
+        Parameters
+        ----------
+        path : str
+            The REST path the script posts to.
+        fields : dict[str, str]
+            The fields it sends.
+
+        Returns
+        -------
+        dict[str, Any]
+            The stored issue or comment.
+        """
+        comments = self._comments_at(path)
+        if comments is None:
             return self.add(fields["body"], title=fields["title"])
-        posts = self.comments[int(parts[4])]
-        if fields is None:
-            return posts
-        posts.append(fields)
-        return fields
+        comment = {**fields, "user": {"login": mod.BOT_LOGIN}}
+        comments.append(comment)
+        return comment
 
     def run(self, env: dict[str, str]) -> tuple[str, int | None]:
-        """Report one run against this repository."""
-        outcome = mod.report(env, api=self.api, now="2026-12-23 04:35 UTC")
+        """Report one run against this repository.
+
+        Parameters
+        ----------
+        env : dict[str, str]
+            The step environment.
+
+        Returns
+        -------
+        tuple[str, int or None]
+            The action taken and the issue number.
+        """
+        store = mod.IssueStore(self.read, self.create)
+        outcome = mod.report(
+            env, store, dt.datetime(2026, 12, 23, 4, 35, tzinfo=dt.UTC)
+        )
         return outcome.action, outcome.issue_number
 
 
 @pytest.fixture
 def repository() -> Repository:
-    """Provide a repository with no issues."""
+    """Provide a repository with no issues.
+
+    Returns
+    -------
+    Repository
+        A new repository for each test.
+    """
     return Repository()
 
 
@@ -122,14 +196,15 @@ def test_failures_share_an_issue_until_it_is_closed(repository: Repository) -> N
     repository : Repository
         Keeps the issues between runs.
     """
-    assert repository.run(_env(1)) == ("created", 1)
-    assert repository.run(_env(2)) == ("commented", 1)
-    assert "/actions/runs/2/attempts/1" in repository.comments[1][0]["body"]
+    assert repository.run(_env(1)) == ("created", 1), "the first failure opens"
+    assert repository.run(_env(2)) == ("commented", 1), "the second comments"
+    comment = repository.comments[1][0]["body"]
+    assert "/actions/runs/2/attempts/1" in comment, "the comment links its run"
 
     repository.issues[0]["state"] = "closed"
-    assert repository.run(_env(3)) == ("created", 2)
-    assert repository.run(_env(4)) == ("commented", 2)
-    assert len(repository.comments[1]) == 1
+    assert repository.run(_env(3)) == ("created", 2), "a closed issue is not reused"
+    assert repository.run(_env(4)) == ("commented", 2), "later failures follow it"
+    assert len(repository.comments[1]) == 1, "the closed issue is left alone"
 
 
 def test_each_lane_has_its_own_issue(repository: Repository) -> None:
@@ -140,9 +215,12 @@ def test_each_lane_has_its_own_issue(repository: Repository) -> None:
     repository : Repository
         Keeps the issues between runs.
     """
-    assert repository.run(_env(1, LANE="audit")) == ("created", 1)
-    assert repository.run(_env(2, LANE="audit-python")) == ("created", 2)
-    assert repository.run(_env(3, LANE="audit")) == ("commented", 1)
+    outcomes = [
+        repository.run(_env(run, LANE=lane))
+        for run, lane in enumerate(["audit", "audit-python", "audit"], start=1)
+    ]
+    expected = [("created", 1), ("created", 2), ("commented", 1)]
+    assert outcomes == expected, "each lane keeps to its own issue"
 
 
 def test_one_attempt_is_reported_once(repository: Repository) -> None:
@@ -154,9 +232,28 @@ def test_one_attempt_is_reported_once(repository: Repository) -> None:
         Keeps the issues between runs.
     """
     repository.run(_env(1))
-    assert repository.run(_env(1)) == ("already-reported", 1)
-    assert repository.run(_env(1, RUN_ATTEMPT="2")) == ("commented", 1)
-    assert repository.run(_env(1, RUN_ATTEMPT="2")) == ("already-reported", 1)
+    second = _env(1, RUN_ATTEMPT="2")
+    assert repository.run(_env(1)) == ("already-reported", 1), "found in the issue"
+    assert repository.run(second) == ("commented", 1), "a new attempt is new evidence"
+    assert repository.run(second) == ("already-reported", 1), "found in a comment"
+
+
+def test_a_stranger_cannot_suppress_a_report(repository: Repository) -> None:
+    """A copied attempt marker counts only when a trusted account wrote it.
+
+    Parameters
+    ----------
+    repository : Repository
+        Holds an open issue with a stranger's comment.
+    """
+    repository.run(_env(1))
+    forged = {
+        "body": "<!-- scheduled-failure run=2 attempt=1 -->",
+        "user": {"login": "someone"},
+        "author_association": "NONE",
+    }
+    repository.comments[1].append(forged)
+    assert repository.run(_env(2)) == ("commented", 1), "the failure is still reported"
 
 
 @pytest.mark.parametrize(
@@ -183,8 +280,8 @@ def test_other_results_leave_the_issues_alone(
     action : str
         The expected outcome.
     """
-    assert repository.run(_env(1, **overrides)) == (action, None)
-    assert repository.issues == []
+    assert repository.run(_env(1, **overrides)) == (action, None), "nothing to report"
+    assert repository.issues == [], "no issue is opened"
 
 
 def test_a_cancelled_job_is_reported_on_request(repository: Repository) -> None:
@@ -196,7 +293,7 @@ def test_a_cancelled_job_is_reported_on_request(repository: Repository) -> None:
         Receives the issue.
     """
     env = _env(1, NEEDS=_needs(loom="cancelled"), INCLUDE_CANCELLED="true")
-    assert repository.run(env) == ("created", 1)
+    assert repository.run(env) == ("created", 1), "the cancelled job is reported"
 
 
 def test_the_issue_names_the_failed_jobs_and_the_run(repository: Repository) -> None:
@@ -209,10 +306,11 @@ def test_the_issue_names_the_failed_jobs_and_the_run(repository: Repository) -> 
     """
     repository.run(_env(9, NEEDS=_needs(kani="failure", loom="success")))
     issue = repository.issues[0]
-    assert issue["title"] == "Scheduled run failed: mutation-testing"
-    assert "https://github.com/o/r/actions/runs/9/attempts/1" in issue["body"]
-    assert "`kani`" in issue["body"]
-    assert "`loom`" not in issue["body"]
+    link = "https://github.com/o/r/actions/runs/9/attempts/1"
+    assert issue["title"] == "Scheduled run failed: mutation-testing", "default title"
+    assert link in issue["body"], "the issue links the run"
+    assert "`kani`" in issue["body"], "the failed job is named"
+    assert "`loom`" not in issue["body"], "a passing job is not"
 
 
 @pytest.mark.parametrize(
@@ -240,7 +338,7 @@ def test_only_a_trusted_issue_can_hold_the_marker(
     """
     repository.add(mod.lane_marker("mutation-testing"), **fields)
     expected = ("commented", 1) if adopted else ("created", 2)
-    assert repository.run(_env(1)) == expected
+    assert repository.run(_env(1)) == expected, "only a trusted issue is adopted"
 
 
 @pytest.mark.parametrize("lane", ["", "Audit", "a b", "a--b", "a-->", "-a", "a\n"])
@@ -256,10 +354,23 @@ def test_an_unusable_lane_is_refused(repository: Repository, lane: str) -> None:
     """
     with pytest.raises(mod.ReportError, match="lane must be"):
         repository.run(_env(1, LANE=lane))
-    assert repository.issues == []
+    assert repository.issues == [], "a refused lane writes nothing"
 
 
-@pytest.mark.parametrize("needs", ["", "{}", "[]", "null", '{"a": 1}', '{"a": {}}'])
+@pytest.mark.parametrize(
+    "needs",
+    [
+        "",
+        "{}",
+        "[]",
+        "null",
+        '{"a": 1}',
+        '{"a": {}}',
+        '{"a": {"result": []}}',
+        '{"a": {"result": {}}}',
+        '{"a": {"result": null}}',
+    ],
+)
 def test_unusable_needs_are_refused(repository: Repository, needs: str) -> None:
     """A caller that forgot ``needs`` hears about it instead of reporting nothing.
 
@@ -317,9 +428,10 @@ def test_the_script_sends_the_issue_and_publishes_outputs(tmp_path: Path) -> Non
     result = _run_script(tmp_path, gh)
     assert result.returncode == 0, result.stderr
     sent = json.loads((tmp_path / "sent").read_text(encoding="utf-8"))
-    assert mod.lane_marker("mutation-testing") in sent["body"]
+    marker = mod.lane_marker("mutation-testing")
+    assert marker in sent["body"], "the new issue carries its lane marker"
     published = (tmp_path / "out").read_text(encoding="utf-8").splitlines()
-    assert published == ["action=created", "issue_number=12"]
+    assert published == ["action=created", "issue_number=12"], "both outputs are set"
 
 
 @posix_only
@@ -332,6 +444,6 @@ def test_a_refused_request_fails_the_step(tmp_path: Path) -> None:
         Holds the fake ``gh``.
     """
     result = _run_script(tmp_path, "echo 'HTTP 403: not accessible' >&2; exit 1")
-    assert result.returncode == 1
-    assert "HTTP 403: not accessible" in result.stderr
-    assert not (tmp_path / "out").exists()
+    assert result.returncode == 1, "the step fails"
+    assert "HTTP 403: not accessible" in result.stderr, "GitHub's reason is shown"
+    assert not (tmp_path / "out").exists(), "no output claims a report was made"

@@ -32,6 +32,8 @@ class Dependency:
         Whether it is a path dependency.
     kind:
         ``None`` for a normal dependency, else ``dev`` or ``build``.
+    target:
+        The platform the declaration is limited to, or ``None`` for every one.
     """
 
     name: str
@@ -40,6 +42,7 @@ class Dependency:
     optional: bool = False
     local: bool = False
     kind: str | None = None
+    target: str | None = None
 
 
 @dc.dataclass(frozen=True)

@@ -67,25 +67,22 @@ def _refusal(report: Json) -> str | None:
     return None
 
 
-def admission_problems(
+def _unlisted(report: Json, candidates: cabc.Mapping[str, Candidate]) -> list[str]:
+    """Return the archives on which the directory and the report disagree."""
+    recorded = {
+        (a["name"], a["version"], a["sha256"]) for a in report.get("archives", [])
+    }
+    offered = {(c.name, c.version, c.sha256) for c in candidates.values()}
+    return [
+        f"{name} {version} is not the same archive in the directory and the report"
+        for name, version in sorted({entry[:2] for entry in recorded ^ offered})
+    ]
+
+
+def _library_problems(
     report: Json, libraries: cabc.Mapping[str, Candidate]
 ) -> list[str]:
-    """Compare a report with the library archives about to be published.
-
-    Parameters
-    ----------
-    report:
-        The candidate report.
-    libraries:
-        The archives' libraries by name.
-
-    Returns
-    -------
-    list[str]
-        Why the report does not admit them; empty when it does.
-    """
-    if refusal := _refusal(report):
-        return [refusal]
+    """Return why the recorded evidence does not fit the libraries."""
     checked = {entry["name"]: entry for entry in report["libraries"]}
     unmatched = [
         f"{name} is in the archives or the report but not both"
@@ -96,6 +93,34 @@ def admission_problems(
         for name in sorted(set(libraries) & set(checked))
     )
     return unmatched + [f"{name} {reason}" for name, reason in reasons if reason]
+
+
+def admission_problems(
+    report: Json, candidates: cabc.Mapping[str, Candidate]
+) -> list[str]:
+    """Compare a report with the archives about to be published.
+
+    Parameters
+    ----------
+    report:
+        The candidate report.
+    candidates:
+        Every archive by package name, libraries or not.
+
+    Returns
+    -------
+    list[str]
+        Why the report does not admit them; empty when it does.
+    """
+    if refusal := _refusal(report):
+        return [refusal]
+    libraries = {n: c for n, c in candidates.items() if c.package.is_library}
+    problems = _library_problems(report, libraries)
+    # A library's own mismatch already names it.
+    named = {problem.split(" ", 1)[0] for problem in problems}
+    return problems + [
+        p for p in _unlisted(report, candidates) if p.split(" ", 1)[0] not in named
+    ]
 
 
 def admit(report: Json, directory: Path, cargo: Cargo, work: Path) -> list[str]:
@@ -127,8 +152,7 @@ def admit(report: Json, directory: Path, cargo: Cargo, work: Path) -> list[str]:
     """
     archives = sorted(directory.glob("*.crate"))
     candidates = load_candidates(cargo, archives, work / "admitted")
-    libraries = {n: c for n, c in candidates.items() if c.package.is_library}
-    if not libraries:
+    if not any(c.package.is_library for c in candidates.values()):
         message = "there is no library to admit"
         raise FreshConsumerError(message)
-    return admission_problems(report, libraries)
+    return admission_problems(report, candidates)

@@ -197,16 +197,21 @@ def _guarded(check_one: cabc.Callable[[], Json], name: str) -> Json:
         }
 
 
-def _check_archives(request: Request, runtime: Runtime) -> list[Json]:
-    """Check libraries from packaged archives, substituting the release set."""
+def _check_archives(request: Request, runtime: Runtime) -> Json:
+    """Check libraries from packaged archives, substituting the release set.
+
+    Every archive is listed, so that admission can refuse one the report never
+    saw, whether or not it holds a library.
+    """
     offers, release = from_archives(request, runtime)
-    return [
+    libraries = [
         _guarded(
             lambda o=offer: _check_library(runtime, o, release),
             offer.package.name,
         )
         for offer in offers
     ]
+    return {"libraries": libraries, "archives": list(release.archives)}
 
 
 def _check_published(runtime: Runtime, spec: str, index: int) -> Json:
@@ -225,13 +230,14 @@ def _check_published(runtime: Runtime, spec: str, index: int) -> Json:
     }
 
 
-def _check_registry(request: Request, runtime: Runtime) -> list[Json]:
+def _check_registry(request: Request, runtime: Runtime) -> Json:
     """Check published releases, with no substitution."""
     specs, elsewhere = registry_specs(request, runtime)
-    return elsewhere + [
+    libraries = elsewhere + [
         _guarded(lambda s=spec, i=index: _check_published(runtime, s, i), spec)
         for index, spec in enumerate(specs)
     ]
+    return {"libraries": libraries}
 
 
 def _skip_reason(request: Request, runtime: Runtime) -> str | None:
@@ -274,6 +280,6 @@ def check(request: Request, runtime: Runtime) -> Json:
     if skipped := _skip_reason(request, runtime):
         return report | {"libraries": [], "verdict": "pass", "skipped": skipped}
     gather = _check_registry if request.source == "registry" else _check_archives
-    libraries = gather(request, runtime)
-    failed = any(library["verdict"] == "fail" for library in libraries)
-    return report | {"libraries": libraries, "verdict": "fail" if failed else "pass"}
+    checked = gather(request, runtime)
+    failed = any(library["verdict"] == "fail" for library in checked["libraries"])
+    return report | checked | {"verdict": "fail" if failed else "pass"}

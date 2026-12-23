@@ -18,6 +18,18 @@ if typ.TYPE_CHECKING:
 # compiler flags. `CARGO_HOME` is replaced, so its configuration is not read.
 _SCRUBBED = re.compile(r"^(CARGO|RUSTC|RUSTDOC|RUSTFLAGS|RUSTUP_TOOLCHAIN|PYTEST_)")
 _TIMEOUT_SECONDS = 1800
+#: Variables that make Git use a repository other than the one it is run in.
+_GIT_LOCATION = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_WORK_TREE",
+    }
+)
 
 
 @dc.dataclass(frozen=True)
@@ -217,13 +229,19 @@ class Cargo:
 class Git:
     """Git, told never to prompt.
 
+    The job's variables that point Git at a repository are always dropped, so
+    that the directory given decides which repository is used.
+
     Attributes
     ----------
     settings:
         Environment variables added to the job's own.
+    isolated:
+        Whether to drop every ``GIT_`` variable the job has.
     """
 
     settings: cabc.Mapping[str, str] = dc.field(default_factory=dict)
+    isolated: bool = False
 
     def __call__(self, cwd: Path, *arguments: str) -> str | None:
         """Run `git`.
@@ -240,7 +258,13 @@ class Git:
         str | None
             Standard output, or ``None`` when Git fails or cannot be run.
         """
-        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", **self.settings}
+        inherited = {
+            name: value
+            for name, value in os.environ.items()
+            if name not in _GIT_LOCATION
+            and not (self.isolated and name.startswith("GIT_"))
+        }
+        env = {**inherited, "GIT_TERMINAL_PROMPT": "0", **self.settings}
         try:
             result = run(["git", *arguments], cwd, env)
         except FreshConsumerError:
@@ -250,4 +274,6 @@ class Git:
 
 #: A Git that reads nothing of the user's or the system's configuration, for
 #: repositories the action creates itself.
-ISOLATED_GIT = Git({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+ISOLATED_GIT = Git(
+    {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}, isolated=True
+)

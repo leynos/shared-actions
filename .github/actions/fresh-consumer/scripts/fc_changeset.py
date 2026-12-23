@@ -23,9 +23,12 @@ def _change(repository: Path, lockfile: Path, status: str, name: str) -> Change:
     return Change(
         status,
         PurePosixPath(name),
+        # Packaged files are listed by where they lead, so compare that.
         path.resolve(),
         is_directory=path.is_dir(),
-        is_lockfile=path.resolve() == lockfile,
+        # The entry itself: a packaged file turned into a link to the lockfile
+        # is not the lockfile.
+        is_lockfile=path == lockfile,
     )
 
 
@@ -46,6 +49,15 @@ def list_changes(git: Git, directory: Path, base: str) -> list[Change] | None:
     list[Change] | None
         The changes, or ``None`` when Git cannot say.
     """
+    try:
+        return _read_changes(git, directory, base)
+    except (OSError, RuntimeError):
+        # A path that cannot be inspected, such as a link loop, is unknown.
+        return None
+
+
+def _read_changes(git: Git, directory: Path, base: str) -> list[Change] | None:
+    """Ask Git for the changes and describe each path."""
     top = git(directory, "rev-parse", "--show-toplevel")
     if top is None:
         return None
@@ -100,7 +112,7 @@ def packaged_files(cargo: Cargo, manifest: Path, work: Path) -> set[Path] | None
         return set().union(
             *(_files(cargo, p, work) for p in members if p.name in names)
         )
-    except FreshConsumerError:
+    except (FreshConsumerError, OSError, RuntimeError):
         return None
 
 

@@ -634,9 +634,12 @@ features = ["diesel-support"]
   holds `dep/feature` or `dep?/feature`, must be in the default set, in a
   declared feature set, or in `internal-features` with a non-empty reason. A
   feature reached through a checked feature or the default set counts as
-  checked. A dependency's feature can bring in optional dependencies that the
-  library's own manifest does not show. An empty reason fails. The report lists
-  every exclusion. A feature cannot be both internal and in a feature set.
+  checked. `dependency/feature` counts as turning the feature `dependency` on
+  only when `dependency` has an optional declaration that is not limited to a
+  platform, because Cargo skips a declaration for another platform. A
+  dependency's feature can bring in optional dependencies that the library's
+  own manifest does not show. An empty reason fails. The report lists every
+  exclusion. A feature cannot be both internal and in a feature set.
 - Unknown keys fail, so a misspelt key cannot narrow the check. The report
   states every `run = false` and `no-default-features = false`.
 
@@ -717,9 +720,10 @@ version that crate declares, and its dependency path, or states that it
 declares none.
 
 Release admission binds the report to the package, version, archive digest,
-feature selections, and toolchain. A report that differs in any of them is
-rejected. A missing or failed result blocks upload even when the locked build
-passes.
+feature selections, and toolchain. The report also lists every archive offered,
+binary-only packages included, and admission rejects a directory whose archives
+differ from that list. A report that differs in any of them is rejected. A
+missing or failed result blocks upload even when the locked build passes.
 
 The publisher also requires each archive digest in the admitted report to equal
 the digest that the admitted candidate manifest records for that archive, where

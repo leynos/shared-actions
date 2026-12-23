@@ -20,8 +20,10 @@ _Table 1: Inputs of `fresh-consumer-admit`._
 
 _Table 2: Outputs of `fresh-consumer-admit`._
 
-It fails unless every library archive has the digest the report records and was
-checked with the feature selections and toolchain that archive declares.
+It fails unless the directory holds exactly the archives the report lists,
+binary-only packages included, and every library archive has the digest the
+report records and was checked with the feature selections and toolchain that
+archive declares.
 
 ## Usage
 

@@ -55,11 +55,14 @@ class Release:
         URL of the candidate repository.
     releasing:
         Whether these libraries are about to be published.
+    archives:
+        Name, version and digest of every archive, libraries or not.
     """
 
     versions: cabc.Mapping[str, str] = dc.field(default_factory=dict)
     repository: str = ""
     releasing: bool = False
+    archives: tuple[dict[str, str], ...] = ()
 
 
 def _archives(request: Request, runtime: Runtime) -> list[Path]:
@@ -107,6 +110,10 @@ def from_archives(request: Request, runtime: Runtime) -> tuple[list[Offer], Rele
         {name: c.version for name, c in candidates.items()},
         commit_repository(repository),
         releasing=request.source == "candidate",
+        archives=tuple(
+            {"name": c.name, "version": c.version, "sha256": c.sha256}
+            for _, c in sorted(candidates.items())
+        ),
     )
     offers = [
         Offer(c.package, c.root, c.sha256)

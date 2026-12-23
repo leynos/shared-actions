@@ -449,6 +449,7 @@ def _candidate() -> Candidate:
             "name": "lib",
             "version": "1.0.0",
             "rust_version": "1.94",
+            "targets": [{"kind": ["lib"]}],
             "metadata": {
                 "df12": {"consumer": {"canary": "c.rs", "no-default-features": False}}
             },
@@ -477,6 +478,7 @@ def _report() -> dict:
         "source": "candidate",
         "verdict": "pass",
         "libraries": [library],
+        "archives": [{"name": "lib", "version": "1.0.0", "sha256": "sha256:a"}],
     }
 
 

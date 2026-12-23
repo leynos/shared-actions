@@ -38,8 +38,10 @@ def _cause(failure: Json) -> list[str]:
 
 def _selection_lines(selection: Json) -> list[str]:
     """Render one feature selection."""
-    note = "" if selection["run"] else " (built, not run: run = false)"
     failure = selection["failure"]
+    note = ""
+    if not selection["run"]:
+        note = " (run = false)" if failure else " (built, not run: run = false)"
     causes = _cause(failure) if failure else []
     return [
         f"  - {selection['name']}: {selection['verdict']}{note}",

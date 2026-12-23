@@ -22,12 +22,19 @@ def _dependency(raw: Json) -> Dependency:
         optional=bool(raw.get("optional")),
         local=bool(raw.get("path")),
         kind=raw.get("kind"),
+        target=raw.get("target"),
     )
 
 
 def _consumer_table(raw: Json) -> object:
-    """Return the raw consumer table, if the manifest has one."""
-    return ((raw.get("metadata") or {}).get("df12") or {}).get("consumer")
+    """Return the raw consumer table, if the manifest has one.
+
+    Cargo leaves package metadata free, so `df12` may belong to another tool
+    and need not be a table.
+    """
+    metadata = raw.get("metadata")
+    namespace = metadata.get("df12") if isinstance(metadata, dict) else None
+    return namespace.get("consumer") if isinstance(namespace, dict) else None
 
 
 def _publish(raw: Json) -> tuple[str, ...] | None:

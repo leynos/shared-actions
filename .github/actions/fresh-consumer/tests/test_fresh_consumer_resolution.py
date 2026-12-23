@@ -198,6 +198,10 @@ def _report(offered: Offered) -> dict:
             }
             for name, candidate in sorted(candidates.items())
         ],
+        "archives": [
+            {"name": n, "version": c.version, "sha256": c.sha256}
+            for n, c in sorted(candidates.items())
+        ],
     }
 
 

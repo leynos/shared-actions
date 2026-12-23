@@ -32,6 +32,7 @@ GitHub Actions
 | Ratchet coverage                  | `.github/actions/ratchet-coverage`                                                 | v1           |
 | Release to PyPI (uv)              | `.github/actions/release-to-pypi-uv`                                               | v1           |
 | Rust build release                | `.github/actions/rust-build-release`                                               | v1           |
+| Report scheduled failure          | `.github/actions/report-scheduled-failure`                                         | unreleased   |
 | Resolve workflow source           | `.github/actions/resolve-workflow-source`                                          | unreleased   |
 | Setup Rust                        | `.github/actions/setup-rust`                                                       | v1           |
 | Report sccache statistics         | `.github/actions/sccache-report`                                                   | unreleased   |

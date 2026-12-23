@@ -219,8 +219,8 @@ no Lading capability and can proceed beside steps 1.1–1.4. See
 - [ ] 1.5.4. Run the check weekly and track failures in one issue.
   - Requires 1.5.2. See
     [design §5.7.6](crates-io-trusted-publishing-design.md#576-when-and-where-it-runs).
-  - Success: an unchanged failure adds no comment, a changed failure updates
-    the issue, and a fully passing run closes it.
+  - Success: a scheduled failure opens an issue, a later failure adds a comment
+    to it, and a failure after it is closed opens a new one.
 
 ## 2. Publish and finalize verified crates.io releases
 

@@ -1,0 +1,46 @@
+name: Test report-scheduled-failure
+on:
+  pull_request:
+    paths:
+      - ".github/actions/report-scheduled-failure/**"
+      - ".github/workflows/test-report-scheduled-failure.yml"
+  push:
+    branches: [main]
+    paths:
+      - ".github/actions/report-scheduled-failure/**"
+      - ".github/workflows/test-report-scheduled-failure.yml"
+
+jobs:
+  # The token can only read, and neither event is a schedule, so this proves
+  # that the action loads and declines without touching any issue.
+  test-report-scheduled-failure:
+    # The author is tested, not the actor, which changes when someone else
+    # pushes to the branch.
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Report a failure outside a schedule
+        id: report
+        uses: ./.github/actions/report-scheduled-failure
+        with:
+          lane: self-test
+          needs: '{"example": {"result": "failure", "outputs": {}}}'
+
+      - name: Verify that nothing was reported
+        env:
+          ACTION: ${{ steps.report.outputs.action }}
+          ISSUE_NUMBER: ${{ steps.report.outputs.issue-number }}
+        run: |
+          set -euo pipefail
+          printf 'action=%s issue-number=%s\n' "$ACTION" "$ISSUE_NUMBER"
+          [[ "$ACTION" == "not-scheduled" ]]
+          [[ -z "$ISSUE_NUMBER" ]]

@@ -5223,3 +5223,24 @@ _Table: Modules of `fresh-consumer`._
 - The pytest suite resolves with real Cargo but does not build. Whole checks
   run in `tests/e2e_fresh_consumer.py`, which the `test-fresh-consumer`
   workflow runs, so no timed test pays for a build.
+
+## `report-scheduled-failure` action contract
+
+`report` decides what to do from the step environment, a clock value and an
+`IssueStore`, which holds the two functions that read and create issues and
+comments. `main` supplies the real ones, which call `gh api`. Tests supply an
+in-memory repository instead, so a test reads as a series of nightly results.
+
+- **Two markers.** A hidden lane marker in the issue body finds the lane's
+  issue. A hidden attempt marker in the issue or a comment stops one run
+  attempt from being reported twice. Existing issues depend on both formats, so
+  changing either one starts new issues.
+- **Trust.** A marker counts only when GitHub Actions, or an owner, member or
+  collaborator of the repository, wrote it. Otherwise a stranger on a public
+  repository could capture or suppress the reports. People the owner trusts are
+  not guarded against, and their permissions are not looked up.
+- **Issue state.** `find_open_issue` checks it. The request also asks for open
+  issues only, to keep the reply small.
+- **Concurrency.** The caller's `concurrency` group stops two runs from both
+  opening an issue. GitHub keeps one waiting job in a group and cancels an
+  older one, so the documented caller lets only failed runs join.

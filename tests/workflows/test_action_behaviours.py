@@ -483,3 +483,24 @@ class TestExportCargoMetadata:
             ],
             flags=re.IGNORECASE,
         )
+
+
+@skip_unless_act
+@skip_unless_workflow_tests
+class TestReportScheduledFailure:
+    """Behavioural tests for the report-scheduled-failure action."""
+
+    def test_declines_outside_a_schedule(self, artefact_dir: Path) -> None:
+        """The action loads, and reports nothing for a pull request."""
+        logs = _run_act_and_get_logs(
+            run=WorkflowRun(
+                workflow="test-report-scheduled-failure.yml",
+                event="pull_request",
+                job="test-report-scheduled-failure",
+            ),
+            artefact_dir=artefact_dir,
+        )
+        _assert_log_patterns(
+            logs,
+            [(r"action=not-scheduled issue-number=", "the action did not decline")],
+        )

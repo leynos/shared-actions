@@ -1,0 +1,67 @@
+name: Report scheduled failure
+description: >-
+  Open an issue when a scheduled run fails, comment on it when the same lane
+  fails again, and open a new one if the last was closed.
+
+inputs:
+  lane:
+    description: >-
+      Stable key for the scheduled work, such as `mutation-testing`: lowercase
+      letters, digits and hyphens. The open issue is found by this key, so
+      changing it starts a new issue.
+    required: true
+  needs:
+    description: >-
+      The calling job's `toJSON(needs)`. The action reports only when one of
+      these jobs failed, and names the jobs that did.
+    required: true
+  title:
+    description: >-
+      Title for a new issue. Empty selects `Scheduled run failed: <lane>`.
+    required: false
+    default: ""
+  include-cancelled:
+    description: >-
+      Set to `true` to report a cancelled job as well. GitHub cancels a job
+      that reaches its time limit, so a lane that can time out needs this.
+    required: false
+    default: "false"
+  github-token:
+    description: >-
+      Token that writes the issue. The job needs `issues: write`.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  action:
+    description: >-
+      `created`, `commented`, `already-reported` (this run attempt is on the
+      issue), `not-scheduled` or `no-failure`.
+    value: ${{ steps.report.outputs.action }}
+  issue-number:
+    description: >-
+      The issue written to or matched; empty when nothing was reported.
+    value: ${{ steps.report.outputs.issue_number }}
+
+runs:
+  using: composite
+  steps:
+    - name: Report the failure
+      id: report
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        LANE: ${{ inputs.lane }}
+        NEEDS: ${{ inputs.needs }}
+        TITLE: ${{ inputs.title }}
+        INCLUDE_CANCELLED: ${{ inputs.include-cancelled }}
+        EVENT_NAME: ${{ github.event_name }}
+        REPOSITORY: ${{ github.repository }}
+        WORKFLOW: ${{ github.workflow }}
+        RUN_ID: ${{ github.run_id }}
+        RUN_ATTEMPT: ${{ github.run_attempt }}
+        SHA: ${{ github.sha }}
+        SERVER_URL: ${{ github.server_url }}
+      run: |
+        set -euo pipefail
+        python3 "${{ github.action_path }}/scripts/report_scheduled_failure.py"

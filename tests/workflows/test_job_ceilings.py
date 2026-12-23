@@ -109,6 +109,10 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-install-whitaker-bootstrap.yml", "warm-driver"): "coverage",
     ("test-install-whitaker-bootstrap.yml", "invalid-snapshot"): "install",
     ("test-install-whitaker-bootstrap.yml", "missing-snapshot"): "install",
+    (
+        "test-report-scheduled-failure.yml",
+        "test-report-scheduled-failure",
+    ): "assertion",
     ("test-resolve-workflow-source.yml", "resolve"): "assertion",
     (
         "test-rust-build-release-root-discovery.yml",

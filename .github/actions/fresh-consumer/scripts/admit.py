@@ -36,7 +36,10 @@ def main() -> int:
             runtime = Runtime(Path(work))
             runtime.prepare_cargo_home()
             problems = fc_admission.admit(
-                report, directory, runtime.cargo(runtime.packaging), runtime.work
+                report,
+                directory,
+                runtime.cargo(runtime.install(runtime.packaging)),
+                runtime.work,
             )
     except (FreshConsumerError, OSError, KeyError, TypeError, ValueError) as error:
         problems = [f"the evidence cannot be read: {error}"]

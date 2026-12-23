@@ -80,7 +80,7 @@ def offered(tmp_path: Path) -> Offered:
     """
     assert HOST is not None, "the module is skipped without a host Cargo"
     fixture = build_fixture(tmp_path, HOST, requirement="1")
-    cargo = fixture.runtime.cargo(HOST.version)
+    cargo = fixture.runtime.cargo(HOST)
     manifest = fixture.workspace / "Cargo.toml"
     members = workspace_packages(cargo, manifest, fixture.runtime.work)
     archives = package_workspace(
@@ -109,7 +109,7 @@ def _resolve(offered: Offered, subject: Subject, mode: Mode) -> Graph:
     """Write a consumer of *subject* and resolve it."""
     directory = offered.fixture.runtime.work / f"consumer-{mode.resolver}"
     write_consumer(directory, subject, subject.declaration.selections[0], mode)
-    graph = resolve(offered.fixture.runtime.cargo(HOST.version), directory)
+    graph = resolve(offered.fixture.runtime.cargo(HOST), directory)
     assert isinstance(graph, Graph), graph
     return graph
 
@@ -173,7 +173,7 @@ def test_an_unsubstituted_candidate_is_reported(offered: Offered) -> None:
 
 def _report(offered: Offered) -> dict:
     """Return the passing candidate report the offered archives would earn."""
-    cargo = offered.fixture.runtime.cargo(HOST.version)
+    cargo = offered.fixture.runtime.cargo(HOST)
     candidates = load_candidates(
         cargo, offered.archives, offered.fixture.runtime.work / "evidence"
     )
@@ -242,7 +242,7 @@ def test_admission_binds_the_evidence_to_the_bytes(
     problems = admit(
         report,
         offered.archives[0].parent,
-        offered.fixture.runtime.cargo(HOST.version),
+        offered.fixture.runtime.cargo(HOST),
         offered.fixture.runtime.work,
     )
 

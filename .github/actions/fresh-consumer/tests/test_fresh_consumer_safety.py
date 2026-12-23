@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import tarfile
 import typing as typ
 from pathlib import Path
 
@@ -16,10 +18,12 @@ from fc_admission import admission_problems
 from fc_archives import Candidate, commit_repository
 from fc_changes import Verdict, reaches
 from fc_changeset import list_changes, pull_request_decision
+from fc_check import Runtime
 from fc_declaration import parse_declaration
+from fc_fakes import FakeCargo, done
 from fc_metadata import package_record
 from fc_model import FreshConsumerError
-from fc_toolchain import Git
+from fc_toolchain import Git, Toolchain
 
 if typ.TYPE_CHECKING:
     from fc_toolchain import Cargo
@@ -264,9 +268,9 @@ def _library_report(schema_version: int) -> dict:
     }
 
 
-@pytest.mark.parametrize(("schema", "admitted"), [(1, True), (2, False)])
+@pytest.mark.parametrize(("schema", "reason"), [(1, None), (2, "known schema")])
 def test_a_report_of_an_unknown_schema_admits_nothing(
-    schema: int, *, admitted: bool
+    schema: int, reason: str | None
 ) -> None:
     """The same evidence is refused once its schema is not the known one.
 
@@ -274,14 +278,14 @@ def test_a_report_of_an_unknown_schema_admits_nothing(
     ----------
     schema:
         The report's schema version.
-    admitted:
-        Whether it is accepted.
+    reason:
+        What the refusal names, or ``None`` when it is accepted.
     """
     candidates = {"lib": _library(declared=True)}
 
     problems = admission_problems(_library_report(schema), candidates)
 
-    assert (not problems) is admitted, problems
+    assert [reason in p for p in problems] == ([True] if reason else []), problems
 
 
 def test_a_library_that_declares_no_check_is_not_admitted() -> None:
@@ -292,16 +296,41 @@ def test_a_library_that_declares_no_check_is_not_admitted() -> None:
 
     assert len(problems) == 1, problems
     assert problems[0].startswith("lib "), problems
+    assert "declares no" in problems[0], problems
 
 
-def test_a_directory_of_binaries_alone_is_an_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def _binary_crate(directory: Path) -> None:
+    """Write a `.crate` holding one binary-only package, without building it."""
+    root = directory.parent / "tool-1.0.0"
+    (root / "src").mkdir(parents=True)
+    (root / "Cargo.toml").write_text(
+        '[package]\nname = "tool"\nversion = "1.0.0"\n', encoding="utf-8"
+    )
+    (root / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    with tarfile.open(directory / "tool-1.0.0.crate", "w:gz") as archive:
+        archive.add(root, arcname=root.name)
+
+
+def test_a_directory_of_binaries_alone_is_an_error(tmp_path: Path) -> None:
     """With no library there is nothing that the report could cover."""
-    binary = {"tool": _candidate("tool", "bin", "sha256:b")}
-    monkeypatch.setattr(fc_admission, "load_candidates", lambda *_: binary)
+    directory, work = tmp_path / "offered", tmp_path / "work"
+    directory.mkdir()
+    work.mkdir()
+    _binary_crate(directory)
+    package = {"name": "tool", "version": "1.0.0", "targets": [{"kind": ["bin"]}]}
+    cargo = FakeCargo({"metadata": done(json.dumps({"packages": [package]}))})
 
-    with pytest.raises(FreshConsumerError):
+    with pytest.raises(FreshConsumerError, match="no library to admit"):
         fc_admission.admit(
-            _library_report(1), tmp_path, typ.cast("Cargo", None), tmp_path
+            _library_report(1), directory, typ.cast("Cargo", cargo), work
         )
+
+
+def test_asking_for_a_cargo_installs_nothing(tmp_path: Path) -> None:
+    """Installing is a step of its own."""
+    installed: list[str] = []
+    runtime = Runtime(tmp_path, toolchain=installed.append)
+
+    runtime.cargo(Toolchain("1.94.0", Path("cargo")))
+
+    assert installed == [], "nothing was installed"

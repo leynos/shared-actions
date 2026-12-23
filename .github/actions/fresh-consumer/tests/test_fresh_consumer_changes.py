@@ -96,7 +96,7 @@ def _verdict(checkout: Checkout, base: str) -> Verdict:
     """Decide on the workspace's current changes since *base*."""
     assert HOST is not None, "the module is skipped without a host Cargo"
     fixture = checkout.fixture
-    cargo = fixture.runtime.cargo(HOST.version)
+    cargo = fixture.runtime.cargo(HOST)
     manifest = fixture.workspace / "Cargo.toml"
     return pull_request_decision(cargo, Git(), manifest, base).verdict
 

@@ -382,7 +382,11 @@ class _Runtime:
         self.work = work
         self.fake = cargo
 
-    def cargo(self, version: str) -> FakeCargo:
+    def install(self, version: str) -> str:
+        """Pretend the release is there."""
+        return version
+
+    def cargo(self, toolchain: str) -> FakeCargo:
         """Return the fake."""
         return self.fake
 

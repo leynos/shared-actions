@@ -57,7 +57,7 @@ def _run(root: Path, requirement: str, canary: str | None = None) -> tuple[dict,
     problems = admit(
         release,
         offered,
-        fixture.runtime.cargo(host.version),
+        fixture.runtime.cargo(host),
         fixture.runtime.work,
     )
     _expect(bool(problems) == (release["verdict"] == "fail"), "admission follows")

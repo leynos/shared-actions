@@ -100,32 +100,48 @@ class Runtime:
                 self.test_config, encoding="utf-8"
             )
 
-    def cargo(self, version: str) -> Cargo:
-        """Return a release's Cargo with this check's isolated home.
+    def install(self, version: str) -> Toolchain:
+        """Install a release if it is absent, and return it.
 
         Parameters
         ----------
         version:
-            The exact release, installed if absent.
+            The exact release.
 
         Returns
         -------
-        Cargo
-            That Cargo.
+        Toolchain
+            The installed release.
 
         Raises
         ------
         FreshConsumerError
             If it cannot be installed.
         """
-        return Cargo(self.toolchain(version), self.cargo_home)
+        return self.toolchain(version)
+
+    def cargo(self, toolchain: Toolchain) -> Cargo:
+        """Return an installed release's Cargo with this check's isolated home.
+
+        Parameters
+        ----------
+        toolchain:
+            A release that `install` returned.
+
+        Returns
+        -------
+        Cargo
+            That Cargo.
+        """
+        return Cargo(toolchain, self.cargo_home)
 
 
 def _cargos(runtime: Runtime, floor: str) -> Cargos:
     """Return the Cargos that check a library with this floor."""
-    floor_cargo = runtime.cargo(exact_toolchain(floor))
+    floor_cargo = runtime.cargo(runtime.install(exact_toolchain(floor)))
     if needs_newer_control(floor):
-        return Cargos(floor_cargo, runtime.cargo(runtime.packaging))
+        packaging = runtime.cargo(runtime.install(runtime.packaging))
+        return Cargos(floor_cargo, packaging)
     return Cargos(floor_cargo, floor_cargo)
 
 
@@ -264,7 +280,7 @@ def _skip_reason(request: Request, runtime: Runtime) -> str | None:
     """
     if request.source != "workspace" or request.base is None:
         return None
-    cargo = runtime.cargo(runtime.packaging)
+    cargo = runtime.cargo(runtime.install(runtime.packaging))
     decision = pull_request_decision(cargo, runtime.git, request.manifest, request.base)
     return decision.reason if decision.verdict is Verdict.SKIP else None
 

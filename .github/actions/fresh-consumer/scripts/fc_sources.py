@@ -72,7 +72,7 @@ def _archives(request: Request, runtime: Runtime) -> list[Path]:
             message = "the candidate source needs candidate-directory"
             raise FreshConsumerError(message)
         return sorted(request.candidate_directory.glob("*.crate"))
-    packaging = runtime.cargo(runtime.packaging)
+    packaging = runtime.cargo(runtime.install(runtime.packaging))
     members = workspace_packages(packaging, request.manifest, runtime.work)
     names = release_set(members)
     if not names:
@@ -108,7 +108,7 @@ def package_and_commit_candidates(
     archives = _archives(request, runtime)
     if not archives and request.source == "workspace":
         return [], Release()
-    packaging = runtime.cargo(runtime.packaging)
+    packaging = runtime.cargo(runtime.install(runtime.packaging))
     repository = runtime.work / "candidates"
     candidates = load_candidates(packaging, archives, repository)
     release = Release(
@@ -164,7 +164,7 @@ def fetch_published(runtime: Runtime, spec: str, index: int) -> Offer:
         f"{name} = {{ version = {requirement}, default-features = false }}\n",
         encoding="utf-8",
     )
-    cargo = runtime.cargo(runtime.packaging)
+    cargo = runtime.cargo(runtime.install(runtime.packaging))
     graph = graph_record(cargo.require(probe, "metadata", "--format-version", "1"))
     # The release may itself depend on another version of the same name.
     (package,) = [
@@ -209,7 +209,7 @@ def registry_specs(request: Request, runtime: Runtime) -> tuple[list[str], list[
     """
     if request.packages:
         return list(request.packages), []
-    packaging = runtime.cargo(runtime.packaging)
+    packaging = runtime.cargo(runtime.install(runtime.packaging))
     members = workspace_packages(packaging, request.manifest, runtime.work)
     libraries = [p for p in members if p.is_publishable and p.is_library]
     specs = sorted(p.name for p in libraries if p.permits_crates_io)

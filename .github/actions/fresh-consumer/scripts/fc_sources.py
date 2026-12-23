@@ -80,8 +80,13 @@ def _archives(request: Request, runtime: Runtime) -> list[Path]:
     return package_workspace(packaging, request.manifest, names, runtime.work)
 
 
-def from_archives(request: Request, runtime: Runtime) -> tuple[list[Offer], Release]:
+def package_and_commit_candidates(
+    request: Request, runtime: Runtime
+) -> tuple[list[Offer], Release]:
     """Offer each packaged library, with the release set to substitute.
+
+    This writes the archives, for the ``workspace`` source, and unpacks and
+    commits them to a candidate repository in the scratch directory.
 
     Parameters
     ----------

@@ -34,6 +34,7 @@ def main() -> int:
             prefix="fresh-consumer-", ignore_cleanup_errors=True
         ) as work:
             runtime = Runtime(Path(work))
+            runtime.prepare_cargo_home()
             problems = fc_admission.admit(
                 report, directory, runtime.cargo(runtime.packaging), runtime.work
             )

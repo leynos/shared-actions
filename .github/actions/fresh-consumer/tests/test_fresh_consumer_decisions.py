@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from fc_admission import admission_problems
 from fc_archives import Candidate, load_candidates, read_canaries
 from fc_changes import Change, Verdict, decide, reaches
-from fc_changeset import list_changes
+from fc_changeset import fetch_base, list_changes
 from fc_consumer import Cargos, Cell, Consumer, build, check_selection
 from fc_declaration import Declaration, optional_features, parse_declaration
 from fc_fakes import FakeCargo, done, metadata
@@ -130,14 +130,16 @@ class _Git:
         self.commands.append(arguments[0])
         if arguments[0] == "cat-file":
             return "" if self.has_base else None
+        if arguments[0] == "diff" and not self.has_base:
+            return None
         return {"rev-parse": "/repo\n", "diff": "M\0a.md\0"}.get(arguments[0])
 
 
 @pytest.mark.parametrize(
     ("has_base", "commands"),
     [
-        (True, ["rev-parse", "cat-file", "diff"]),
-        (False, ["rev-parse", "cat-file", "fetch", "diff"]),
+        (True, ["cat-file"]),
+        (False, ["cat-file", "fetch"]),
     ],
 )
 def test_the_base_is_fetched_only_when_missing(
@@ -154,10 +156,19 @@ def test_the_base_is_fetched_only_when_missing(
     """
     git = _Git(has_base=has_base)
 
+    fetch_base(typ.cast("Git", git), Path("/repo"), "abc")
+
+    assert git.commands == commands, "no other command runs"
+
+
+def test_listing_the_changes_never_fetches() -> None:
+    """Without the base, the changes are unknown and nothing is fetched."""
+    git = _Git(has_base=False)
+
     changes = list_changes(typ.cast("Git", git), Path("/repo"), "abc")
 
-    assert [str(c.path) for c in changes or []] == ["a.md"], "the diff is read"
-    assert git.commands == commands, "no other command runs"
+    assert changes is None, "unknown"
+    assert "fetch" not in git.commands, git.commands
 
 
 def test_only_the_workspace_lockfile_is_a_lockfile(tmp_path: Path) -> None:

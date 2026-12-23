@@ -9,12 +9,17 @@ from pathlib import Path
 
 from fc_archives import read_canaries
 from fc_changes import Verdict
-from fc_changeset import pull_request_decision
+from fc_changeset import fetch_base, pull_request_decision
 from fc_consumer import Cargos, Cell, check_selection, needs_newer_control
 from fc_declaration import parse_declaration
 from fc_manifest import Subject, sibling_requirements
 from fc_model import PACKAGING_TOOLCHAIN, FreshConsumerError, exact_toolchain
-from fc_sources import Release, fetch_published, from_archives, registry_specs
+from fc_sources import (
+    Release,
+    fetch_published,
+    package_and_commit_candidates,
+    registry_specs,
+)
 from fc_toolchain import Cargo, Git, install_toolchain
 
 if typ.TYPE_CHECKING:
@@ -79,6 +84,22 @@ class Runtime:
     test_config: str = ""
     git: Git = dc.field(default_factory=Git)
 
+    @property
+    def cargo_home(self) -> Path:
+        """The `CARGO_HOME` that this check's Cargos share."""
+        return self.work / "cargo-home"
+
+    def prepare_cargo_home(self) -> None:
+        """Create the isolated `CARGO_HOME` and write its configuration.
+
+        Call it before using a Cargo that `cargo` returns.
+        """
+        self.cargo_home.mkdir(parents=True, exist_ok=True)
+        if self.test_config:
+            (self.cargo_home / "config.toml").write_text(
+                self.test_config, encoding="utf-8"
+            )
+
     def cargo(self, version: str) -> Cargo:
         """Return a release's Cargo with this check's isolated home.
 
@@ -97,11 +118,7 @@ class Runtime:
         FreshConsumerError
             If it cannot be installed.
         """
-        home = self.work / "cargo-home"
-        home.mkdir(parents=True, exist_ok=True)
-        if self.test_config:
-            (home / "config.toml").write_text(self.test_config, encoding="utf-8")
-        return Cargo(self.toolchain(version), home)
+        return Cargo(self.toolchain(version), self.cargo_home)
 
 
 def _cargos(runtime: Runtime, floor: str) -> Cargos:
@@ -203,7 +220,7 @@ def _check_archives(request: Request, runtime: Runtime) -> Json:
     Every archive is listed, so that admission can refuse one the report never
     saw, whether or not it holds a library.
     """
-    offers, release = from_archives(request, runtime)
+    offers, release = package_and_commit_candidates(request, runtime)
     libraries = [
         _guarded(
             lambda o=offer: _check_library(runtime, o, release),
@@ -276,6 +293,9 @@ def check(request: Request, runtime: Runtime) -> Json:
         message = f"source must be one of {', '.join(SOURCES)}"
         raise FreshConsumerError(message)
     runtime.work.mkdir(parents=True, exist_ok=True)
+    runtime.prepare_cargo_home()
+    if request.source == "workspace" and request.base:
+        fetch_base(runtime.git, request.manifest.parent, request.base)
     report: Json = {"schema_version": 1, "source": request.source}
     if skipped := _skip_reason(request, runtime):
         return report | {"libraries": [], "verdict": "pass", "skipped": skipped}

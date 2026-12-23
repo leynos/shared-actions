@@ -178,6 +178,31 @@ def test_an_unknown_change_set_runs_the_check(checkout: Checkout, base: str) -> 
 
 
 @needs_cargo
+def test_a_shallow_checkout_has_its_base_fetched(
+    checkout: Checkout, tmp_path: Path
+) -> None:
+    """The check fetches the base that a shallow checkout lacks.
+
+    Parameters
+    ----------
+    checkout:
+        The committed workspace.
+    tmp_path:
+        Where the shallow clone goes.
+    """
+    _change(checkout, "NOTES.md")
+    origin = checkout.fixture.workspace.as_uri()
+    _git(tmp_path, "clone", "--quiet", "--depth=1", origin, "shallow")
+    manifest = tmp_path / "shallow" / "Cargo.toml"
+
+    report = check(
+        Request("workspace", manifest, base=checkout.base), checkout.fixture.runtime
+    )
+
+    assert "skipped" in report, "the changes since the base were listed"
+
+
+@needs_cargo
 def test_a_skipped_check_passes_and_says_why(checkout: Checkout) -> None:
     """The job still reports when there is nothing to check.
 

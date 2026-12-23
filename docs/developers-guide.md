@@ -5192,6 +5192,11 @@ _Table: Modules of `fresh-consumer`._
   changes and package files that `fc_changeset.py` lists. Its verdict is skip,
   run or unknown; unknown runs. Keep every doubtful case off the skip side.
 - Tests of decisions use the stand-in Cargo in `tests/fc_fakes.py`.
+- `test_fresh_consumer_resolution.py` and `test_fresh_consumer_changes.py`
+  drive real Cargo and Git. They need Git and a rustup-managed Cargo of 1.90 or
+  newer, which `rustup which cargo` must name, and are skipped where there is
+  none, and on Windows. They use a synthetic local registry, so they need no
+  network.
 - The pytest suite resolves with real Cargo but does not build. Whole checks
   run in `tests/e2e_fresh_consumer.py`, which the `test-fresh-consumer`
   workflow runs, so no timed test pays for a build.

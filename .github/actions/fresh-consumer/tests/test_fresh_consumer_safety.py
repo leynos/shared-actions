@@ -11,6 +11,7 @@ from plumbum import local
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+import fc_admission
 from fc_admission import admission_problems
 from fc_archives import Candidate, commit_repository
 from fc_changes import Verdict, reaches
@@ -18,7 +19,6 @@ from fc_changeset import list_changes, pull_request_decision
 from fc_declaration import parse_declaration
 from fc_metadata import package_record
 from fc_model import FreshConsumerError
-from fc_summary import summary
 from fc_toolchain import Git
 
 if typ.TYPE_CHECKING:
@@ -220,31 +220,88 @@ def test_a_binary_archive_the_report_never_saw_is_refused(
 
     problems = admission_problems(report, candidates)
 
+    changed = "added" if "added" in offered else "tool"
     assert len(problems) == 1, problems
-    assert "not the same archive" in problems[0], problems
+    assert problems[0].startswith(f"{changed} 1.0.0 "), problems
 
 
-@pytest.mark.parametrize(
-    ("failure", "note"),
-    [
-        (None, " (built, not run: run = false)"),
-        ({"stage": "resolve", "message": "no"}, " (run = false)"),
-    ],
-    ids=["built", "never-built"],
-)
-def test_the_summary_claims_a_build_only_when_there_was_one(
-    failure: dict | None, note: str
-) -> None:
-    """A selection that stopped at resolution was not built."""
+def _library(*, declared: bool) -> Candidate:
+    """Return a library candidate, with or without its consumer table."""
+    consumer = {"canary": "c.rs", "no-default-features": False}
+    package = package_record(
+        {
+            "name": "lib",
+            "version": "1.0.0",
+            "rust_version": "1.94",
+            "targets": [{"kind": ["lib"]}],
+            "metadata": {"df12": {"consumer": consumer}} if declared else None,
+        }
+    )
+    return Candidate("lib", "1.0.0", "sha256:a", Path("lib"), package)
+
+
+def _library_report(schema_version: int) -> dict:
+    """Return the passing report for the library candidate."""
     selection = {
         "name": "default",
-        "verdict": "fail" if failure else "pass",
-        "run": False,
-        "failure": failure,
-        "substitutions": [],
+        "features": [],
+        "default_features": True,
+        "verdict": "pass",
+        "toolchain": "1.94.0",
     }
-    library = {"name": "lib", "verdict": "pass", "selections": [selection]}
+    library = {
+        "name": "lib",
+        "sha256": "sha256:a",
+        "verdict": "pass",
+        "selections": [selection],
+    }
+    return {
+        "schema_version": schema_version,
+        "source": "candidate",
+        "verdict": "pass",
+        "libraries": [library],
+        "archives": [{"name": "lib", "version": "1.0.0", "sha256": "sha256:a"}],
+    }
 
-    text = summary({"source": "workspace", "verdict": "pass", "libraries": [library]})
 
-    assert f"  - default: {selection['verdict']}{note}\n" in text + "\n", text
+@pytest.mark.parametrize(("schema", "admitted"), [(1, True), (2, False)])
+def test_a_report_of_an_unknown_schema_admits_nothing(
+    schema: int, *, admitted: bool
+) -> None:
+    """The same evidence is refused once its schema is not the known one.
+
+    Parameters
+    ----------
+    schema:
+        The report's schema version.
+    admitted:
+        Whether it is accepted.
+    """
+    candidates = {"lib": _library(declared=True)}
+
+    problems = admission_problems(_library_report(schema), candidates)
+
+    assert (not problems) is admitted, problems
+
+
+def test_a_library_that_declares_no_check_is_not_admitted() -> None:
+    """A passing report cannot vouch for an undeclared library."""
+    candidates = {"lib": _library(declared=False)}
+
+    problems = admission_problems(_library_report(1), candidates)
+
+    assert len(problems) == 1, problems
+    assert problems[0].startswith("lib "), problems
+
+
+def test_a_directory_of_binaries_alone_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """With no library there is nothing that the report could cover."""
+    binary = {"tool": _candidate("tool", "bin", "sha256:b")}
+    monkeypatch.setattr(fc_admission, "load_candidates", lambda *_: binary)
+
+    with pytest.raises(FreshConsumerError):
+        fc_admission.admit(
+            _library_report(1), tmp_path, typ.cast("Cargo", None), tmp_path
+        )

@@ -261,4 +261,5 @@ def build_fixture(
         test_config=config,
     )
     runtime.work.mkdir()
+    runtime.prepare_cargo_home()
     return Fixture(root, workspace, runtime, host)

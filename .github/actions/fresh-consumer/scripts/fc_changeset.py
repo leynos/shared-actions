@@ -32,6 +32,24 @@ def _change(repository: Path, lockfile: Path, status: str, name: str) -> Change:
     )
 
 
+def fetch_base(git: Git, directory: Path, base: str) -> None:
+    """Fetch the pull request's base commit if the checkout lacks it.
+
+    A fetch that fails is left for `list_changes` to find.
+
+    Parameters
+    ----------
+    git:
+        The Git to ask.
+    directory:
+        A directory of the checkout.
+    base:
+        The base commit.
+    """
+    if git(directory, "cat-file", "-e", f"{base}^{{commit}}") is None:
+        git(directory, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", base)
+
+
 def list_changes(git: Git, directory: Path, base: str) -> list[Change] | None:
     """List what differs from the pull request's base.
 
@@ -42,7 +60,7 @@ def list_changes(git: Git, directory: Path, base: str) -> list[Change] | None:
     directory:
         The workspace's directory; the `Cargo.lock` there is its lockfile.
     base:
-        The base commit, fetched if the checkout lacks it.
+        The base commit, which the checkout must already hold.
 
     Returns
     -------
@@ -62,8 +80,6 @@ def _read_changes(git: Git, directory: Path, base: str) -> list[Change] | None:
     if top is None:
         return None
     repository = Path(top.strip()).resolve()
-    if git(repository, "cat-file", "-e", f"{base}^{{commit}}") is None:
-        git(repository, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", base)
     output = git(repository, "diff", "--name-status", "--no-renames", "-z", base, "--")
     if output is None:
         return None

@@ -612,3 +612,22 @@ compiling a tool from source: a source build on a Namespace runner would defeat
 the point of using prebuilt, digest-verified binaries and could introduce a
 much slower, non-reproducible installation path with a different provenance to
 the pinned release.
+
+## Addendum: pull-request baseline exclusion (2026-12-23)
+
+`generate-coverage` and `ratchet-coverage` now exclude `pull_request` and
+`pull_request_target` from their baseline cache save in every publication mode,
+including `publish-baseline: always`. The condition is evaluated against the
+run's event before the `always` or trunk-push alternative, so a pull request
+can never replace the baseline it is being ratcheted against. The split
+publisher's hand-over remains restricted to a successful `push` to
+`refs/heads/main`, so neither path can hand a pull-request figure to another
+runner.
+
+The behaviour is contracted by
+`.github/actions/tests/test_ratchet_baseline_publication.py`, which runs the
+shipped save and hand-over conditions through `composite_fragments` with the
+cache save step replaced by a local recording sink. It covers pull-request and
+pull-request-target events in default and `always` modes, the eligible trunk
+push and dispatch cases, and the failed, build-only, ratchet-disabled, `never`
+and unnamed-artefact cases.

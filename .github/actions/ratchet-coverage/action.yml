@@ -16,7 +16,8 @@ inputs:
       push to any other branch, read the baseline without advancing it. Use
       "always" when a repository's merges fire no push event, or when its trunk
       is not called main; the calling workflow is then responsible for
-      restricting the job to its trunk.
+      restricting the job to its trunk. Pull-request and pull_request_target
+      events never publish, even in "always" mode.
     required: false
     default: auto
   ratchet-floor:
@@ -131,8 +132,12 @@ runs:
       # correctness question rather than housekeeping. A caller whose merges
       # fire no push event, or whose trunk is not main, sets
       # publish-baseline: always and restricts the job itself.
+      # Pull-request events never publish, even in always mode: a pull request
+      # must not replace the baseline it is being compared against.
       if: >-
-        success() && (inputs.publish-baseline == 'always' ||
+        success() && github.event_name != 'pull_request' &&
+        github.event_name != 'pull_request_target' &&
+        (inputs.publish-baseline == 'always' ||
         (github.event_name == 'push' && github.ref == 'refs/heads/main'))
       # The save sub-action pairs with the restore sub-action above, so exactly
       # one step writes this key.

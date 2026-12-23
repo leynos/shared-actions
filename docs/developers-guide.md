@@ -2127,7 +2127,12 @@ One workflow advances the baseline, and it serves no pull request.
 `publish-baseline` defaults to `auto`, which saves on a push to `main` whatever
 started the run, so a lane that serves pull requests and also runs on such a
 push becomes a second writer and races the publisher. lading met exactly that
-shape.
+shape. The actions also exclude `pull_request` and `pull_request_target` from
+every baseline save, including in `publish-baseline: always` mode: that is the
+behaviour contract held by
+[`test_ratchet_baseline_publication.py`](../.github/actions/tests/test_ratchet_baseline_publication.py),
+which evaluates the shipped save and hand-over conditions against recorded
+inputs with a stub cache sink.
 
 No workflow a pull request can reach may name `codescene.io`, hold
 `CS_ACCESS_TOKEN`, run `cs-coverage check` or `cs-coverage upload`, or use the
@@ -3015,6 +3020,15 @@ supply a repository name when a manifest expects one, and the empty default is
 simply what an unconfigured `ActionContext.github_repository` resolves to — a
 manifest that reads it without declaring a name gets a string the harness made
 empty, not a stand-in for a runner's value.
+
+### `ActionContext.github_event_name` and `github_ref`, and what they are not
+
+`github_event_name` and `github_ref` stand in for the runner's
+`github.event_name` and `github.ref` expressions. Both default to the empty
+string, for the same reason `github_repository` does: the harness supplies
+values a test chooses, rather than reproducing GitHub's context. A manifest
+that reads either expression needs the test to supply it; an unconfigured field
+resolves to the empty string.
 
 ### Deciding whether a command is runnable
 
@@ -4147,9 +4161,18 @@ asserts the fail-closed contract and that no executable was left behind.
 ### Composite fragment harness
 
 `composite_fragments.py` at the repository root runs a composite action's Bash
-fragments outside GitHub Actions. It resolves the expression subset the
-installer manifests use, evaluates each step's `if:`, and threads
-`$GITHUB_OUTPUT` between steps, so a test exercises the real step boundaries.
+fragments outside GitHub Actions. It resolves the expressions the composite
+manifests use, evaluates each step's `if:`, and threads `$GITHUB_OUTPUT`
+between steps, so a test exercises the real step boundaries.
+
+The condition grammar covers `&&`, `||`, `!`, parentheses, `==`, `!=` and the
+status functions `success()`, `failure()`, `always()` and `cancelled()`. A
+condition without a status function carries an implicit `success()`, as on a
+runner. An unsupported token, function or expression raises `AssertionError`
+with `unsupported step condition` rather than silently skipping the step. The
+condition-grammar tests live in
+`.github/actions/tests/test_composite_fragments.py`.
+
 `install-whitaker` uses this module too. It carried a private copy until it was
 folded in by issue 449; that copy invoked fragments with `bash -c`, and so
 lacked the guarantee below.

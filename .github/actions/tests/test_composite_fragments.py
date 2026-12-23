@@ -12,6 +12,8 @@ import subprocess
 import typing as typ
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from composite_fragments import (
     ActionContext,
@@ -91,6 +93,8 @@ class TestResolve:
             ("runner.temp", "/temp"),
             ("github.action_path", "/action"),
             ("github.repository", "leynos/shared-actions"),
+            ("github.event_name", "push"),
+            ("github.ref", "refs/heads/main"),
             ("inputs.version", "0.5.0"),
             ("inputs.absent", ""),
             ("steps.probe.outputs.ready", "true"),
@@ -103,6 +107,8 @@ class TestResolve:
         context = _context(
             runner_temp="/temp",
             github_repository="leynos/shared-actions",
+            github_event_name="push",
+            github_ref="refs/heads/main",
             step_outputs={"probe": {"ready": "true"}},
         )
 
@@ -184,9 +190,258 @@ class TestEvaluateCondition:
             step_outputs={"probe": {"ready": "false"}},
         ).evaluate_condition(step), "a differing output must skip the step"
 
+    def test_an_always_guard_runs_after_a_failure(self) -> None:
+        """Verify ``always()`` overrides the implicit success rule."""
+        step: CompositeStep = {"name": "step", "if": "${{ always() }}"}
+
+        assert _context().evaluate_condition(step) is True, (
+            "always() must select a step while the job is passing"
+        )
+        assert _context(succeeded=False).evaluate_condition(step) is True, (
+            "always() must select a step after a failure"
+        )
+
+    def test_a_conjunction_and_negation_select_the_step(self) -> None:
+        """Verify the boolean operators the coverage manifests use."""
+        step: CompositeStep = {
+            "name": "step",
+            "if": (
+                "${{ success() && github.event_name == 'push' && "
+                "github.event_name != 'pull_request' && "
+                "github.ref == 'refs/heads/main' }}"
+            ),
+        }
+
+        assert _context(
+            github_event_name="push", github_ref="refs/heads/main"
+        ).evaluate_condition(step), "a true conjunction must select the step"
+        assert not _context(
+            github_event_name="pull_request", github_ref="refs/heads/main"
+        ).evaluate_condition(step), "a false conjunct must skip the step"
+
+    def test_negation_binds_before_comparison(self) -> None:
+        """Verify ``!`` applies before ``==``, as it does on a runner.
+
+        GitHub parses ``!inputs.flag == 'false'`` as ``(!inputs.flag) == 'false'``:
+        the negation yields a boolean, which is then compared with the string.
+        Reading the ``!`` as negating the comparison would select the step
+        where a runner skips it.
+        """
+        ungrouped: CompositeStep = {
+            "name": "step",
+            "if": "${{ !inputs.flag == 'false' }}",
+        }
+        grouped: CompositeStep = {
+            "name": "step",
+            "if": "${{ !(inputs.flag == 'false') }}",
+        }
+        context = _context(inputs={"flag": "true"})
+
+        assert context.evaluate_condition(ungrouped) is False, (
+            "the negation must apply to the operand before the comparison"
+        )
+        assert context.evaluate_condition(grouped) is True, (
+            "grouped negation must still invert the whole comparison"
+        )
+
     def test_refuses_an_unsupported_condition(self) -> None:
         """Verify an unknown condition is a harness error, not a silent skip."""
-        step: CompositeStep = {"name": "step", "if": "${{ always() }}"}
+        step: CompositeStep = {"name": "step", "if": "${{ contains('a', 'b') }}"}
+
+        with pytest.raises(AssertionError, match="unsupported step condition"):
+            _context().evaluate_condition(step)
+
+
+#: The operands the condition properties draw from, as (rendered, value)
+#: pairs. A bare ``true`` or ``false`` is a boolean, while a quoted literal or
+#: a resolved name is a string.
+_CONDITION_OPERANDS = (
+    ("'a'", "a"),
+    ("'b'", "b"),
+    ("''", ""),
+    ("inputs.version", "0.5.0"),
+    ("github.event_name", "push"),
+    ("github.ref", "refs/heads/main"),
+    ("true", True),
+    ("false", False),
+)
+
+#: A generated expression tree, independent of the harness parser.
+type _Expression = (
+    tuple[str, str, object]
+    | tuple[str, "_Expression"]
+    | tuple[str, "_Expression", "_Expression"]
+    | tuple[str, "_Expression", "_Expression", str]
+)
+
+
+def _render(node: _Expression, parent_precedence: int = 0) -> str:
+    """Render an expression tree with only the parentheses it needs."""
+    kind = node[0]
+    if kind == "atom":
+        return typ.cast("tuple[str, str, object]", node)[1]
+    if kind == "not":
+        inner = typ.cast("_Expression", node[1])
+        text = f"!{_render(inner, 4)}"
+        return f"({text})" if parent_precedence > 4 else text
+    if kind == "compare":
+        _, left, right, comparison = typ.cast(
+            "tuple[str, _Expression, _Expression, str]", node
+        )
+        text = f"{_render(left, 4)} {comparison} {_render(right, 4)}"
+        return f"({text})" if parent_precedence > 3 else text
+    operator, precedence = ("||", 1) if kind == "or" else ("&&", 2)
+    _, left, right = typ.cast("tuple[str, _Expression, _Expression]", node)
+    text = f"{_render(left, precedence)} {operator} {_render(right, precedence)}"
+    return f"({text})" if parent_precedence > precedence else text
+
+
+def _evaluate(node: _Expression) -> object:
+    """Evaluate an expression tree by Python semantics, not the parser."""
+    kind = node[0]
+    if kind == "atom":
+        return typ.cast("tuple[str, str, object]", node)[2]
+    if kind == "not":
+        inner = typ.cast("_Expression", node[1])
+        return not bool(_evaluate(inner))
+    if kind == "compare":
+        _, left, right, comparison = typ.cast(
+            "tuple[str, _Expression, _Expression, str]", node
+        )
+        left_value = _evaluate(left)
+        right_value = _evaluate(right)
+        if comparison == "==":
+            return left_value == right_value
+        return left_value != right_value
+    _, left, right = typ.cast("tuple[str, _Expression, _Expression]", node)
+    left_value = _evaluate(left)
+    if kind == "or":
+        return left_value if bool(left_value) else _evaluate(right)
+    return _evaluate(right) if bool(left_value) else left_value
+
+
+_ATOM = st.sampled_from(_CONDITION_OPERANDS).map(lambda pair: ("atom", *pair))
+_COMPARISON = st.builds(
+    lambda left, right, op: ("compare", left, right, op),
+    _ATOM,
+    _ATOM,
+    st.sampled_from(("==", "!=")),
+)
+_BOOLEAN_LEAF = st.one_of(
+    _COMPARISON, st.builds(lambda inner: ("not", inner), _COMPARISON)
+)
+
+
+def _boolean_strategy(depth: int) -> st.SearchStrategy[_Expression]:
+    """Return a strategy for a bounded boolean expression tree."""
+    if depth == 0:
+        return _BOOLEAN_LEAF
+    inner = _boolean_strategy(depth - 1)
+    return st.one_of(
+        _BOOLEAN_LEAF,
+        st.builds(lambda value: ("not", value), inner),
+        st.builds(lambda left, right: ("and", left, right), inner, inner),
+        st.builds(lambda left, right: ("or", left, right), inner, inner),
+    )
+
+
+class TestConditionProperties:
+    """Validate the condition grammar over generated expression trees."""
+
+    @given(_boolean_strategy(3))
+    @settings(max_examples=200, deadline=None, derandomize=True)
+    def test_generated_expressions_match_a_reference_evaluation(
+        self, node: _Expression
+    ) -> None:
+        """The parser agrees with a direct tree evaluation of the same input."""
+        expression = _render(node)
+        step: CompositeStep = {"name": "step", "if": f"${{{{ {expression} }}}}"}
+        context = _context(
+            inputs={"version": "0.5.0"},
+            github_event_name="push",
+            github_ref="refs/heads/main",
+        )
+
+        assert context.evaluate_condition(step) is bool(_evaluate(node)), (
+            f"{expression} evaluated differently from its reference tree"
+        )
+
+    @given(
+        st.text(
+            alphabet=st.characters(
+                exclude_characters="}", min_codepoint=32, max_codepoint=126
+            ),
+            max_size=20,
+        )
+    )
+    @settings(max_examples=100, deadline=None, derandomize=True)
+    def test_single_quoted_literals_round_trip(self, value: str) -> None:
+        """A literal's doubled quotes decode back to the original string."""
+        encoded = value.replace("'", "''")
+        step: CompositeStep = {
+            "name": "step",
+            "if": f"${{{{ inputs.value == '{encoded}' }}}}",
+        }
+        context = _context(inputs={"value": value})
+
+        assert context.evaluate_condition(step) is True, (
+            f"literal {value!r}, encoded as {encoded!r}, did not round-trip"
+        )
+
+    @given(st.lists(_BOOLEAN_LEAF, min_size=1, max_size=5))
+    @settings(max_examples=100, deadline=None, derandomize=True)
+    def test_a_disjunction_matches_any_over_its_operands(
+        self, operands: list[_Expression]
+    ) -> None:
+        """A ``||`` chain is true exactly when one operand is true."""
+        expression = " || ".join(_render(operand) for operand in operands)
+        step: CompositeStep = {"name": "step", "if": f"${{{{ {expression} }}}}"}
+        context = _context(
+            inputs={"version": "0.5.0"},
+            github_event_name="push",
+            github_ref="refs/heads/main",
+        )
+
+        assert context.evaluate_condition(step) is any(
+            bool(_evaluate(operand)) for operand in operands
+        ), f"{expression} did not evaluate as any() over its operands"
+
+    @given(
+        st.lists(_BOOLEAN_LEAF, min_size=1, max_size=3),
+        st.lists(_BOOLEAN_LEAF, min_size=1, max_size=3),
+    )
+    @settings(max_examples=100, deadline=None, derandomize=True)
+    def test_conjunction_binds_tighter_than_disjunction(
+        self, left: list[_Expression], right: list[_Expression]
+    ) -> None:
+        """``a || b && c`` groups as ``a || (b && c)``, not ``(a || b) && c``."""
+        left_text = " && ".join(_render(operand) for operand in left)
+        right_text = " && ".join(_render(operand) for operand in right)
+        expression = f"{left_text} || {right_text}"
+        step: CompositeStep = {"name": "step", "if": f"${{{{ {expression} }}}}"}
+        context = _context(
+            inputs={"version": "0.5.0"},
+            github_event_name="push",
+            github_ref="refs/heads/main",
+        )
+
+        expected = all(bool(_evaluate(o)) for o in left) or all(
+            bool(_evaluate(o)) for o in right
+        )
+        assert context.evaluate_condition(step) is expected, (
+            f"{expression} did not bind && tighter than ||"
+        )
+
+    @given(
+        st.text(
+            alphabet=st.characters(min_codepoint=32, max_codepoint=126), max_size=10
+        )
+    )
+    @settings(max_examples=50, deadline=None, derandomize=True)
+    def test_unsupported_tokens_raise_the_harness_error(self, noise: str) -> None:
+        """An expression with an unparseable token is rejected, not skipped."""
+        expression = f"inputs.version == '0.5.0' @ {noise}"
+        step: CompositeStep = {"name": "step", "if": f"${{{{ {expression} }}}}"}
 
         with pytest.raises(AssertionError, match="unsupported step condition"):
             _context().evaluate_condition(step)

@@ -114,6 +114,11 @@ class ActionContext:
     #: exercising: an installer that reaches a rate-limited API unauthenticated
     #: must still behave, just more slowly.
     github_token: str = ""
+    #: Stands in for ``github.event_name``. Empty by default, like the other
+    #: context fields a manifest may read.
+    github_event_name: str = ""
+    #: Stands in for ``github.ref``. Empty by default for the same reason.
+    github_ref: str = ""
     step_outputs: dict[str, dict[str, str]] = dc.field(default_factory=dict)
     #: Whether every step so far succeeded, which is what an ``if:`` without a
     #: status function implicitly requires.
@@ -134,6 +139,10 @@ class ActionContext:
                 return self.github_repository
             case "github.token":
                 return self.github_token
+            case "github.event_name":
+                return self.github_event_name
+            case "github.ref":
+                return self.github_ref
             case _ if (match := _INPUT.match(body)) is not None:
                 return self.inputs.get(match["name"], "")
             case _ if (match := _STEP_OUTPUT.match(body)) is not None:
@@ -154,8 +163,10 @@ class ActionContext:
     def evaluate_condition(self, step: CompositeStep) -> bool:
         """Return whether ``step``'s ``if:`` expression selects it.
 
-        Supports an omitted condition, a leading ``failure()``, and the
-        equality comparison the installer manifests use. Anything else is a
+        Evaluates the subset of the GitHub Actions condition language the
+        composite manifests use: ``&&``, ``||``, ``!``, parentheses, string
+        equality and inequality, and the status functions ``success()``,
+        ``failure()``, ``always()`` and ``cancelled()``. Anything else is a
         test-harness error rather than a silent skip. A condition without a
         status function carries an implicit ``success()``, as on a runner.
         """
@@ -165,16 +176,7 @@ class ActionContext:
         body = condition.strip()
         if (match := _EXPRESSION.fullmatch(body)) is not None:
             body = match["body"]
-        body, requires_failure = _strip_failure_guard(body)
-        if requires_failure == self.succeeded:
-            return False
-        if not body:
-            return True
-        left, separator, right = body.partition("==")
-        if not separator:
-            message = f"unsupported step condition: {condition}"
-            raise AssertionError(message)
-        return self.resolve(left.strip()) == right.strip().strip("'\"")
+        return _ConditionParser(self, condition).evaluate(body)
 
     def record(self, step: CompositeStep, output_file: Path) -> None:
         """Record a step's ``$GITHUB_OUTPUT`` lines against its identifier."""
@@ -187,14 +189,167 @@ class ActionContext:
         )
 
 
-def _strip_failure_guard(body: str) -> tuple[str, bool]:
-    """Split a leading ``failure()`` guard off a condition body."""
-    if not body.startswith("failure()"):
-        return body, False
-    remainder = body[len("failure()") :].lstrip()
-    if remainder.startswith("&&"):
-        remainder = remainder[2:].strip()
-    return remainder, True
+_CONDITION_TOKEN = re.compile(
+    r"\s*(?:(?P<operator>&&|\|\||==|!=|!|\(|\))"
+    r"|'(?P<literal>(?:[^']|'')*)'"
+    r"|(?P<name>[A-Za-z_][\w.-]*))"
+)
+_STATUS_FUNCTIONS = frozenset({"success", "failure", "always", "cancelled"})
+
+
+def _condition_tokens(body: str, condition: str) -> list[tuple[str, str]]:
+    """Return the tokens of one condition expression."""
+    tokens: list[tuple[str, str]] = []
+    position = 0
+    body = body.strip()
+    while position < len(body):
+        match = _CONDITION_TOKEN.match(body, position)
+        if match is None:
+            message = f"unsupported step condition: {condition}"
+            raise AssertionError(message)
+        position = match.end()
+        if match["operator"] is not None:
+            tokens.append(("operator", match["operator"]))
+        elif match["literal"] is not None:
+            tokens.append(("literal", match["literal"].replace("''", "'")))
+        else:
+            tokens.append(("name", match["name"]))
+    return tokens
+
+
+def _truthy(value: object) -> bool:
+    """Return the truthiness GitHub expressions give ``value``."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return bool(value)
+    return bool(value)
+
+
+class _ConditionParser:
+    """Evaluate one composite step condition against an action context."""
+
+    def __init__(self, context: ActionContext, condition: str) -> None:
+        """Bind *context* and *condition* for one evaluation."""
+        self._context = context
+        self._condition = condition
+        self._tokens: list[tuple[str, str]] = []
+        self._index = 0
+        self._has_status_function = False
+
+    def evaluate(self, body: str) -> bool:
+        """Evaluate *body* and apply the runner's implicit success rule."""
+        self._tokens = _condition_tokens(body, self._condition)
+        value = self._parse_or()
+        if self._index != len(self._tokens):
+            self._unsupported()
+        if not self._has_status_function and not self._context.succeeded:
+            return False
+        return _truthy(value)
+
+    def _unsupported(self) -> typ.NoReturn:
+        """Raise the harness error for a condition it cannot evaluate."""
+        message = f"unsupported step condition: {self._condition}"
+        raise AssertionError(message)
+
+    def _peek(self, offset: int = 0) -> tuple[str, str] | None:
+        """Return the token at ``offset`` ahead, if any."""
+        index = self._index + offset
+        return self._tokens[index] if index < len(self._tokens) else None
+
+    def _accept(self, kind: str, value: str) -> bool:
+        """Consume the expected token when it is next, and report whether it was."""
+        if self._peek() != (kind, value):
+            return False
+        self._index += 1
+        return True
+
+    def _expect(self, kind: str, value: str) -> None:
+        """Consume the expected token, or fail as an unsupported condition."""
+        if not self._accept(kind, value):
+            self._unsupported()
+
+    def _parse_or(self) -> object:
+        """Parse an ``||`` expression."""
+        value = self._parse_and()
+        while self._accept("operator", "||"):
+            right = self._parse_and()
+            if not _truthy(value):
+                value = right
+        return value
+
+    def _parse_and(self) -> object:
+        """Parse an ``&&`` expression."""
+        value = self._parse_comparison()
+        while self._accept("operator", "&&"):
+            right = self._parse_comparison()
+            if _truthy(value):
+                value = right
+        return value
+
+    def _parse_comparison(self) -> object:
+        """Parse an ``==`` or ``!=`` comparison.
+
+        The operands are unary expressions, not primaries, because GitHub
+        applies ``!`` before ``==``: ``!inputs.flag == 'false'`` negates the
+        operand and then compares it, while ``!(inputs.flag == 'false')``
+        negates the comparison through the grouped primary.
+        """
+        left = self._parse_unary()
+        comparison = self._peek()
+        if comparison not in {("operator", "=="), ("operator", "!=")}:
+            return left
+        self._index += 1
+        right = self._parse_unary()
+        return left == right if comparison[1] == "==" else left != right
+
+    def _parse_unary(self) -> object:
+        """Parse a unary ``!`` or a primary expression."""
+        if self._accept("operator", "!"):
+            return not _truthy(self._parse_unary())
+        return self._parse_primary()
+
+    def _parse_primary(self) -> object:
+        """Parse a group, status function, or operand."""
+        if self._accept("operator", "("):
+            value = self._parse_or()
+            self._expect("operator", ")")
+            return value
+        token = self._peek()
+        if token is None:
+            self._unsupported()
+        kind, text = token
+        if kind == "name" and self._peek(1) == ("operator", "("):
+            return self._parse_function(text)
+        return self._operand(token)
+
+    def _parse_function(self, name: str) -> object:
+        """Parse a status function call."""
+        if name not in _STATUS_FUNCTIONS:
+            self._unsupported()
+        self._expect("name", name)
+        self._expect("operator", "(")
+        self._expect("operator", ")")
+        self._has_status_function = True
+        if name == "always":
+            return True
+        if name == "cancelled":
+            return False
+        if name == "success":
+            return self._context.succeeded
+        return not self._context.succeeded
+
+    def _operand(self, token: tuple[str, str]) -> object:
+        """Resolve one comparison operand."""
+        self._index += 1
+        kind, text = token
+        if kind == "literal":
+            return text
+        if text == "true":
+            return True
+        if text == "false":
+            return False
+        return self._context.resolve(text)
 
 
 def _opens_heredoc(line: str, name: str, separator: str) -> bool:

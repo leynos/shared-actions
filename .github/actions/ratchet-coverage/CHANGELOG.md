@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Never save the ratchet baseline on `pull_request` or `pull_request_target`,
+  including when `publish-baseline: always` is set. Regression tests evaluate
+  the shipped save condition through the composite fragment harness against a
+  recording sink.
+
 - Add a `ratchet-floor` input (default 85, a number from 0 to 100). A baseline
   above the floor may fall while coverage stays at or above it, with a warning
   for a drop of more than one point; a baseline at or below the floor stays a

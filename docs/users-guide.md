@@ -56,6 +56,8 @@ documents how to use the `install-nixie` action.
 - [Migration guide: v1.2.2 to v1.3.0](./v1-3-0-migration-guide.md) – adopting
   the opt-in mutation environment preflight that runs before mutmut and
   cargo-mutants.
+- [`report-scheduled-failure` README](../.github/actions/report-scheduled-failure/README.md)
+  – complete callers, inputs and outputs, and how to adopt an existing issue.
 
 ## Node.js 24 action dependencies
 
@@ -2084,6 +2086,23 @@ publishing either path. On Windows, the Merman path is written in Windows
 format, while the uv tool directory is converted with `cygpath` to check and
 repair the Nixie shim. Later workflow steps can therefore invoke `nixie` and
 `merman-cli` directly.
+
+## `report-scheduled-failure` action
+
+Nobody is told when a scheduled workflow fails. This action raises an issue for
+it. While that issue stays open, each later failure adds a comment. Once it is
+closed, the next failure opens a new one. The action never closes an issue.
+
+Add one job to the workflow that depends on the jobs to report on, with
+`issues: write` on that job only. Give each workflow its own `lane`, a stable
+key that ties its failures to its issue. Manual runs, pull requests and pushes
+are never reported. A cancelled job counts only with `include-cancelled`, which
+suits jobs that can reach their time limit, because GitHub cancels those.
+
+Copy the caller from the
+[action README](../.github/actions/report-scheduled-failure/README.md),
+including its `if` condition. The condition keeps passing runs out of the
+concurrency group, where one could displace the only report of a failure.
 
 ## Install YAML lint tools
 

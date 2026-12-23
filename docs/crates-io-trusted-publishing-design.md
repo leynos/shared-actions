@@ -753,11 +753,14 @@ admission.
   of each declared library. A published version with no declaration or no
   `rust-version` is reported as unchecked or failing respectively.
 
-A scheduled failure is tracked in one issue per repository. The issue is
-updated when the set of failures changes, is left alone when it does not, and
-is closed when every check passes. The reporter is a separate job with
-`issues: write`, and follows the lane marker proposed in
-[shared-actions #775](https://github.com/leynos/shared-actions/issues/775).
+A scheduled failure is tracked in one issue per repository, through the
+`report-scheduled-failure` action with a lane of its own. The first failure
+opens the issue and each later one adds a comment. A maintainer closes it once
+the cause is fixed, and a failure after that opens a new issue. The reporter is
+a separate job with `issues: write`. This replaces an earlier plan to stay
+silent on an unchanged failure and to close the issue on recovery, so that
+every scheduled check in the estate reports in the same way
+([shared-actions #775](https://github.com/leynos/shared-actions/issues/775)).
 
 The check runs on a free GitHub-hosted runner, in its own small job with
 `contents: read`. It is never part of the full CI or coverage jobs. An estimate

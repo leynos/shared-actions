@@ -20,6 +20,8 @@ import typing as typ
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 if typ.TYPE_CHECKING:
     from types import ModuleType
@@ -117,7 +119,7 @@ class Repository:
         return self.comments[int(parts[4])] if len(parts) > 4 else None
 
     def read(self, path: str) -> list[typ.Any]:
-        """List the open issues, or one issue's comments.
+        """List every issue, open or closed, or one issue's comments.
 
         Parameters
         ----------
@@ -130,9 +132,7 @@ class Repository:
             The matching items.
         """
         comments = self._comments_at(path)
-        if comments is None:
-            return [i for i in self.issues if i["state"] == "open"]
-        return comments
+        return self.issues if comments is None else comments
 
     def create(self, path: str, fields: dict[str, str]) -> dict[str, typ.Any]:
         """Open an issue, or comment on one, as the Actions bot.
@@ -238,22 +238,71 @@ def test_one_attempt_is_reported_once(repository: Repository) -> None:
     assert repository.run(second) == ("already-reported", 1), "found in a comment"
 
 
-def test_a_stranger_cannot_suppress_a_report(repository: Repository) -> None:
-    """A copied attempt marker counts only when a trusted account wrote it.
+@pytest.mark.parametrize(
+    ("association", "action"),
+    [("NONE", "commented"), ("COLLABORATOR", "already-reported")],
+)
+def test_an_attempt_marker_counts_only_from_a_trusted_author(
+    repository: Repository, association: str, action: str
+) -> None:
+    """A stranger who copies an attempt marker cannot suppress the report.
 
     Parameters
     ----------
     repository : Repository
-        Holds an open issue with a stranger's comment.
+        Holds an open issue with a person's comment that carries the marker.
+    association : str
+        That person's association with the repository.
+    action : str
+        What the reporter should do.
     """
     repository.run(_env(1))
-    forged = {
+    comment = {
         "body": "<!-- scheduled-failure run=2 attempt=1 -->",
         "user": {"login": "someone"},
-        "author_association": "NONE",
+        "author_association": association,
     }
-    repository.comments[1].append(forged)
-    assert repository.run(_env(2)) == ("commented", 1), "the failure is still reported"
+    repository.comments[1].append(comment)
+    assert repository.run(_env(2)) == (action, 1), "trust decides whether it counts"
+
+
+@given(
+    events=st.lists(
+        st.tuples(st.sampled_from(["a", "a-b"]), st.sampled_from(["fail", "close"])),
+        max_size=12,
+    )
+)
+def test_every_failure_is_recorded_in_one_open_issue_per_lane(
+    events: list[tuple[str, str]],
+) -> None:
+    """Whatever is closed and when, a lane has one open issue and loses nothing.
+
+    Parameters
+    ----------
+    events : list[tuple[str, str]]
+        Failures of two lanes, and closures of a lane's open issue, in order.
+    """
+    repository = Repository()
+    failures = dict.fromkeys(("a", "a-b"), 0)
+    for run, (lane, event) in enumerate(events, start=1):
+        marker = mod.lane_marker(lane)
+        if event == "fail":
+            repository.run(_env(run, LANE=lane))
+            failures[lane] += 1
+        is_open = [
+            issue
+            for issue in repository.issues
+            if marker in issue["body"] and issue["state"] == "open"
+        ]
+        if event == "close":
+            for issue in is_open:
+                issue["state"] = "closed"
+        else:
+            assert len(is_open) == 1, "a failure leaves its lane one open issue"
+    for lane, count in failures.items():
+        mine = [i for i in repository.issues if mod.lane_marker(lane) in i["body"]]
+        recorded = sum(1 + len(repository.comments[i["number"]]) for i in mine)
+        assert recorded == count, "each failure is one issue or one comment"
 
 
 def test_a_displaced_report_still_leaves_an_issue(repository: Repository) -> None:
@@ -334,6 +383,9 @@ def test_the_issue_names_the_failed_jobs_and_the_run(repository: Repository) -> 
         ({"user": {"login": "someone"}, "author_association": "NONE"}, False),
         ({"user": {"login": "someone"}, "author_association": "CONTRIBUTOR"}, False),
         ({"user": {"login": "someone"}, "author_association": "OWNER"}, True),
+        ({"user": {"login": "someone"}, "author_association": "MEMBER"}, True),
+        ({"user": {"login": "someone"}, "author_association": "COLLABORATOR"}, True),
+        ({"state": "closed"}, False),
         ({"pull_request": {}}, False),
     ],
 )
@@ -447,6 +499,37 @@ def test_the_script_sends_the_issue_and_publishes_outputs(tmp_path: Path) -> Non
     assert marker in sent["body"], "the new issue carries its lane marker"
     published = (tmp_path / "out").read_text(encoding="utf-8").splitlines()
     assert published == ["action=created", "issue_number=12"], "both outputs are set"
+
+
+@posix_only
+def test_the_script_reads_every_page_of_issues(tmp_path: Path) -> None:
+    """A lane's issue is found on the second page, and a closed one is passed over.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Holds the fake ``gh``, its replies and the output file.
+    """
+    issue = {
+        "body": mod.lane_marker("mutation-testing"),
+        "user": {"login": mod.BOT_LOGIN},
+    }
+    pages = [
+        [{**issue, "number": 3, "state": "closed"}],
+        [{**issue, "number": 8, "state": "open"}],
+    ]
+    (tmp_path / "pages").write_text(json.dumps(pages), encoding="utf-8")
+    gh = (
+        'case "$*" in\n'
+        '*"--method POST"*) cat > "$SENT"; echo "{}" ;;\n'
+        "*comments*) echo '[[]]' ;;\n"
+        '*--paginate*) cat "$(dirname "$0")/pages" ;;\n'
+        "esac"
+    )
+    result = _run_script(tmp_path, gh)
+    assert result.returncode == 0, result.stderr
+    published = (tmp_path / "out").read_text(encoding="utf-8").splitlines()
+    assert published == ["action=commented", "issue_number=8"], "issue 8 is used"
 
 
 @posix_only

@@ -305,20 +305,22 @@ def find_open_issue(issues: list[Json], marker: str) -> Json | None:
     Parameters
     ----------
     issues : list[Any]
-        The repository's open issues, as the REST API lists them.
+        The repository's issues, as the REST API lists them.
     marker : str
         The lane marker.
 
     Returns
     -------
     Any or None
-        The oldest matching issue. Pull requests, and issues that
-        :func:`is_trusted` rejects, never match.
+        The oldest matching issue. Closed issues, pull requests, and issues
+        that :func:`is_trusted` rejects, never match.
     """
     matches = [
         issue
         for issue in issues
-        if "pull_request" not in issue and has_marker(issue, marker)
+        if issue["state"] == "open"
+        and "pull_request" not in issue
+        and has_marker(issue, marker)
     ]
     return min(matches, key=lambda issue: issue["number"], default=None)
 

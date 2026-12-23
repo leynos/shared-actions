@@ -17,6 +17,8 @@ GitHub Actions
 | Export Cargo metadata             | `.github/actions/export-cargo-metadata`                                            | v1           |
 | Export Postgres URL               | `.github/actions/export-postgres-url`                                              | v1           |
 | Export Ubicloud cache credentials | `.github/actions/export-ubicloud-cache-credentials`                                | unreleased   |
+| Fresh consumer                    | `.github/actions/fresh-consumer`                                                   | unreleased   |
+| Fresh consumer admission          | `.github/actions/fresh-consumer-admit`                                             | unreleased   |
 | Generate coverage                 | `.github/actions/generate-coverage`                                                | v1           |
 | Install cargo-binstall            | `.github/actions/install-binstall`                                                 | unreleased   |
 | Install makeutil                  | `.github/actions/install-makeutil`                                                 | unreleased   |

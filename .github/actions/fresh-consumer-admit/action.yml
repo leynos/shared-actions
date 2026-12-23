@@ -1,0 +1,24 @@
+name: fresh-consumer-admit
+description: >-
+  Refuse to publish .crate files that a passing fresh-consumer candidate report
+  does not cover byte for byte.
+author: leynos
+inputs:
+  report-path:
+    description: >-
+      The JSON report of a `source: candidate` run of fresh-consumer.
+    required: true
+  candidate-directory:
+    description: Directory of the .crate files about to be published.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Compare the report with the archives to publish
+      shell: bash
+      env:
+        INPUT_REPORT_PATH: ${{ inputs.report-path }}
+        INPUT_CANDIDATE_DIRECTORY: ${{ inputs.candidate-directory }}
+      run: |
+        set -euo pipefail
+        python3 "${GITHUB_ACTION_PATH}/../fresh-consumer/scripts/admit.py"

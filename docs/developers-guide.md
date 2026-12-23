@@ -4911,7 +4911,7 @@ sibling field such as `head.repo.private` changes which pull requests fall
 back, and an earlier draft of the contract let exactly that mutation past by
 concluding the lane was no longer a Linux lane at all.
 
-Nine kinds of Linux job stay GitHub-hosted, each recorded with its reason in
+Ten kinds of Linux job stay GitHub-hosted, each recorded with its reason in
 `HOSTED_LINUX_EXEMPTIONS`:
 
 | Job                                                                                                                                                                                                 | Why it stays hosted                                                                                                                                                                       |
@@ -4919,6 +4919,7 @@ Nine kinds of Linux job stay GitHub-hosted, each recorded with its reason in
 | `test-export-ubicloud-cache-credentials.yml::refuses-a-github-hosted-runner`                                                                                                                        | The job proves the action fails closed against a real GitHub-hosted cache endpoint. On Ubicloud that endpoint is the one the action accepts, so the job would pass while testing nothing. |
 | `test-setup-rust-sccache.yml::exports-the-wrapper` and `::refuses_a_missing_ubicloud_proxy`                                                                                                         | They prove `setup-rust`'s GitHub-hosted arm and that `expect-cache: ubicloud` fails where there is no proxy. On Ubicloud the action selects the proxy, so both would test the other arm.  |
 | `mutation-cargo.yml` and `mutation-mutmut.yml`                                                                                                                                                      | Scheduled, never developer-blocking, and free on public-repository minutes.                                                                                                               |
+| `test-fresh-consumer.yml::fresh-consumer`                                                                                                                                                           | The design runs the fresh-consumer check on free hosted runners, in a small job that no required check waits on.                                                                          |
 | `delayed-pr-comment.yml::delay_and_comment`                                                                                                                                                         | The job sleeps for up to 345 minutes and posts one comment. Nothing waits on it, and a paid runner would bill for the whole sleep.                                                        |
 | `dependabot-automerge.yml::automerge`                                                                                                                                                               | A delayed-comment lane that waits on other checks rather than computing anything.                                                                                                         |
 | `test-generate-coverage.yml::test-generate-coverage-out-no-suffix`                                                                                                                                  | The act fixture for `generate-coverage`'s `out` step, never run by GitHub. The harness maps only `ubuntu-latest`, so the Ubicloud label would leave act running no step.                  |
@@ -5180,3 +5181,45 @@ nothing; `test_the_numeric_inputs_are_strings` keeps a change back to `number`
 from passing. See [the workflow guide](./delayed-pr-comment-workflow.md). Its
 act cases run through `test-delayed-pr-comment.yml`, a dispatch-only wrapper
 that never runs on GitHub, because a valid run would post a real comment.
+
+## `fresh-consumer` action contract
+
+The action's one rule is that no input weakens the check: the toolchain,
+resolver, incompatible-version policy, substituted archives, and canary all
+come from the packaged manifest or are fixed in the code. Keep it so; estate
+policy credits the check by this action's path.
+
+The scripts keep decisions apart from the tools they use. Typed records
+(`fc_records`) are made from Cargo's JSON at one boundary (`fc_metadata`).
+
+| Module                                                       | Responsibility                                              |
+| ------------------------------------------------------------ | ----------------------------------------------------------- |
+| `fc_model`, `fc_records`                                     | Shared values and records.                                  |
+| `fc_declaration`, `fc_graph`, `fc_changes`                   | Decisions on the table, the resolved graph and the changes. |
+| `fc_toolchain`, `fc_metadata`, `fc_archives`, `fc_changeset` | Adapters for Cargo, Git, archives and the checkout.         |
+| `fc_sources`, `fc_manifest`, `fc_consumer`, `fc_check`       | Finding libraries, writing consumers, building, reporting.  |
+| `fc_summary`, `fc_admission`                                 | Rendering a report, and admitting archives against it.      |
+
+_Table: Modules of `fresh-consumer`._
+
+- Candidate archives are substituted by a `[patch]` on a temporary Git
+  repository, never by path, so their lints are capped as a registry
+  dependency's are.
+- Cargo 1.100 silences the compiler's `unused_crate_dependencies` lint in
+  favour of its own `unused_dependencies`, which it skips when a target is
+  selected by name. The consumer therefore sets both and builds without target
+  selection.
+- Tests replace crates.io with a `local-registry` source through
+  `Runtime.test_config`. No action input reaches it.
+- `fc_changes.py` decides whether a pull request may skip the check, from the
+  changes and package files that `fc_changeset.py` lists. Its verdict is skip,
+  run or unknown; unknown runs. Keep every doubtful case off the skip side.
+- Tests of decisions use the stand-in Cargo in `tests/fc_fakes.py`.
+- `test_fresh_consumer_resolution.py` and `test_fresh_consumer_changes.py`
+  drive real Cargo and Git. They need Git and a rustup-managed Cargo of 1.90 or
+  newer, which `rustup which cargo` must name, and are skipped where there is
+  none, and on Windows. They use a synthetic local registry, so they need no
+  network.
+- The pytest suite resolves with real Cargo but does not build. Whole checks
+  run in `tests/e2e_fresh_consumer.py`, which the `test-fresh-consumer`
+  workflow runs, so no timed test pays for a build.

@@ -197,7 +197,7 @@ Rust version for a consumer that inherits nothing from its repository. It needs
 no Lading capability and can proceed beside steps 1.1–1.4. See
 [design §5.7](crates-io-trusted-publishing-design.md#57-fresh-consumer).
 
-- [ ] 1.5.1. Deliver the `fresh-consumer` action.
+- [x] 1.5.1. Deliver the `fresh-consumer` action.
   - See
     [design §5.7](crates-io-trusted-publishing-design.md#57-fresh-consumer) and
     [§9](crates-io-trusted-publishing-design.md#9-verification-obligations).

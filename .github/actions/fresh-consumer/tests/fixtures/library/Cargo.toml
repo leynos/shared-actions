@@ -1,0 +1,25 @@
+# A library for the `test-fresh-consumer` lane, checked against crates.io.
+[package]
+name = "fresh-consumer-fixture"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+description = "Fixture for the fresh-consumer action"
+license = "ISC"
+
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+no-default-features = true
+
+[[package.metadata.df12.consumer.feature-sets]]
+name = "digits"
+features = ["digits"]
+canary = "consumer/digits.rs"
+
+[features]
+digits = ["dep:itoa"]
+
+[dependencies]
+itoa = { version = "1", optional = true }
+
+[workspace]

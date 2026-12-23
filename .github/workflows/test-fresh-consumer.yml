@@ -1,0 +1,61 @@
+name: Test fresh-consumer
+
+on:
+  pull_request:
+    # A library-only change cannot affect this lane; see
+    # tests/workflows/test_cv005_contracts_lane.py.
+    paths-ignore:
+      - 'packages/cv005-contracts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A push to a pull request supersedes the run already in flight. A dispatch has
+# no successor waiting, so it always runs to completion.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fresh-consumer:
+    name: Check libraries as a fresh consumer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Whole checks against a synthetic registry, builds included: a too-new
+      # dependency fails and is named, the corrected candidate passes, and a
+      # hollow or failing canary is rejected.
+      - name: Run the negative and positive controls
+        shell: bash
+        run: python3 .github/actions/fresh-consumer/tests/e2e_fresh_consumer.py
+
+      - name: Check the fixture library's checkout
+        uses: ./.github/actions/fresh-consumer
+        with:
+          manifest-path: .github/actions/fresh-consumer/tests/fixtures/library/Cargo.toml
+          report-path: ${{ runner.temp }}/workspace-report.json
+
+      - name: Package the fixture as a release would
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo package --no-verify --target-dir "${RUNNER_TEMP}/release" \
+            --manifest-path .github/actions/fresh-consumer/tests/fixtures/library/Cargo.toml
+
+      - name: Check the packaged candidate
+        uses: ./.github/actions/fresh-consumer
+        with:
+          source: candidate
+          candidate-directory: ${{ runner.temp }}/release/package
+          report-path: ${{ runner.temp }}/candidate-report.json
+
+      - name: Admit the candidate for publication
+        uses: ./.github/actions/fresh-consumer-admit
+        with:
+          report-path: ${{ runner.temp }}/candidate-report.json
+          candidate-directory: ${{ runner.temp }}/release/package

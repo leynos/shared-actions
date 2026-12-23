@@ -2298,3 +2298,16 @@ allowed range, before anything sleeps or posts. The job's `timeout-minutes` is
 
 See [Delayed pull request comment workflow](./delayed-pr-comment-workflow.md)
 for the caller example, the limits and the reasoning.
+
+## `fresh-consumer` and `fresh-consumer-admit`
+
+`fresh-consumer` builds each published library the way a new resolver-2
+workspace would, at the library's declared `rust-version`, from its packaged
+archive. A library declares its feature selections and a canary program in
+`[package.metadata.df12.consumer]`. `fresh-consumer-admit` refuses to publish
+archives that the candidate report does not cover byte for byte. It is a second
+check beside the locked minimum-version job, not a replacement for it.
+
+See the [action guide](../.github/actions/fresh-consumer/README.md) for the
+declaration, inputs, and usage. No repository makes the check required without
+its owner's agreement, and none before 4 January 2027.

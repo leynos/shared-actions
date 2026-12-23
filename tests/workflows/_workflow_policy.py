@@ -87,6 +87,10 @@ _SHORT_SELF_TEST_REASON: typ.Final[str] = (
 #: Linux jobs that must stay on a GitHub-hosted runner, each with the
 #: reason. A job absent from this mapping must run on Ubicloud.
 HOSTED_LINUX_EXEMPTIONS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
+    ("test-fresh-consumer.yml", "fresh-consumer"): (
+        "The design runs the fresh-consumer check on free hosted runners, in a "
+        "small job of its own that no required check waits on."
+    ),
     ("delayed-pr-comment.yml", "delay_and_comment"): (
         "The job sleeps for up to 345 minutes and then posts one comment. "
         "Nothing waits on it, and a paid runner would bill for the sleep."

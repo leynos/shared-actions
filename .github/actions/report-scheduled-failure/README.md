@@ -80,12 +80,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - uses: actions/checkout@<commit-sha>
       - run: make loom
 
   stateright:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - uses: actions/checkout@<commit-sha>
       - run: make stateright
 
   report-failure:

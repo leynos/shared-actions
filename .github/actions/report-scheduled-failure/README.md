@@ -39,7 +39,9 @@ jobs:
 
   report-failure:
     needs: mutation
-    if: ${{ always() && github.event_name == 'schedule' }}
+    if: >-
+      ${{ always() && github.event_name == 'schedule'
+      && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -55,12 +57,60 @@ jobs:
 ```
 
 List every job that matters under `needs`. `always()` is required, because a
-job whose dependency failed is otherwise skipped. The job does not change the
-result of the run, which stays red.
+job whose dependency failed is otherwise skipped. The reporting job does not
+change the result of the run, which stays red.
 
-The `concurrency` group stops two runs from both opening an issue. GitHub keeps
-one waiting job in a group and drops older waiting ones, so when several
-reports for a lane overlap, a comment can be lost. The issue itself is not.
+Keep the `contains` condition. The `concurrency` group stops two runs from both
+opening an issue, but GitHub keeps only one waiting job in a group and cancels
+an older one. The condition lets only failed runs join the group, so a report
+that is cancelled while waiting always has another failure's report before and
+after it. A comment can be lost that way, but the issue is still opened. If
+successful runs could join, one could displace the only report of a failure.
+
+### Several jobs, or jobs that can time out
+
+One reporting job can cover a workflow with several lanes of proof, such as
+Loom and Stateright. The issue names the jobs that failed. GitHub cancels a job
+that reaches its time limit, so a workflow whose jobs can time out accepts
+cancelled jobs in both the condition and the input:
+
+```yaml
+jobs:
+  loom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - run: make loom
+
+  stateright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - run: make stateright
+
+  report-failure:
+    needs: [loom, stateright]
+    if: >-
+      ${{ always() && github.event_name == 'schedule'
+      && (contains(needs.*.result, 'failure')
+      || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: report-failure-model-checks
+      cancel-in-progress: false
+    steps:
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@<commit-sha>
+        with:
+          lane: model-checks
+          needs: ${{ toJSON(needs) }}
+          include-cancelled: "true"
+```
+
+To give each kind of proof its own issue, add one reporting job for each, with
+its own `needs`, `lane` and `group`.
 
 ## Adopting an existing issue
 

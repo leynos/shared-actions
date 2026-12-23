@@ -256,6 +256,21 @@ def test_a_stranger_cannot_suppress_a_report(repository: Repository) -> None:
     assert repository.run(_env(2)) == ("commented", 1), "the failure is still reported"
 
 
+def test_a_displaced_report_still_leaves_an_issue(repository: Repository) -> None:
+    """Dropping a waiting report between two failures loses only its comment.
+
+    GitHub cancels an older waiting job in a concurrency group. The README's
+    condition admits failed runs only, so the reports around it are failures.
+
+    Parameters
+    ----------
+    repository : Repository
+        Sees runs 1 and 3; the report for run 2 was cancelled while it waited.
+    """
+    outcomes = [repository.run(_env(run)) for run in (1, 3)]
+    assert outcomes == [("created", 1), ("commented", 1)], "the lane keeps its issue"
+
+
 @pytest.mark.parametrize(
     ("overrides", "action"),
     [

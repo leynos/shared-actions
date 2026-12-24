@@ -24,8 +24,9 @@ runs:
         base_url="https://github.com/goreleaser/nfpm/releases/download/${ver}"
         tmp_dir="$(mktemp -d)"
         trap 'rm -rf "$tmp_dir"' EXIT
-        curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "${base_url}/${asset}" -o "${tmp_dir}/${asset}"
-        curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "${base_url}/checksums.txt" -o "${tmp_dir}/checksums.txt"
+        with_retries="${{ github.action_path }}/../../scripts/run_with_retries.sh"
+        bash "$with_retries" curl -fsSL "${base_url}/${asset}" -o "${tmp_dir}/${asset}"
+        bash "$with_retries" curl -fsSL "${base_url}/checksums.txt" -o "${tmp_dir}/checksums.txt"
         checksum_line="$(grep "  ${asset}$" "${tmp_dir}/checksums.txt" || true)"
         if [ -z "${checksum_line}" ]; then
           echo "::error:: checksum for ${asset} not found in checksums.txt" >&2

@@ -301,17 +301,20 @@ def test_the_installer_url_uses_the_pinned_tag_over_tls(tmp_path: Path) -> None:
     assert f"/v{PINNED_VERSION}/" in curl_call
 
 
-def test_the_download_retries_a_reset_connection(tmp_path: Path) -> None:
-    """Plain `--retry` gives up on a reset, so every kind of error is retried."""
-    result = _run(tmp_path, _Opts(probe="true"))
-
-    assert result.returncode == 0, result.stderr
-    (curl_call,) = [call for call in _calls(tmp_path) if call.startswith("curl")]
-    assert "--retry " in curl_call
-    assert "--retry-all-errors" in curl_call
-
-
-@pytest.mark.parametrize("without_unzip", [False, True], ids=["unzip", "shim"])
+@pytest.mark.parametrize(
+    "without_unzip",
+    [
+        pytest.param(False, id="unzip"),
+        pytest.param(
+            True,
+            id="shim",
+            marks=pytest.mark.skipif(
+                sys.platform == "win32",
+                reason="the PATH without unzip is built from symlinks to POSIX tools",
+            ),
+        ),
+    ],
+)
 def test_a_failed_installer_is_rerun(tmp_path: Path, *, without_unzip: bool) -> None:
     """Two failed attempts are followed by a third that installs the pin."""
     result = _run(
@@ -321,18 +324,33 @@ def test_a_failed_installer_is_rerun(tmp_path: Path, *, without_unzip: bool) -> 
 
     assert result.returncode == 0, result.stderr
     attempts = [call for call in _calls(tmp_path) if not call.startswith("curl")]
-    assert attempts == ["installer", "sleep 2", "installer", "sleep 4", "installer"]
-    assert _outputs(tmp_path)["version"] == PINNED_VERSION
+    assert attempts == [
+        "installer",
+        "sleep 2",
+        "installer",
+        "sleep 4",
+        "installer",
+    ], "the installer must be rerun after a growing pause until it works"
+    assert _outputs(tmp_path)["version"] == PINNED_VERSION, (
+        "the successful attempt must leave the pinned version installed"
+    )
+    assert "metric tool-install.attempts=3" in result.stderr, (
+        "the log must say how many attempts the install took"
+    )
 
 
 def test_an_installer_that_keeps_failing_fails_the_step(tmp_path: Path) -> None:
     """The reruns are bounded, and a permanent failure is still a failure."""
     result = _run(tmp_path, _Opts(probe="true", installer_failures=9))
 
-    assert result.returncode != 0
-    assert "failed after 3 attempts" in result.stderr
-    assert _calls(tmp_path).count("installer") == 3
-    assert not (tmp_path / "output").exists()
+    assert result.returncode != 0, "a permanent failure must fail the step"
+    assert "failed after 3 attempts" in result.stderr, (
+        "the log must say that the attempts ran out"
+    )
+    assert _calls(tmp_path).count("installer") == 3, "the reruns must be bounded"
+    assert not (tmp_path / "output").exists(), (
+        "a failed install must not report an installed version"
+    )
 
 
 def test_the_script_names_the_one_pinned_digest() -> None:

@@ -188,10 +188,12 @@ def test_a_provisioning_failure_is_invalid_and_skips_check(
 ) -> None:
     """When uv itself exits 1, no check ran, so nothing may read as blocking."""
     result = _run(tmp_path, name, stub_body="exit 1")
-    assert result.returncode == 2
-    assert "exit-status=2" in (tmp_path / "out").read_text("utf-8")
-    assert f"metric {name}.result={outcome}" in result.stdout
-    assert not any(" check " in c for c in _calls(tmp_path))
+    assert result.returncode == 2, f"{name}: {result.stderr}"
+    output = (tmp_path / "out").read_text("utf-8")
+    assert "exit-status=2" in output, f"{name} wrote {output!r}"
+    assert f"metric {name}.result={outcome}" in result.stdout, result.stdout
+    calls = _calls(tmp_path)
+    assert not any(" check " in call for call in calls), f"{name} ran {calls}"
 
 
 @posix_only

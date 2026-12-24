@@ -80,7 +80,9 @@ def build_arguments(invocation: MutantsInvocation) -> list[str]:
     Examples
     --------
     ``build_arguments(MutantsInvocation(files=("src/lib.rs",)))[-2:]`` returns
-    ``["--file", "src/lib.rs"]`` after the default mutants arguments.
+    ``["--file", "src/lib.rs"]`` after the default mutants arguments. A target
+    other than the repository root also names its output directory, and names each
+    file relative to every directory that may be its workspace root.
     """
     arguments = [
         "mutants",
@@ -92,12 +94,45 @@ def build_arguments(invocation: MutantsInvocation) -> list[str]:
         arguments.extend(["--dir", invocation.target_dir])
     if invocation.shard_count > 1:
         arguments.extend(["--shard", f"{invocation.shard}/{invocation.shard_count}"])
+    if invocation.target_dir != "." and not _names_an_output(invocation.extra_args):
+        # The default is the workspace root, which for a nested workspace's
+        # crate is neither the crate nor the repository root.
+        arguments.extend(["--output", invocation.target_dir])
     for name in invocation.files:
-        arguments.extend(["--file", name])
+        for pattern in _file_patterns(invocation.target_dir, name):
+            arguments.extend(["--file", pattern])
     for glob in invocation.exclude_globs:
         arguments.extend(["--exclude", glob])
     arguments.extend(invocation.extra_args)
     return arguments
+
+
+def _names_an_output(extra_args: tuple[str, ...]) -> bool:
+    """Return whether the caller already chose where ``mutants.out`` goes."""
+    return any(
+        argument.startswith("-o") or argument.partition("=")[0] == "--output"
+        for argument in extra_args
+    )
+
+
+def _file_patterns(target_dir: str, name: str) -> list[str]:
+    """Name a file relative to every directory that may be the workspace root.
+
+    cargo-mutants matches ``--file`` against paths relative to the workspace
+    root. That is the crate itself for a crate on its own, but a parent
+    directory for a crate in a nested workspace. Patterns are alternatives, and
+    cargo-mutants considers only the target's own package, so the patterns for
+    the other directories match nothing.
+
+    Returns
+    -------
+    list[str]
+        The patterns, from the crate outwards to the repository root.
+    """
+    patterns = [name]
+    for part in reversed(pathlib.PurePosixPath(target_dir).parts):
+        patterns.append(f"{part}/{patterns[-1]}")
+    return patterns
 
 
 def cargo_command(

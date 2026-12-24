@@ -6,6 +6,9 @@ argument and exit-classification survivors tracked in issue #342.
 
 from __future__ import annotations
 
+import itertools
+import pathlib
+
 import pytest
 
 from workflow_scripts import mutation_run_cargo as run_cargo
@@ -119,3 +122,46 @@ class TestInterpretExitCode:
         assert actual == meaning, (
             f"code {code} should map to the exact meaning {meaning!r}"
         )
+
+
+def _option_values(arguments: list[str], option: str) -> list[str]:
+    """Return the value that follows each occurrence of an option."""
+    return [value for name, value in itertools.pairwise(arguments) if name == option]
+
+
+@pytest.mark.parametrize("workspace", ["crates/nursery/store", "crates/nursery", "."])
+def test_a_changed_file_is_named_from_any_workspace_root(workspace: str) -> None:
+    """The file is found whichever parent directory is the workspace root.
+
+    cargo-mutants matches files against paths relative to that root.
+    """
+    target = pathlib.PurePosixPath("crates/nursery/store")
+    arguments = run_cargo.build_arguments(
+        run_cargo.MutantsInvocation(target_dir=str(target), files=("src/lib.rs",))
+    )
+
+    expected = (target / "src/lib.rs").relative_to(workspace)
+
+    assert str(expected) in _option_values(arguments, "--file")
+
+
+def test_a_nested_crate_keeps_its_results_beside_it() -> None:
+    """Results go where the workflow collects them, not to the workspace root."""
+    invocation = run_cargo.MutantsInvocation(target_dir="crates/nursery/store")
+
+    arguments = run_cargo.build_arguments(invocation)
+
+    assert _option_values(arguments, "--output") == ["crates/nursery/store"]
+
+
+@pytest.mark.parametrize(
+    "extra", [("--output", "out"), ("--output=out",), ("-o", "out")]
+)
+def test_a_caller_can_still_choose_the_output_directory(extra: tuple[str, ...]) -> None:
+    """cargo-mutants refuses a repeated option, so the caller's choice stands alone."""
+    invocation = run_cargo.MutantsInvocation(target_dir="testkit", extra_args=extra)
+
+    arguments = run_cargo.build_arguments(invocation)
+
+    chosen = [name for name in arguments if name.startswith(("--output", "-o"))]
+    assert chosen == [extra[0]], "only the caller's own option may appear"

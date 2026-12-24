@@ -233,6 +233,11 @@ scripts.
 - The `cargo-mutants-version` default is pinned because the
   `outcomes.json` format is documented as unstable and the summary parser must
   match it. Override only alongside a parser check.
+- A crate listed in `extra-crate-dirs` may be on its own or belong to a nested
+  workspace that the root workspace excludes. List each crate of a nested
+  workspace, not the workspace's directory. Without that, a scheduled run hands
+  the nested files to the root workspace, which cannot see them, and fails
+  because it found no mutants.
 - Crates whose test coverage lives in a sibling crate (testkit and
   companion crates listed in `extra-crate-dirs`) report mostly false survivors,
   because only the crate's own tests run against its mutants. Treat those

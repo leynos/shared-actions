@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Retry a failed `cargo-binstall` install. The installer script's download, and
+  the OpenBSD nightly check, now retry any transfer error up to three times,
+  including a reset connection. The installer itself, which downloads the
+  binary, runs up to three times. Every checksum check is unchanged.
+
 - Run the shared `.github/scripts/install_binstall.sh` for the
   `Install cargo-binstall` step. The pinned version moves from v1.19.1 to
   v1.24.0 (the installer script's SHA-256 is identical at both tags) and now

@@ -61,9 +61,28 @@ if [ "${BINSTALL_PROBE:-}" = "true" ] && cargo binstall -V >/dev/null 2>&1; then
   exit 0
 fi
 
+# The upstream installer retries its own download with a plain `curl --retry`,
+# which gives up at once when a connection is reset part-way. Rerun the
+# installer instead, a bounded number of times: it is checksum-pinned, so a
+# rerun can only repeat the same work.
+run_installer() {
+  local attempt=1 attempts=3
+  until bash "$INSTALLER_PATH"; do
+    if [ "$attempt" -ge "$attempts" ]; then
+      echo "cargo-binstall installer failed after ${attempts} attempts" >&2
+      return 1
+    fi
+    echo "cargo-binstall installer attempt ${attempt} of ${attempts} failed; retrying" >&2
+    sleep "$((attempt * 2))"
+    attempt=$((attempt + 1))
+  done
+}
+
 INSTALLER_PATH="$(mktemp)"
 trap 'rm -f "$INSTALLER_PATH"' EXIT
-curl -fsSL --proto '=https' --tlsv1.2 "$INSTALLER_URL" -o "$INSTALLER_PATH"
+curl -fsSL --proto '=https' --tlsv1.2 \
+  --retry 3 --retry-delay 2 --retry-all-errors \
+  "$INSTALLER_URL" -o "$INSTALLER_PATH"
 if [ ! -s "$INSTALLER_PATH" ]; then
   echo "cargo-binstall installer download failed or empty" >&2
   exit 1
@@ -82,13 +101,13 @@ fi
 # script, so it cannot be edited. Where the host has no `unzip`, give the
 # installer one for this call only.
 if command -v unzip >/dev/null 2>&1; then
-  bash "$INSTALLER_PATH"
+  run_installer
 else
   UNZIP_SHIM_DIR="$(mktemp -d)"
   trap 'rm -f "$INSTALLER_PATH"; rm -rf "$UNZIP_SHIM_DIR"' EXIT
   cp "$(dirname "${BASH_SOURCE[0]}")/unzip_shim.sh" "$UNZIP_SHIM_DIR/unzip"
   chmod +x "$UNZIP_SHIM_DIR/unzip"
-  PATH="$UNZIP_SHIM_DIR:$PATH" bash "$INSTALLER_PATH"
+  PATH="$UNZIP_SHIM_DIR:$PATH" run_installer
 fi
 # The cargo-binstall installer respects CARGO_HOME and writes cargo-binstall
 # into ${CARGO_HOME:-$HOME/.cargo}/bin, so the same resolution gives us the

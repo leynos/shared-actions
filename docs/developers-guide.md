@@ -432,11 +432,11 @@ Both values must contain non-whitespace text. `SYMBOL` avoids WSL's injected
 hostname `NAME` environment variable. The target refuses wildcard symbols and
 hands the values to `df12-skylos allow`. Do not add baselines, bulk exceptions,
 or unreasoned allow-list entries. Remove an allow-list entry when its dynamic
-boundary disappears. The command holds the ignored `.pyproject.toml.df12.lock`
-through the complete whitelist update, so concurrent verified exceptions cannot
-overwrite one another. That lock uses `fcntl`, so record exceptions on Linux,
-macOS or WSL; the vendored helper's Windows locking is gone with it (tracked in
-[df12-python-lints#80](https://github.com/leynos/df12-python-lints/issues/80)).
+boundary disappears; `df12-skylos prune` lists the entries that hide nothing.
+The command holds the ignored `.pyproject.toml.df12.lock` through the complete
+whitelist update, so concurrent verified exceptions cannot overwrite one
+another. That lock uses `fcntl`, so record exceptions on Linux, macOS or WSL.
+The command does not support native Windows.
 
 The Makefile contract tests parse the Makefile with Makeutil. `make test`
 requires Makeutil before executing the suite. Install the released parser by

@@ -20,6 +20,7 @@ acquisition and outcome reporting.
 from __future__ import annotations
 
 import pathlib
+import re
 import typing as typ
 
 from plumbum import RETCODE, local
@@ -80,7 +81,9 @@ def build_arguments(invocation: MutantsInvocation) -> list[str]:
     Examples
     --------
     ``build_arguments(MutantsInvocation(files=("src/lib.rs",)))[-2:]`` returns
-    ``["--file", "src/lib.rs"]`` after the default mutants arguments.
+    ``["--file", "src/lib.rs"]`` after the default mutants arguments. A target
+    other than the repository root also names its output directory, and names each
+    file and exclusion relative to every directory that may be its workspace root.
     """
     arguments = [
         "mutants",
@@ -92,12 +95,66 @@ def build_arguments(invocation: MutantsInvocation) -> list[str]:
         arguments.extend(["--dir", invocation.target_dir])
     if invocation.shard_count > 1:
         arguments.extend(["--shard", f"{invocation.shard}/{invocation.shard_count}"])
-    for name in invocation.files:
-        arguments.extend(["--file", name])
-    for glob in invocation.exclude_globs:
-        arguments.extend(["--exclude", glob])
+    arguments.extend(_output_arguments(invocation))
+    arguments.extend(_scope_arguments(invocation))
     arguments.extend(invocation.extra_args)
     return arguments
+
+
+def _output_arguments(invocation: MutantsInvocation) -> list[str]:
+    """Keep the results of a crate target beside the crate.
+
+    The default is the workspace root, which for a nested workspace's crate is
+    neither the crate nor the repository root.
+    """
+    if invocation.target_dir == "." or _names_an_output(invocation.extra_args):
+        return []
+    return ["--output", invocation.target_dir]
+
+
+def _scope_arguments(invocation: MutantsInvocation) -> list[str]:
+    """Select the changed files and drop the excluded ones."""
+    scoped = [("--file", name) for name in invocation.files]
+    scoped += [("--exclude", glob) for glob in invocation.exclude_globs]
+    return [
+        argument
+        for option, pattern in scoped
+        for alternative in _path_patterns(invocation.target_dir, pattern)
+        for argument in (option, alternative)
+    ]
+
+
+def _names_an_output(extra_args: tuple[str, ...]) -> bool:
+    """Return whether the caller already chose where ``mutants.out`` goes."""
+    return any(
+        argument.startswith("-o") or argument.partition("=")[0] == "--output"
+        for argument in extra_args
+    )
+
+
+def _path_patterns(target_dir: str, pattern: str) -> list[str]:
+    """Express a pattern relative to every possible workspace root.
+
+    cargo-mutants matches ``--file`` and ``--exclude`` against paths relative to
+    the workspace root. That is the crate itself for a crate on its own, but a parent
+    directory for a crate in a nested workspace. Patterns are alternatives, and
+    cargo-mutants considers only the target's own package, so the patterns for
+    the other directories match nothing. Directory names are escaped, because
+    they are literal and one malformed pattern rejects the whole run. A pattern
+    without a slash already matches at any depth, so it is left alone.
+
+    Returns
+    -------
+    list[str]
+        The patterns, from the crate outwards to the repository root.
+    """
+    if "/" not in pattern:
+        return [pattern]
+    patterns = [pattern]
+    for part in reversed(pathlib.PurePosixPath(target_dir).parts):
+        literal = re.sub(r"[*?\[{}]", r"[\g<0>]", part)
+        patterns.append(f"{literal}/{patterns[-1]}")
+    return patterns
 
 
 def cargo_command(

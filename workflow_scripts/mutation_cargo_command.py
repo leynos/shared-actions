@@ -95,22 +95,33 @@ def build_arguments(invocation: MutantsInvocation) -> list[str]:
         arguments.extend(["--dir", invocation.target_dir])
     if invocation.shard_count > 1:
         arguments.extend(["--shard", f"{invocation.shard}/{invocation.shard_count}"])
-    if invocation.target_dir != "." and not _names_an_output(invocation.extra_args):
-        # The default is the workspace root, which for a nested workspace's
-        # crate is neither the crate nor the repository root.
-        arguments.extend(["--output", invocation.target_dir])
-    for name in invocation.files:
-        for pattern in _path_patterns(invocation.target_dir, name):
-            arguments.extend(["--file", pattern])
-    for glob in invocation.exclude_globs:
-        # A glob without a slash already matches at any depth.
-        patterns = (
-            _path_patterns(invocation.target_dir, glob) if "/" in glob else [glob]
-        )
-        for pattern in patterns:
-            arguments.extend(["--exclude", pattern])
+    arguments.extend(_output_arguments(invocation))
+    arguments.extend(_scope_arguments(invocation))
     arguments.extend(invocation.extra_args)
     return arguments
+
+
+def _output_arguments(invocation: MutantsInvocation) -> list[str]:
+    """Keep the results of a crate target beside the crate.
+
+    The default is the workspace root, which for a nested workspace's crate is
+    neither the crate nor the repository root.
+    """
+    if invocation.target_dir == "." or _names_an_output(invocation.extra_args):
+        return []
+    return ["--output", invocation.target_dir]
+
+
+def _scope_arguments(invocation: MutantsInvocation) -> list[str]:
+    """Select the changed files and drop the excluded ones."""
+    scoped = [("--file", name) for name in invocation.files]
+    scoped += [("--exclude", glob) for glob in invocation.exclude_globs]
+    return [
+        argument
+        for option, pattern in scoped
+        for alternative in _path_patterns(invocation.target_dir, pattern)
+        for argument in (option, alternative)
+    ]
 
 
 def _names_an_output(extra_args: tuple[str, ...]) -> bool:
@@ -129,13 +140,16 @@ def _path_patterns(target_dir: str, pattern: str) -> list[str]:
     directory for a crate in a nested workspace. Patterns are alternatives, and
     cargo-mutants considers only the target's own package, so the patterns for
     the other directories match nothing. Directory names are escaped, because
-    they are literal and one malformed pattern rejects the whole run.
+    they are literal and one malformed pattern rejects the whole run. A pattern
+    without a slash already matches at any depth, so it is left alone.
 
     Returns
     -------
     list[str]
         The patterns, from the crate outwards to the repository root.
     """
+    if "/" not in pattern:
+        return [pattern]
     patterns = [pattern]
     for part in reversed(pathlib.PurePosixPath(target_dir).parts):
         literal = re.sub(r"[*?\[{}]", r"[\g<0>]", part)

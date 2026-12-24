@@ -95,7 +95,14 @@ def _serve(fault: str) -> cabc.Iterator[_Server]:
             """Answer one request."""
             is_first = self.path not in server.requests
             server.requests.append(self.path)
-            if is_first and server.fault == "reset":
+            if is_first and server.fault in {"reset", "partial"}:
+                if server.fault == "partial":
+                    body = server.body(self.path)
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body[: len(body) // 2])
+                    self.wfile.flush()
                 self.connection.setsockopt(
                     socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
                 )
@@ -196,10 +203,20 @@ def _run(
     )
 
 
-@pytest.mark.parametrize("name", list(_STEPS))
-def test_a_reset_connection_is_retried(tmp_path: Path, name: str) -> None:
-    """Every download is asked for again after its connection is reset."""
-    with _serve("reset") as server:
+@pytest.mark.parametrize(
+    ("name", "fault"),
+    [
+        ("binstall", "reset"),
+        ("binstall", "partial"),
+        ("nfpm", "reset"),
+        ("nfpm", "partial"),
+        # This step asks for headers only, so it has no body to cut short.
+        ("nightly", "reset"),
+    ],
+)
+def test_a_broken_connection_is_retried(tmp_path: Path, name: str, fault: str) -> None:
+    """Every download is asked for again, whether or not some of it arrived."""
+    with _serve(fault) as server:
         result = _run(tmp_path, name, server)
 
     asked = {path: server.requests.count(path) for path in server.requests}
@@ -223,3 +240,38 @@ def test_a_long_retry_after_does_not_stall_the_step(tmp_path: Path, name: str) -
 
     assert result.returncode != 0, "a throttled download must fail the step"
     assert len(server.requests) == 3, "the first download must be tried three times"
+
+
+@pytest.mark.parametrize(("failures", "status"), [(2, 0), (3, 7)])
+def test_an_inherited_errexit_does_not_stop_the_retries(
+    tmp_path: Path, failures: int, status: int
+) -> None:
+    """A caller that exports ``errexit`` still gets every attempt."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is required")
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    flaky = f"""#!/bin/sh
+echo attempt >> "{tmp_path}/attempts"
+[ "$(wc -l < "{tmp_path}/attempts")" -gt {failures} ] || exit 7
+"""
+    for command, body in {"flaky": flaky, "sleep": "#!/bin/sh\n"}.items():
+        (stubs / command).write_text(body, encoding="utf-8")
+        (stubs / command).chmod(0o755)
+
+    result = subprocess.run(  # noqa: S603,TID251 - exercise the shipped script.
+        [bash, (_GITHUB / "scripts" / "run_with_retries.sh").as_posix(), "flaky"],
+        env={
+            "PATH": os.pathsep.join([stubs.as_posix(), "/usr/bin", "/bin"]),
+            "SHELLOPTS": "errexit",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == status, result.stderr
+    attempts = (tmp_path / "attempts").read_text(encoding="utf-8").splitlines()
+    assert len(attempts) == 3, "every attempt must be made"

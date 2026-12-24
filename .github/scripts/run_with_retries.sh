@@ -20,13 +20,15 @@ set -uo pipefail
 attempts=3
 attempt=1
 while true; do
-  "$@"
-  status=$?
-  if [ "$status" -eq 0 ]; then
+  # A condition, so that an `errexit` inherited through SHELLOPTS cannot end the
+  # script at the first failure.
+  if "$@"; then
     if [ "$attempt" -gt 1 ]; then
       echo "metric tool-install.attempts=${attempt}" >&2
     fi
     exit 0
+  else
+    status=$?
   fi
   if [ "$attempt" -ge "$attempts" ]; then
     echo "$1 failed after ${attempts} attempts" >&2

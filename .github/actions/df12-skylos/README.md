@@ -33,8 +33,10 @@ The step fails on any non-zero status. Use `continue-on-error` and read
 
 The step prints and records in the step summary one
 `metric df12-skylos.result=<value>` line. The values are `clean`, `blocking`,
-`invalid`, `invalid-input` (a malformed input) and `missing-prerequisite` (no
-`uv` on `PATH`).
+`invalid`, `invalid-input` (a malformed input), `missing-prerequisite` (no `uv`
+on `PATH`) and `provisioning-failed` (`uv` could not install or start the
+command, for example under an interpreter the package does not support). The
+last three set `exit-status` to `2`.
 
 ## Behaviour
 

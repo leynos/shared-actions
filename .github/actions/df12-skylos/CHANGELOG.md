@@ -2,6 +2,9 @@
 
 ## v1.0.0 (Unreleased)
 
+- Report a tool that cannot be provisioned as `provisioning-failed` with
+  `exit-status` `2`, instead of as blocking findings.
+
 - Move the package pin to `b83e3eb8`, which runs the Skylos scan under a fixed
   hash seed so the verdict no longer varies from run to run.
 

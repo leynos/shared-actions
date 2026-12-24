@@ -89,6 +89,12 @@ runs:
         command -v uv >/dev/null 2>&1 ||
           fail "uv is required on PATH" missing-prerequisite
 
+        # uv exits 1 when it cannot provision the tool, which is also the
+        # status of a blocking finding, so prove the command starts first.
+        uv tool run --python "$DF12_PYTHON" --from "$DF12_SPEC" -- \
+          df12-skylos --version ||
+          fail "df12-skylos could not be provisioned" provisioning-failed
+
         status=0
         uv tool run --python "$DF12_PYTHON" --from "$DF12_SPEC" -- \
           df12-skylos check --repository="$DF12_REPOSITORY" || status=$?

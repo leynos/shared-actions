@@ -28,7 +28,7 @@ posix_only = pytest.mark.skipif(
 ACTIONS_ROOT = Path(__file__).resolve().parents[1]
 GIT_URL = "git+https://github.com/leynos/df12-python-lints.git"
 ACTIONS = {
-    "df12-skylos": ("skylos", ("check",)),
+    "df12-skylos": ("skylos", ("--version", "check")),
     "df12-duplication": ("duplication", ("install", "check")),
 }
 
@@ -154,7 +154,7 @@ def test_clean_run_provisions_the_pinned_spec_and_reports_zero(
     for call, verb in zip(calls, verbs, strict=True):
         assert call.startswith(f"tool run --python 3.14 --from {spec} -- {name} {verb}")
         # One argument, so a directory named like an option is not parsed as one.
-        assert call.endswith(f"--repository={tmp_path / 'repo'}")
+        assert verb == "--version" or call.endswith(f"--repository={tmp_path / 'repo'}")
     assert "exit-status=0" in (tmp_path / "out").read_text("utf-8")
     assert f"metric {name}.result=clean" in result.stdout
 
@@ -176,12 +176,21 @@ def test_check_status_passes_through(
 
 
 @posix_only
-def test_failed_install_is_invalid_and_skips_check(tmp_path: Path) -> None:
-    """A failed digest-checked install can never reach a green check."""
-    stub = 'case "$*" in *" install "*) exit 1;; esac'
-    result = _run(tmp_path, "df12-duplication", stub_body=stub)
+@pytest.mark.parametrize(
+    ("name", "outcome"),
+    [
+        ("df12-skylos", "provisioning-failed"),
+        ("df12-duplication", "install-failed"),
+    ],
+)
+def test_a_provisioning_failure_is_invalid_and_skips_check(
+    tmp_path: Path, name: str, outcome: str
+) -> None:
+    """When uv itself exits 1, no check ran, so nothing may read as blocking."""
+    result = _run(tmp_path, name, stub_body="exit 1")
     assert result.returncode == 2
-    assert "metric df12-duplication.result=install-failed" in result.stdout
+    assert "exit-status=2" in (tmp_path / "out").read_text("utf-8")
+    assert f"metric {name}.result={outcome}" in result.stdout
     assert not any(" check " in c for c in _calls(tmp_path))
 
 

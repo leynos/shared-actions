@@ -2,6 +2,10 @@
 
 ## v1.0.0 (Unreleased)
 
+- Move the package pin to `53468d80`. The scan no longer counts a method as used
+  because a document mentions it, so `check` can report new findings. `prune`
+  lists the exceptions that hide nothing.
+
 - Report a tool that cannot be provisioned as `provisioning-failed` with
   `exit-status` `2`, instead of as blocking findings.
 

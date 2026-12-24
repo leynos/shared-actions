@@ -205,12 +205,9 @@ names = [
     "_pump_cargo_output_posix",
     "_pump_cargo_output_windows",
     "_raise_cargo_timeout",
-    "_read_wait_timeout",
-    "_resolve_wait_timeout",
     "_run_cargo",
     "_spawn_cargo",
     "_wait_for_cargo",
-    "emit",
     "fail",
     "get_line_coverage_percent_from_cobertura",
     "lines_from_detail",
@@ -264,35 +261,14 @@ names = [
 "_pump_cargo_output_posix" = "The platform dispatcher invokes this helper on POSIX runners."
 "_pump_cargo_output_windows" = "The platform dispatcher invokes this helper on Windows runners."
 "_raise_cargo_timeout" = "Cargo process and output-pump timeout paths invoke this helper."
-"_read_wait_timeout" = "The action-local cargo runner validates its watchdog budget through this helper."
-"_resolve_wait_timeout" = "The action-local cargo runner resolves its watchdog budget through this helper."
 "_run_cargo" = "run_rust imports the action-local cargo runner entry point."
 "_spawn_cargo" = "The action-local _run_cargo entry point creates cargo processes with this helper."
 "_wait_for_cargo" = "The action-local _run_cargo entry point waits for cargo through this helper."
-"emit" = "Workflow scripts select package-relative or direct-script output imports at runtime."
 "fail" = "Workflow scripts select package-relative or direct-script failure imports at runtime."
 "get_line_coverage_percent_from_cobertura" = "run_python imports this parser from its action-local sibling module."
 "lines_from_detail" = "The Cobertura parser calls this nested line-counter helper."
 "request_graphql" = "The Dependabot script selects package-relative or direct-script GraphQL imports at runtime."
 "with_env" = "The cross-build command wrapper delegates environment binding through this method."
-package_contents = "package.py imports these sibling modules in separate type-checking and direct-execution branches; main() calls plan_package_contents, stage_package_contents and coerce_additional_files at runtime, which Skylos cannot resolve across the conditional imports."
 [build-system]
 requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
-
-[[tool.skylos.dead_code.entrypoints]]
-type = "method"
-path = "workflow_scripts/mutationpreflight/repository.py"
-name = [
-    "materialize",
-    "discard",
-    "_copy_contract",
-    "_copy_contract_entry",
-    "_glob_sources",
-    "_outside",
-    "_copy_entry",
-    "_copy_source",
-    "_escaping_ancestor",
-    "_keep_link_at",
-]
-reason = "SandboxMaterializer implements the SandboxProvider protocol and is reached only as Run.sandbox.materialize/discard from check_boundary; Skylos cannot follow a call through a protocol-typed dataclass field."

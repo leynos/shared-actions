@@ -62,7 +62,7 @@ runs:
         # commit here, in both df12 actions, the READMEs and the users' guide.
         DF12_SPEC: >-
           df12-python-lints[skylos] @
-          git+https://github.com/leynos/df12-python-lints.git@b83e3eb850de93b3f9ce7fbc9ffdb429925714dc
+          git+https://github.com/leynos/df12-python-lints.git@53468d808fb322146f084bc282a83d934c62ebc5
         DF12_REPOSITORY: ${{ inputs.repository }}
         DF12_PYTHON: ${{ inputs.python-version }}
       run: |

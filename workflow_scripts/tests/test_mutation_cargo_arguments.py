@@ -74,12 +74,12 @@ class TestBuildArguments:
         assert arguments[6:8] == ["--shard", "2/6"], (
             "The selected shard should retain its index/count encoding"
         )
-        assert arguments[-4:] == [
-            "--exclude",
+        assert _option_values(arguments, "--exclude") == [
             "src/examples.rs",
-            "--exclude",
+            "testkit/src/examples.rs",
             "src/test_helpers.rs",
-        ], "Each excluded glob should emit a separate --exclude argument"
+            "testkit/src/test_helpers.rs",
+        ], "Each excluded glob should be matched from the crate and the repository"
 
     def test_extra_args_are_shell_lexed(self) -> None:
         """Extra arguments append verbatim after shell lexing."""
@@ -143,6 +143,46 @@ def test_a_changed_file_is_named_from_any_workspace_root(workspace: str) -> None
     expected = (target / "src/lib.rs").relative_to(workspace)
 
     assert str(expected) in _option_values(arguments, "--file")
+
+
+@pytest.mark.parametrize("workspace", ["crates/nursery/store", "crates/nursery", "."])
+def test_an_exclusion_applies_from_any_workspace_root(workspace: str) -> None:
+    """An excluded file stays excluded wherever the workspace root is."""
+    target = pathlib.PurePosixPath("crates/nursery/store")
+    invocation = run_cargo.MutantsInvocation(
+        target_dir=str(target), exclude_globs=("src/helpers/**",)
+    )
+
+    arguments = run_cargo.build_arguments(invocation)
+
+    expected = (target / "src/helpers/**").relative_to(workspace)
+    assert str(expected) in _option_values(arguments, "--exclude")
+
+
+def test_an_exclusion_without_a_directory_is_passed_unchanged() -> None:
+    """cargo-mutants already matches a bare file name at any depth."""
+    invocation = run_cargo.MutantsInvocation(
+        target_dir="testkit", exclude_globs=("helpers.rs",)
+    )
+
+    arguments = run_cargo.build_arguments(invocation)
+
+    assert _option_values(arguments, "--exclude") == ["helpers.rs"]
+
+
+@pytest.mark.parametrize("option", ["--file", "--exclude"])
+def test_a_directory_name_is_matched_literally(option: str) -> None:
+    """Glob characters in a directory name are escaped, not interpreted."""
+    invocation = run_cargo.MutantsInvocation(
+        target_dir="a[b{c}*?", files=("src/*.rs",), exclude_globs=("src/*.rs",)
+    )
+
+    arguments = run_cargo.build_arguments(invocation)
+
+    assert _option_values(arguments, option) == [
+        "src/*.rs",
+        "a[[]b[{]c[}][*][?]/src/*.rs",
+    ]
 
 
 def test_a_nested_crate_keeps_its_results_beside_it() -> None:

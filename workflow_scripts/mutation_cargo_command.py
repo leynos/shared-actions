@@ -20,6 +20,7 @@ acquisition and outcome reporting.
 from __future__ import annotations
 
 import pathlib
+import re
 import typing as typ
 
 from plumbum import RETCODE, local
@@ -82,7 +83,7 @@ def build_arguments(invocation: MutantsInvocation) -> list[str]:
     ``build_arguments(MutantsInvocation(files=("src/lib.rs",)))[-2:]`` returns
     ``["--file", "src/lib.rs"]`` after the default mutants arguments. A target
     other than the repository root also names its output directory, and names each
-    file relative to every directory that may be its workspace root.
+    file and exclusion relative to every directory that may be its workspace root.
     """
     arguments = [
         "mutants",
@@ -99,10 +100,15 @@ def build_arguments(invocation: MutantsInvocation) -> list[str]:
         # crate is neither the crate nor the repository root.
         arguments.extend(["--output", invocation.target_dir])
     for name in invocation.files:
-        for pattern in _file_patterns(invocation.target_dir, name):
+        for pattern in _path_patterns(invocation.target_dir, name):
             arguments.extend(["--file", pattern])
     for glob in invocation.exclude_globs:
-        arguments.extend(["--exclude", glob])
+        # A glob without a slash already matches at any depth.
+        patterns = (
+            _path_patterns(invocation.target_dir, glob) if "/" in glob else [glob]
+        )
+        for pattern in patterns:
+            arguments.extend(["--exclude", pattern])
     arguments.extend(invocation.extra_args)
     return arguments
 
@@ -115,23 +121,25 @@ def _names_an_output(extra_args: tuple[str, ...]) -> bool:
     )
 
 
-def _file_patterns(target_dir: str, name: str) -> list[str]:
-    """Name a file relative to every directory that may be the workspace root.
+def _path_patterns(target_dir: str, pattern: str) -> list[str]:
+    """Express a pattern relative to every possible workspace root.
 
-    cargo-mutants matches ``--file`` against paths relative to the workspace
-    root. That is the crate itself for a crate on its own, but a parent
+    cargo-mutants matches ``--file`` and ``--exclude`` against paths relative to
+    the workspace root. That is the crate itself for a crate on its own, but a parent
     directory for a crate in a nested workspace. Patterns are alternatives, and
     cargo-mutants considers only the target's own package, so the patterns for
-    the other directories match nothing.
+    the other directories match nothing. Directory names are escaped, because
+    they are literal and one malformed pattern rejects the whole run.
 
     Returns
     -------
     list[str]
         The patterns, from the crate outwards to the repository root.
     """
-    patterns = [name]
+    patterns = [pattern]
     for part in reversed(pathlib.PurePosixPath(target_dir).parts):
-        patterns.append(f"{part}/{patterns[-1]}")
+        literal = re.sub(r"[*?\[{}]", r"[\g<0>]", part)
+        patterns.append(f"{literal}/{patterns[-1]}")
     return patterns
 
 

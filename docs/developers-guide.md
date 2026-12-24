@@ -2319,6 +2319,25 @@ After the installer runs, the action verifies the installed binary with
 match the pinned release. Keep that runtime check in sync with
 `BINSTALL_VERSION` whenever the pin changes.
 
+### Retrying a download
+
+Run a shell download that may fail for a passing reason through
+`.github/scripts/run_with_retries.sh COMMAND [ARGUMENT...]`. It makes up to
+three attempts, pausing 2 and then 4 seconds, and returns the last exit status
+when all of them fail. The command must be safe to repeat, and a checksum check
+belongs after it, not inside it.
+
+Do not use curl's own retry options instead. A `Retry-After` header overrides
+`--retry-delay`, so a throttling server could stall the job, and
+`--retry-max-time` then makes curl exit 0 without a download
+([curl#23838](https://github.com/curl/curl/issues/23838)).
+
+When a retry was needed and worked, the script prints
+`metric tool-install.attempts=<n>` to standard error.
+[test_download_retries.py](../.github/actions/install-binstall/tests/test_download_retries.py)
+runs each step that uses it against a local server that drops connections or
+asks for an hour's wait. Add a new caller to that test.
+
 ### The `unzip` fallback
 
 The pinned upstream installer unpacks its Windows archive with a bare `unzip`,

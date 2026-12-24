@@ -208,6 +208,13 @@ So leave `use-sccache: 'true'` on either kind of runner. On Ubicloud
 a local sccache directory and its cache, as described under
 [Rust cache ownership](#rust-cache-ownership).
 
+### Downloads that are retried
+
+A failed download of `cargo-binstall`, of nFPM, or of the manifest that
+`setup-rust` checks for an OpenBSD target, is tried up to three times, with
+pauses of 2 and 4 seconds. A lasting failure still fails the step. No input
+changes this.
+
 ### Declining the job-wide wrapper
 
 `setup-rust` exports `RUSTC_WRAPPER` to the whole job, so every later step

@@ -157,7 +157,7 @@ def _run_install_binstall_script(
     else:
         env.pop("GITHUB_PATH", None)
     return subprocess.run(  # noqa: S603,TID251 - exercise the bash fragment.
-        [bash, "-c", _install_binstall_run_script()],
+        [bash, BINSTALL_SCRIPT_PATH.as_posix()],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -360,7 +360,7 @@ def test_install_binstall_script_does_not_duplicate_path_entry(
     }
     env.pop("GITHUB_PATH", None)
     result = subprocess.run(  # noqa: S603,TID251 - exercise the bash fragment.
-        [bash, "-c", _install_binstall_run_script()],
+        [bash, BINSTALL_SCRIPT_PATH.as_posix()],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -370,9 +370,9 @@ def test_install_binstall_script_does_not_duplicate_path_entry(
     assert result.returncode == 0, result.stderr
     # The bin dir was already on PATH; re-run with a trailing echo to capture
     # the post-script PATH and confirm no duplicate entry was introduced.
-    inspect_script = _install_binstall_run_script() + '\necho "RESULT_PATH=$PATH"'
+    inspect_script = 'source "$1" && echo "RESULT_PATH=$PATH"'
     result2 = subprocess.run(  # noqa: S603,TID251 - exercise the bash fragment.
-        [bash, "-c", inspect_script],
+        [bash, "-c", inspect_script, "bash", BINSTALL_SCRIPT_PATH.as_posix()],
         cwd=tmp_path,
         env=env,
         capture_output=True,

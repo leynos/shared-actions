@@ -61,9 +61,15 @@ if [ "${BINSTALL_PROBE:-}" = "true" ] && cargo binstall -V >/dev/null 2>&1; then
   exit 0
 fi
 
+# The upstream installer downloads the binary itself and gives up on a reset
+# connection. It is checksum-pinned, so rerunning it only repeats the same work.
+with_retries() {
+  bash "$(dirname "${BASH_SOURCE[0]}")/run_with_retries.sh" "$@"
+}
+
 INSTALLER_PATH="$(mktemp)"
 trap 'rm -f "$INSTALLER_PATH"' EXIT
-curl -fsSL --proto '=https' --tlsv1.2 "$INSTALLER_URL" -o "$INSTALLER_PATH"
+with_retries curl -fsSL --proto '=https' --tlsv1.2 "$INSTALLER_URL" -o "$INSTALLER_PATH"
 if [ ! -s "$INSTALLER_PATH" ]; then
   echo "cargo-binstall installer download failed or empty" >&2
   exit 1
@@ -82,13 +88,13 @@ fi
 # script, so it cannot be edited. Where the host has no `unzip`, give the
 # installer one for this call only.
 if command -v unzip >/dev/null 2>&1; then
-  bash "$INSTALLER_PATH"
+  with_retries bash "$INSTALLER_PATH"
 else
   UNZIP_SHIM_DIR="$(mktemp -d)"
   trap 'rm -f "$INSTALLER_PATH"; rm -rf "$UNZIP_SHIM_DIR"' EXIT
   cp "$(dirname "${BASH_SOURCE[0]}")/unzip_shim.sh" "$UNZIP_SHIM_DIR/unzip"
   chmod +x "$UNZIP_SHIM_DIR/unzip"
-  PATH="$UNZIP_SHIM_DIR:$PATH" bash "$INSTALLER_PATH"
+  PATH="$UNZIP_SHIM_DIR:$PATH" with_retries bash "$INSTALLER_PATH"
 fi
 # The cargo-binstall installer respects CARGO_HOME and writes cargo-binstall
 # into ${CARGO_HOME:-$HOME/.cargo}/bin, so the same resolution gives us the

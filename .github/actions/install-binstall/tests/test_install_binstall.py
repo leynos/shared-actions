@@ -44,6 +44,9 @@ cat > "$out" <<'INSTALLER'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'installer\\n' >> "$CALLS"
+if [ "$(grep -c '^installer$' "$CALLS")" -le "${{INSTALLER_FAILURES:-0}}" ]; then
+  exit 2
+fi
 if [ -n "${{ZIP_TO_EXTRACT:-}}" ]; then unzip "$ZIP_TO_EXTRACT"; fi
 mkdir -p "$FAKE_BIN_DIR"
 printf '#!/usr/bin/env bash\\necho {reported_version}\\n' \\
@@ -52,6 +55,7 @@ chmod +x "$FAKE_BIN_DIR/cargo-binstall"
 INSTALLER
 """,
     )
+    _write(stubs / "sleep", 'printf "sleep %s\\n" "$1" >> "$CALLS"\n')
     _write(stubs / "sha256sum", f"printf '{sha256}  %s\\n' \"$1\"\n")
 
 
@@ -98,6 +102,7 @@ class _Opts:
     cargo_home_suffix: str = ""
     zip_to_extract: str | None = None
     without_unzip: bool = False
+    installer_failures: int = 0
 
 
 def _path_entry(cargo_home: Path, opts: _Opts) -> str:
@@ -166,6 +171,7 @@ def _run(tmp_path: Path, opts: _Opts) -> subprocess.CompletedProcess[str]:
         "CALLS": (tmp_path / "calls").as_posix(),
         "GITHUB_OUTPUT": (tmp_path / "output").as_posix(),
         "GITHUB_PATH": (tmp_path / "path").as_posix(),
+        "INSTALLER_FAILURES": str(opts.installer_failures),
     }
     if opts.probe is not None:
         env["BINSTALL_PROBE"] = opts.probe
@@ -293,6 +299,58 @@ def test_the_installer_url_uses_the_pinned_tag_over_tls(tmp_path: Path) -> None:
     assert "--proto =https" in curl_call
     assert "--tlsv1.2" in curl_call
     assert f"/v{PINNED_VERSION}/" in curl_call
+
+
+@pytest.mark.parametrize(
+    "without_unzip",
+    [
+        pytest.param(False, id="unzip"),
+        pytest.param(
+            True,
+            id="shim",
+            marks=pytest.mark.skipif(
+                sys.platform == "win32",
+                reason="the PATH without unzip is built from symlinks to POSIX tools",
+            ),
+        ),
+    ],
+)
+def test_a_failed_installer_is_rerun(tmp_path: Path, *, without_unzip: bool) -> None:
+    """Two failed attempts are followed by a third that installs the pin."""
+    result = _run(
+        tmp_path,
+        _Opts(probe="true", installer_failures=2, without_unzip=without_unzip),
+    )
+
+    assert result.returncode == 0, result.stderr
+    attempts = [call for call in _calls(tmp_path) if not call.startswith("curl")]
+    assert attempts == [
+        "installer",
+        "sleep 2",
+        "installer",
+        "sleep 4",
+        "installer",
+    ], "the installer must be rerun after a growing pause until it works"
+    assert _outputs(tmp_path)["version"] == PINNED_VERSION, (
+        "the successful attempt must leave the pinned version installed"
+    )
+    assert "metric tool-install.attempts=3" in result.stderr, (
+        "the log must say how many attempts the install took"
+    )
+
+
+def test_an_installer_that_keeps_failing_fails_the_step(tmp_path: Path) -> None:
+    """The reruns are bounded, and a permanent failure is still a failure."""
+    result = _run(tmp_path, _Opts(probe="true", installer_failures=9))
+
+    assert result.returncode != 0, "a permanent failure must fail the step"
+    assert "failed after 3 attempts" in result.stderr, (
+        "the log must say that the attempts ran out"
+    )
+    assert _calls(tmp_path).count("installer") == 3, "the reruns must be bounded"
+    assert not (tmp_path / "output").exists(), (
+        "a failed install must not report an installed version"
+    )
 
 
 def test_the_script_names_the_one_pinned_digest() -> None:

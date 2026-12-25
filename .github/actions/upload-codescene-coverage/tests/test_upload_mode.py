@@ -9,6 +9,7 @@ a copy of it. Extracted from #408.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,14 @@ import pytest
 import yaml
 
 ACTION_YML = Path(__file__).resolve().parents[1] / "action.yml"
+#: A Cobertura report with one record, so the step sends it to the CLI.
+REPORT = '<coverage><class filename="a.py"/></coverage>\n'
+#: What ``cs-coverage`` 1.0.101 prints, with status 0, for an unknown repository.
+REJECTION = (
+    "Usage error: It seems you upload for repo: 'r' and branch: 'main' "
+    "but we could not find any project analysing this repo and branch "
+    "with the provided access token!"
+)
 #: The step under test, by its name in ``action.yml``.
 UPLOAD_STEP = "Upload coverage to CodeScene"
 
@@ -31,22 +40,30 @@ def _upload_script() -> str:
     return str(step["run"])
 
 
-def _write_stub_cli(directory: Path) -> None:
+def _write_stub_cli(directory: Path, *, message: str = "", status: int = 0) -> None:
     """Write a ``cs-coverage`` stand-in that prints each argument on its own line.
 
     Printing ``"$@"`` one per line keeps argument boundaries visible, so a
-    report path split on whitespace shows up as extra lines.
+    report path split on whitespace shows up as extra lines. The stand-in then
+    prints *message*, if any, to standard error and exits with *status*.
     """
     cli = directory / "cs-coverage"
     cli.write_text(
-        "#!/usr/bin/env bash\nprintf 'argument: %s\\n' \"$@\"\n",
+        "#!/usr/bin/env bash\n"
+        "printf 'argument: %s\\n' \"$@\"\n"
+        + (f"printf '%s\\n' {shlex.quote(message)} >&2\n" if message else "")
+        + f"exit {status}\n",
         encoding="utf-8",
     )
     cli.chmod(0o755)
 
 
 def _run_upload(
-    tmp_path: Path, *, search_path: str, coverage_file: str = "coverage.xml"
+    tmp_path: Path,
+    *,
+    search_path: str,
+    coverage_file: str = "coverage.xml",
+    report_format: str = "cobertura",
 ) -> subprocess.CompletedProcess[str]:
     """Run the upload step in *tmp_path* with *search_path* as ``PATH``.
 
@@ -67,7 +84,9 @@ def _run_upload(
         | {
             "PATH": search_path,
             "COVERAGE_FILE": coverage_file,
-            "INPUT_FORMAT": "cobertura",
+            "INPUT_FORMAT": report_format,
+            "GITHUB_REPOSITORY": "example/project",
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
             "CS_ACCESS_TOKEN": "token",
         },
         text=True,
@@ -94,7 +113,7 @@ def test_upload_sends_the_report_as_line_coverage(tmp_path: Path, report: str) -
     """
     path = tmp_path / report
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("<coverage/>\n", encoding="utf-8")
+    path.write_text(REPORT, encoding="utf-8")
     _write_stub_cli(tmp_path)
 
     result = _run_upload(
@@ -134,7 +153,7 @@ def test_upload_refuses_when_the_cli_is_not_installed(tmp_path: Path) -> None:
     ``PATH`` holds only an empty directory plus the directory of ``bash``
     itself, so no ``cs-coverage`` elsewhere on the host can be found.
     """
-    (tmp_path / "coverage.xml").write_text("<coverage/>\n", encoding="utf-8")
+    (tmp_path / "coverage.xml").write_text(REPORT, encoding="utf-8")
     empty = tmp_path / "bin"
     empty.mkdir()
     bash = shutil.which("bash")
@@ -148,3 +167,74 @@ def test_upload_refuses_when_the_cli_is_not_installed(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "cs-coverage CLI not found" in result.stderr
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_upload_warns_when_codescene_has_no_project(
+    tmp_path: Path, status: int
+) -> None:
+    """A rejection for want of a project warns, whatever status the CLI returns."""
+    (tmp_path / "coverage.xml").write_text(REPORT, encoding="utf-8")
+    _write_stub_cli(tmp_path, message=REJECTION, status=status)
+
+    result = _run_upload(tmp_path, search_path=_stub_path(tmp_path))
+
+    assert result.returncode == 0, result.stderr
+    assert REJECTION in result.stdout
+    assert "::warning title=CodeScene upload rejected::" in result.stdout
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "example/project" in summary
+
+
+@pytest.mark.parametrize(
+    ("report_format", "content"),
+    [
+        pytest.param("lcov", "", id="lcov"),
+        pytest.param("cobertura", "<coverage><packages/></coverage>\n", id="cobertura"),
+    ],
+)
+def test_upload_skips_a_report_without_records(
+    tmp_path: Path, report_format: str, content: str
+) -> None:
+    """A repository with no code to measure skips the upload and says so."""
+    (tmp_path / "report").write_text(content, encoding="utf-8")
+    _write_stub_cli(tmp_path, status=1)
+
+    result = _run_upload(
+        tmp_path,
+        search_path=_stub_path(tmp_path),
+        coverage_file="report",
+        report_format=report_format,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "::notice title=CodeScene upload skipped::" in result.stdout
+    assert "argument:" not in result.stdout
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "no records" in summary
+
+
+@pytest.mark.parametrize(
+    ("report_format", "content"),
+    [
+        pytest.param("lcov", "TN:\nSF:elsewhere/a.rs\nend_of_record\n", id="lcov"),
+        pytest.param("cobertura", REPORT, id="cobertura"),
+    ],
+)
+def test_upload_keeps_any_other_failure(
+    tmp_path: Path, report_format: str, content: str
+) -> None:
+    """Another CLI failure, such as unmatched paths, keeps its status and message."""
+    message = "The coverage data does not contains any records related to the repo"
+    (tmp_path / "report").write_text(content, encoding="utf-8")
+    _write_stub_cli(tmp_path, message=message, status=3)
+
+    result = _run_upload(
+        tmp_path,
+        search_path=_stub_path(tmp_path),
+        coverage_file="report",
+        report_format=report_format,
+    )
+
+    assert result.returncode == 3
+    assert message in result.stdout

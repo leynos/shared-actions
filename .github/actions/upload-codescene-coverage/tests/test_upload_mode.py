@@ -187,6 +187,9 @@ def test_upload_warns_when_codescene_has_no_project(
         f"no rejection warning in: {result.stdout}"
     )
     summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert summary.startswith("CodeScene upload rejected:"), (
+        f"the step summary does not record the rejection: {summary}"
+    )
     assert "example/project" in summary, (
         f"the step summary does not name the repository: {summary}"
     )
@@ -197,6 +200,11 @@ def test_upload_warns_when_codescene_has_no_project(
     [
         pytest.param("lcov", "", id="lcov"),
         pytest.param("cobertura", "<coverage><packages/></coverage>\n", id="cobertura"),
+        pytest.param(
+            "cobertura",
+            '<coverage><package name="p"><classes/></package></coverage>\n',
+            id="cobertura-empty-classes-element",
+        ),
     ],
 )
 def test_upload_skips_a_report_without_records(

@@ -73,6 +73,15 @@ saying that no access token is configured, so the gap is recorded rather than
 silent. The CLI setup steps are skipped as well, so the skip succeeds on any
 runner.
 
+In `upload` mode, two more outcomes are recorded without failing the job:
+
+- `CodeScene upload rejected`, a warning, when CodeScene has no project for the
+  repository that the token can reach. The CLI exits 0 in this case. Create the
+  project in CodeScene, then run the workflow again.
+- `CodeScene upload skipped`, a notice, when the coverage report has no
+  records, as in a repository with no code yet. A report whose records do not
+  match the repository still fails.
+
 The check command deliberately omits `--verbose`: CodeScene's verbose output
 can include Authorization request headers. Normal command diagnostics remain in
 the job log, and a failing `cs-coverage check` retains its original exit code.

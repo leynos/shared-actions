@@ -2280,6 +2280,22 @@ status rather than masking it with diagnostic handling. The behavioural
 contract is covered by the
 [check-mode tests](../.github/actions/upload-codescene-coverage/tests/test_check_mode.py).
 
+## `upload-codescene-coverage` upload-mode contract
+
+The upload step looks for a record before it calls the CLI, because
+`cs-coverage` fails on an empty report. A record is `^SF:` for LCOV and a
+`<class` tag, which may break across lines, for every other format. Only `grep`
+status 1 means "no records"; a higher status is a read failure and fails the
+step.
+
+`cs-coverage` 1.0.101 exits 0 when CodeScene has no project for the repository,
+so the step recognizes that case by the message `could not find any project`.
+If the wording changes, the step falls back to the CLI's exit status and the
+warning is lost, so check the message when updating the pinned CLI. Every other
+CLI failure keeps its status. The
+[upload-mode tests](../.github/actions/upload-codescene-coverage/tests/test_upload_mode.py)
+run the step against a stand-in CLI for each outcome.
+
 ## `upload-codescene-coverage` trusted CLI installation
 
 The CodeScene archive manifest is the sole trust anchor for the coverage CLI.

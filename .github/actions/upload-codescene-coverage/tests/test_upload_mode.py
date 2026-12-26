@@ -180,10 +180,16 @@ def test_upload_warns_when_codescene_has_no_project(
     result = _run_upload(tmp_path, search_path=_stub_path(tmp_path))
 
     assert result.returncode == 0, result.stderr
-    assert REJECTION in result.stdout
-    assert "::warning title=CodeScene upload rejected::" in result.stdout
+    assert REJECTION in result.stdout, (
+        f"the CLI's own message is missing from: {result.stdout}"
+    )
+    assert "::warning title=CodeScene upload rejected::" in result.stdout, (
+        f"no rejection warning in: {result.stdout}"
+    )
     summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
-    assert "example/project" in summary
+    assert "example/project" in summary, (
+        f"the step summary does not name the repository: {summary}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -208,10 +214,16 @@ def test_upload_skips_a_report_without_records(
     )
 
     assert result.returncode == 0, result.stderr
-    assert "::notice title=CodeScene upload skipped::" in result.stdout
-    assert "argument:" not in result.stdout
+    assert "::notice title=CodeScene upload skipped::" in result.stdout, (
+        f"no skip notice in: {result.stdout}"
+    )
+    assert "argument:" not in result.stdout, (
+        f"the CLI was called for an empty report: {result.stdout}"
+    )
     summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
-    assert "no records" in summary
+    assert "no records" in summary, (
+        f"the step summary does not give the reason: {summary}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -219,6 +231,11 @@ def test_upload_skips_a_report_without_records(
     [
         pytest.param("lcov", "TN:\nSF:elsewhere/a.rs\nend_of_record\n", id="lcov"),
         pytest.param("cobertura", REPORT, id="cobertura"),
+        pytest.param(
+            "cobertura",
+            '<coverage>\n<class\n  name="a"/>\n</coverage>\n',
+            id="cobertura-tag-split-across-lines",
+        ),
     ],
 )
 def test_upload_keeps_any_other_failure(
@@ -236,5 +253,9 @@ def test_upload_keeps_any_other_failure(
         report_format=report_format,
     )
 
-    assert result.returncode == 3
-    assert message in result.stdout
+    assert result.returncode == 3, (
+        f"the CLI's status was not kept; output: {result.stdout}{result.stderr}"
+    )
+    assert message in result.stdout, (
+        f"the CLI's own message is missing from: {result.stdout}"
+    )

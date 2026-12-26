@@ -233,9 +233,9 @@ runs:
         # CLI, so one whose paths are wrong still fails.
         case "$INPUT_FORMAT" in
           lcov) record_pattern='^SF:' ;;
-          *) record_pattern='<class[[:space:]>]' ;;
+          *) record_pattern='<class([[:space:]>]|$)' ;;
         esac
-        if ! grep -q "$record_pattern" "$file"; then
+        if ! grep -Eq "$record_pattern" "$file"; then
           record_outcome notice skipped "The coverage report has no records, so nothing was uploaded."
           exit 0
         fi

@@ -104,8 +104,9 @@
   failed download cannot fail the skip. Previously the upload and check steps
   were skipped silently. A present token behaves as before. Part of DF12-85.
 - Report a rejected upload: `cs-coverage` 1.0.101 exits 0 when CodeScene has no
-  project for the repository, so the step now raises a `CodeScene upload
-  rejected` warning and a step-summary line, and still succeeds.
+  project for the repository, so the step now raises a
+  `CodeScene upload rejected` warning and a step-summary line, and still
+  succeeds.
 - Skip a coverage report that has no records with a `CodeScene upload skipped`
   notice, instead of failing on a repository with no code yet. A report whose
   records do not match the repository still fails.

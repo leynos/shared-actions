@@ -34,6 +34,13 @@ Pass the same groups, extras and Python version to `prepare` and to every `run`.
 or `git+URL@<full 40-character commit SHA>`; the same Git URL as a PEP 508
 direct reference, `name[extra] @ git+URL@<full commit SHA>`, is also a pin.
 
+The tool helper first requests the pinned environment with a no-op
+`python -I -c pass` probe. Only the probe can be repeated online. Once it
+succeeds, the requested command runs once through offline uv. A failure in the
+command itself is final, even if its diagnostics resemble a cache miss. Both
+`--no-cache` and `--no-cache-dir` are refused before resolution. The offline
+switch governs uv resolution. Tools retain their own network behaviour.
+
 Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 
 ## What every command does first
@@ -46,7 +53,8 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
    `UV_NO_CACHE`, `UV_FROZEN`, `UV_LOCKED` and `UV_REFRESH*` and `UV_UPGRADE*`
    (inherited uv switches that would override the gate's own policy), removes
    `~/.lody` and its children from `PATH`, sets `GIT_TERMINAL_PROMPT=0`, and
-   puts a one-file shim directory first on `PATH` so `git` is `/usr/bin/git`.
+   disables system and global Git configuration, and puts a one-file shim
+   directory first on `PATH` so `git` is `/usr/bin/git`.
 3. Finds `uv` on that cleaned `PATH`.
 4. Selects the global cache, creates it, and sets `UV_CACHE_DIR` to it. On
    GitHub Actions (`GITHUB_ACTIONS=true`) an absolute `UV_CACHE_DIR` provided by

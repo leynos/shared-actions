@@ -2183,6 +2183,18 @@ action preserves the CLI's normal diagnostics, adds the uploaded-base
 explanation for status 2, and preserves the CLI's original exit status. It does
 not use verbose diagnostics because they can expose Authorization headers.
 
+In `upload` mode, two outcomes leave the job green without storing coverage.
+Each adds an annotation and a line in the step summary:
+
+- `CodeScene upload rejected`, a warning: CodeScene has no project for the
+  repository that the token can reach. Create the project, then run the
+  workflow again.
+- `CodeScene upload skipped`, a notice: the report has no records, or no access
+  token is configured.
+
+Any other failure fails the job, including a report that cannot be read or
+whose records do not match the repository.
+
 Checks for stacked pull requests are intentionally skipped. When the pull
 request base is not the repository's default branch, the action emits a warning
 and skips the remaining check-mode steps, including CLI installation, artefact

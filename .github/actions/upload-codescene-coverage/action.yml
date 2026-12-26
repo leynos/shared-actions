@@ -235,9 +235,15 @@ runs:
           lcov) record_pattern='^SF:' ;;
           *) record_pattern='<class([[:space:]>]|$)' ;;
         esac
-        if ! grep -Eq "$record_pattern" "$file"; then
+        # grep exits 1 for no match and 2 or more when it cannot read the report.
+        records=0
+        grep -Eq "$record_pattern" "$file" || records=$?
+        if [ "$records" -eq 1 ]; then
           record_outcome notice skipped "The coverage report has no records, so nothing was uploaded."
           exit 0
+        elif [ "$records" -ne 0 ]; then
+          echo "Coverage file could not be read: $file" >&2
+          exit "$records"
         fi
         # cs-coverage 1.0.101 exits 0 when CodeScene has no project for the
         # repository, so the rejection is visible only in its output. If that

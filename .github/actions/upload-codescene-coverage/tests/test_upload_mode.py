@@ -259,3 +259,28 @@ def test_upload_keeps_any_other_failure(
     assert message in result.stdout, (
         f"the CLI's own message is missing from: {result.stdout}"
     )
+
+
+def test_upload_fails_when_the_report_cannot_be_read(tmp_path: Path) -> None:
+    """A read failure is reported as one, not mistaken for an empty report.
+
+    A stand-in ``grep`` returns its error status, which holds for any user,
+    where an unreadable file would still be readable by root.
+    """
+    (tmp_path / "coverage.xml").write_text(REPORT, encoding="utf-8")
+    _write_stub_cli(tmp_path)
+    grep = tmp_path / "grep"
+    grep.write_text("#!/usr/bin/env bash\nexit 2\n", encoding="utf-8")
+    grep.chmod(0o755)
+
+    result = _run_upload(tmp_path, search_path=_stub_path(tmp_path))
+
+    assert result.returncode == 2, (
+        f"the read failure was not kept; output: {result.stdout}{result.stderr}"
+    )
+    assert "could not be read: coverage.xml" in result.stderr, (
+        f"the report is not named in: {result.stderr}"
+    )
+    assert "CodeScene upload skipped" not in result.stdout, (
+        f"a read failure was reported as a skip: {result.stdout}"
+    )

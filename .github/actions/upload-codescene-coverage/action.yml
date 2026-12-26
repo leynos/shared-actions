@@ -224,7 +224,37 @@ runs:
         command -v cs-coverage >/dev/null 2>&1 || { echo "cs-coverage CLI not found" >&2; exit 1; }
         file="$COVERAGE_FILE"
         [ -f "$file" ] || { echo "Coverage file not found: $file" >&2; exit 1; }
-        cs-coverage upload --format "$INPUT_FORMAT" --metric "line-coverage" "$file"
+        record_outcome() {
+          printf '::%s title=CodeScene upload %s::%s\n' "$1" "$2" "$3"
+          printf 'CodeScene upload %s: %s\n' "$2" "$3" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+        }
+        # The CLI fails on a report with no records, which is what a repository
+        # with no code yet produces. A report with records still goes to the
+        # CLI, so one whose paths are wrong still fails.
+        case "$INPUT_FORMAT" in
+          lcov) record_pattern='^SF:' ;;
+          *) record_pattern='<class([[:space:]>]|$)' ;;
+        esac
+        if ! grep -Eq "$record_pattern" "$file"; then
+          record_outcome notice skipped "The coverage report has no records, so nothing was uploaded."
+          exit 0
+        fi
+        # cs-coverage 1.0.101 exits 0 when CodeScene has no project for the
+        # repository, so the rejection is visible only in its output. If that
+        # wording changes, the step falls back to the CLI's own exit status.
+        output="$(mktemp)"
+        if cs-coverage upload --format "$INPUT_FORMAT" --metric "line-coverage" "$file" 2>&1 | tee "$output"; then
+          status=0
+        else
+          status=$?
+        fi
+        if grep -q 'could not find any project' "$output"; then
+          rm -f "$output"
+          record_outcome warning rejected "CodeScene has no project for ${GITHUB_REPOSITORY:-this repository} that this token can reach, so the coverage was not stored. Create the project in CodeScene."
+          exit 0
+        fi
+        rm -f "$output"
+        exit "$status"
       shell: bash
     - name: Check coverage against CodeScene gates
       if: >-

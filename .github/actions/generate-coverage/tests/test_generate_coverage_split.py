@@ -126,7 +126,6 @@ def test_handover_exists_only_for_a_successful_trunk_push() -> None:
 
     for term in (
         "success()",
-        "inputs.publish-baseline == 'never'",
         "inputs.baseline-artefact-name != ''",
         "github.event_name == 'push'",
         "github.ref == 'refs/heads/main'",

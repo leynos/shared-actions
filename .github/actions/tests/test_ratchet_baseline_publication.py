@@ -254,6 +254,23 @@ def test_generate_coverage_excludes_disabled_baseline_runs(
             True,
             id="successful-trunk-push",
         ),
+        # A job that saves in place can also feed a publisher on a runner
+        # with a different cache store.
+        pytest.param(
+            Decision(publish_baseline="auto", event_name="push"),
+            True,
+            id="trunk-push-that-also-saves-in-place",
+        ),
+        pytest.param(
+            Decision(publish_baseline="always", event_name="push"),
+            True,
+            id="trunk-push-that-always-saves",
+        ),
+        pytest.param(
+            Decision(publish_baseline="always", event_name="pull_request"),
+            False,
+            id="pull-request-that-always-saves",
+        ),
         pytest.param(
             Decision(
                 publish_baseline="never",

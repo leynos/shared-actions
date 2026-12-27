@@ -625,6 +625,12 @@ inherits the exception.
 `ratchet-coverage` carries the same input and the same guard, including the
 pull-request exclusion in `always` mode.
 
+Runner providers can keep separate cache stores, and a save reaches only the
+store of the runner it runs on. To fill a second one, `generate-coverage` takes
+`baseline-artefact-name`, which hands the measured figures to a
+`publish-coverage-baseline` job on the other runner. See
+[Splitting main coverage across runner providers](../.github/actions/generate-coverage/README.md#splitting-main-coverage-across-runner-providers).
+
 ## `ratchet-coverage` baseline caching
 
 `ratchet-coverage` stores its coverage baseline in a GitHub cache between runs.

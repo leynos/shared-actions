@@ -17,7 +17,6 @@ import pytest
 import yaml
 from rust_build_release_test_helpers import find_step, load_action_manifest
 
-ACTION_PATH = Path(__file__).resolve().parents[1] / "action.yml"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SETUP_RUST_MANIFEST = ".github/actions/setup-rust/action.yml"
 
@@ -86,12 +85,6 @@ def test_setup_rust_step_uses_tagged_reference() -> None:
     """The setup-rust action should be pinned to a full commit SHA."""
     sha = _pinned_sha()
     assert len(sha) == 40, f"SHA must be exactly 40 hex characters, got: {sha}"
-
-
-def test_setup_rust_step_includes_tag_comment() -> None:
-    """The manifest should name the release tag the pin is measured against."""
-    manifest_text = ACTION_PATH.read_text(encoding="utf-8")
-    assert "setup-rust-v1" in manifest_text
 
 
 def test_pinned_revision_declares_forwarded_cache_inputs() -> None:

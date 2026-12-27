@@ -365,6 +365,11 @@ drop in coverage would silently lower the baseline. Three jobs avoid that:
    are the ones the lane reads. Set `output-path` to any value; it is required
    but unused.
 
+With this split, nothing on `main` writes GitHub's cache store, so a fork or
+Dependabot pull request that runs on a GitHub-hosted runner finds no current
+baseline there. A missing baseline reads as 0, so such a lane passes at any
+coverage, and `ratchet-floor` does not fail it.
+
 `build-only` compiles with `cargo nextest run --no-run` (or
 `cargo test --no-run` without nextest) under the environment
 `cargo llvm-cov show-env` prints and in the target directory `cargo llvm-cov`

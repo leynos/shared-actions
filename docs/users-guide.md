@@ -628,7 +628,10 @@ pull-request exclusion in `always` mode.
 Runner providers can keep separate cache stores, and a save reaches only the
 store of the runner it runs on. To fill a second one, `generate-coverage` takes
 `baseline-artefact-name`, which hands the measured figures to a
-`publish-coverage-baseline` job on the other runner. See
+`publish-coverage-baseline` job on the other runner. The hand-over needs
+`with-ratchet: true` and a push to `refs/heads/main`, so a repository whose
+trunk has another name, saving with `publish-baseline: always`, gets no
+hand-over. See
 [Splitting main coverage across runner providers](../.github/actions/generate-coverage/README.md#splitting-main-coverage-across-runner-providers).
 
 ## `ratchet-coverage` baseline caching

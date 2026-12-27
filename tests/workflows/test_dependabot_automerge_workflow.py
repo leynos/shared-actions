@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
-import typing as typ
+from pathlib import Path
 
 import pytest
+import yaml
 
 from .conftest import (
     FIXTURES_DIR,
@@ -15,8 +16,9 @@ from .conftest import (
     skip_unless_workflow_tests,
 )
 
-if typ.TYPE_CHECKING:
-    from pathlib import Path
+AUTOMERGE_WORKFLOW = (
+    Path(__file__).resolve().parents[2] / ".github/workflows/dependabot-automerge.yml"
+)
 
 
 @pytest.fixture
@@ -41,3 +43,22 @@ def test_dependabot_automerge_dry_run(artefact_dir: Path) -> None:
     assert re.search(r"automerge_reason=eligible", logs, flags=re.IGNORECASE), (
         "automerge_reason=eligible not found in logs"
     )
+
+
+def test_automerge_can_reach_no_environment_or_other_secret() -> None:
+    """Keep the called workflow away from a caller's protected secrets.
+
+    Callers run it on ``pull_request_target``, under the default branch's ref,
+    so a job that declared an environment would pass a ``main``-only branch
+    policy and could read that environment's secrets. The same run must not be
+    handed any secret beyond the token it merges with.
+    """
+    workflow = yaml.safe_load(AUTOMERGE_WORKFLOW.read_text(encoding="utf-8"))
+    # YAML 1.1 reads the bare key ``on`` as the boolean ``True``.
+    call = workflow[True]["workflow_call"]
+
+    assert set(call.get("secrets", {})) <= {"github-token"}, call.get("secrets")
+    for name, job in workflow["jobs"].items():
+        assert "environment" not in job, f"{name} declares an environment"
+        # A called workflow could declare one where this test cannot see it.
+        assert "uses" not in job, f"{name} calls another workflow"

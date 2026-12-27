@@ -140,9 +140,11 @@ inputs:
     description: >-
       Hand the measured coverage figures on as a workflow artefact of this
       name, for the `publish-coverage-baseline` action to ratchet and save.
-      Honoured only with `publish-baseline: never`, `with-ratchet: true` and a
-      successful run of a push to refs/heads/main, so a failed run or a
-      dispatch never hands a figure on. Empty (the default) hands nothing on.
+      Honoured only with `with-ratchet: true` and a successful run of a push to
+      refs/heads/main, so a failed run or a dispatch never hands a figure on.
+      With `publish-baseline: auto` or `always` the job also saves to its own
+      cache store, so the publisher feeds a second one. Empty (the default)
+      hands nothing on.
     required: false
     default: ''
   build-only:
@@ -634,8 +636,7 @@ runs:
       id: handover
       if: >-
         success() && inputs.with-ratchet == 'true' &&
-        inputs.publish-baseline == 'never' && inputs.build-only != 'true' &&
-        inputs.baseline-artefact-name != '' &&
+        inputs.build-only != 'true' && inputs.baseline-artefact-name != '' &&
         github.event_name == 'push' && github.ref == 'refs/heads/main'
       shell: bash
       env:

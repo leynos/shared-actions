@@ -152,7 +152,7 @@ Known limitations:
 | cargo-wait-timeout     | Seconds cargo may run before the watchdog kills it                                                                                                                                                                                                                     | no       | `1800`                      |
 | ratchet-floor          | Coverage floor, 0 to 100: a baseline above it may fall while coverage stays at or above it (a drop over 1pp warns); 0 switches the floor off                                                                                                                           | no       | `85`                        |
 | publish-baseline       | When the baseline may be published: `auto`, `always`, or `never` (no restore, ratchet or save; see "Splitting main coverage across runner providers")                                                                                                                  | no       | `auto`                      |
-| baseline-artefact-name | With `publish-baseline: never`: hand the figures on as an artefact of this name, from a successful push to `refs/heads/main` only                                                                                                                                      | no       | empty                       |
+| baseline-artefact-name | Hand the figures on as an artefact of this name, from a successful push to `refs/heads/main` only, whatever `publish-baseline` says                                                                                                                                    | no       | empty                       |
 | build-only             | Compile the instrumented test binaries and stop: no run, report, ratchet, baseline or coverage artefact                                                                                                                                                                | no       | `false`                     |
 | artefact-name-suffix   | Additional suffix appended to the uploaded coverage artefact                                                                                                                                                                                                           | no       |                             |
 | publish-artefact       | Upload the generated coverage report as a workflow artefact; `false` suppresses the upload                                                                                                                                                                             | no       | `true`                      |
@@ -384,6 +384,13 @@ build in other directories warms nothing. One case is not detected: a
 `build.build-dir` configured to the same path as the target directory, for
 which a coverage run sets its own build directory and the warm-up does not.
 Leave `build.build-dir` unset in a repository that uses `build-only`.
+
+A repository whose measuring job runs on the runner that one set of
+pull-request lanes shares, and whose other lanes read a different store, does
+not need `never`. The measuring job keeps `publish-baseline: auto`, ratcheting
+and saving to its own store, and also sets `baseline-artefact-name`; a
+**Baseline** job on the other runner publishes the same figures to the second
+store.
 
 ## When the baseline is published
 

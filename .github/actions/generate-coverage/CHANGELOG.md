@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `baseline-artefact-name` is now honoured with `publish-baseline: auto` and
+  `always` as well as `never`, so one job can save the baseline to its own
+  cache store and hand the figures to a publisher for another. Callers that do
+  not set the input are unchanged.
+
 - Never save the ratchet baseline on `pull_request` or `pull_request_target`,
   including when `publish-baseline: always` is set. The save condition now
   excludes those events, and the baseline hand-over remains restricted to a

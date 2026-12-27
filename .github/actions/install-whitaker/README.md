@@ -204,7 +204,7 @@ to the compiler that produced the libraries. Each run also records
   uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
 - name: Set up Rust
-  uses: leynos/shared-actions/.github/actions/setup-rust@aebb3f5b831102e2a10ef909c83d7d50ea86c332 # setup-rust-v1
+  uses: leynos/shared-actions/.github/actions/setup-rust@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
 
 - name: Install Whitaker
   uses: ./.github/actions/install-whitaker

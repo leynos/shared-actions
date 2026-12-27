@@ -21,14 +21,6 @@ ACTION_PATH = Path(__file__).resolve().parents[1] / "action.yml"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SETUP_RUST_MANIFEST = ".github/actions/setup-rust/action.yml"
 
-#: Revision of this repository that the nested setup-rust step must reference.
-#: Keep in sync with the ``uses`` value in ``action.yml``; both change together.
-#: This revision carries the uv cache lifecycle: `prune-cache: true` on its
-#: setup-uv step and a restore-time prune before its first `uv run --script`.
-#: It also carries the `unzip` shim in install_binstall.sh, which the Windows
-#: gnullvm job needs to install cargo-binstall.
-EXPECTED_SETUP_RUST_SHA = "b2cfa219798335cf6a19cf622e0bb24b21fe7e9d"
-
 #: Inputs rust-build-release forwards, mapped to the default it declares for
 #: each. The referenced setup-rust revision must declare every name.
 FORWARDED_CACHE_INPUTS = {"cache-provider": "github", "use-sccache": "true"}
@@ -77,7 +69,7 @@ def _setup_rust_manifest_at(sha: str) -> dict[str, object]:
     """Return the setup-rust manifest at *sha*.
 
     A shallow checkout genuinely cannot resolve an arbitrary revision, so that
-    case skips. Every other failure fails the test: a typo in the expected SHA,
+    case skips. Every other failure fails the test: a typo in the pinned SHA,
     or a revision that no longer exists, must not quietly disable the contract
     these tests exist to hold.
     """
@@ -102,14 +94,9 @@ def test_setup_rust_step_includes_tag_comment() -> None:
     assert "setup-rust-v1" in manifest_text
 
 
-def test_setup_rust_pin_matches_expected_revision() -> None:
-    """The pin should be the revision these tests were written against."""
-    assert _pinned_sha() == EXPECTED_SETUP_RUST_SHA
-
-
 def test_pinned_revision_declares_forwarded_cache_inputs() -> None:
     """The referenced revision must accept the inputs the step forwards."""
-    inputs = _setup_rust_manifest_at(EXPECTED_SETUP_RUST_SHA)["inputs"]
+    inputs = _setup_rust_manifest_at(_pinned_sha())["inputs"]
     missing = sorted(set(FORWARDED_CACHE_INPUTS) - set(inputs))
     assert not missing, f"setup-rust revision lacks inputs: {missing}"
 
@@ -130,7 +117,7 @@ def test_pinned_revision_does_not_archive_the_target_tree() -> None:
     invalidates on almost any change, and a caller owning its own target
     directory pays for the upload regardless.
     """
-    paths = _cargo_cache_paths(_setup_rust_manifest_at(EXPECTED_SETUP_RUST_SHA))
+    paths = _cargo_cache_paths(_setup_rust_manifest_at(_pinned_sha()))
 
     assert paths, "setup-rust revision declares no Cargo cache paths"
     assert not [path for path in paths if path.startswith("target")], (
@@ -181,7 +168,7 @@ def test_cache_provider_validated_before_toolchain_setup() -> None:
 
 
 def test_unknown_revision_fails_rather_than_skipping() -> None:
-    """A bad expected SHA must fail loudly, not disable the contract.
+    """A bad pinned SHA must fail loudly, not disable the contract.
 
     Skipping on any git failure would let a typo in the pinned SHA silently
     switch off both revision contracts, which is exactly the regression they
@@ -211,7 +198,7 @@ def test_pinned_revision_starts_sccache_fail_open() -> None:
     report ``status=fallback`` and clear the wrapper, then exit successfully so
     the caller's build continues uncached.
     """
-    script = _server_start_script(_setup_rust_manifest_at(EXPECTED_SETUP_RUST_SHA))
+    script = _server_start_script(_setup_rust_manifest_at(_pinned_sha()))
 
     assert "server_startup_timeout_ms = 60000" in script
     failed_start = script.split("--start-server", 1)[1].split("fi\n", 1)[0]
@@ -236,7 +223,7 @@ MULTILINE_STRING_GUARD = 'ml != "" { scan($0); next }'
 
 def test_pinned_revision_scanner_skips_multiline_strings() -> None:
     """The pin must carry the SCCACHE_CONF scanner fix from #574."""
-    script = _server_start_script(_setup_rust_manifest_at(EXPECTED_SETUP_RUST_SHA))
+    script = _server_start_script(_setup_rust_manifest_at(_pinned_sha()))
 
     assert MULTILINE_STRING_GUARD in script
 
@@ -256,7 +243,7 @@ UV_PRUNE_STEP = "Prune restored uv cache"
 
 def _pinned_steps() -> list[dict[str, object]]:
     """Return the pinned revision's composite steps."""
-    manifest = _setup_rust_manifest_at(EXPECTED_SETUP_RUST_SHA)
+    manifest = _setup_rust_manifest_at(_pinned_sha())
     return manifest["runs"]["steps"]
 
 

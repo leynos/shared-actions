@@ -371,19 +371,19 @@ def _resolve_inherited_version(manifest_path: Path) -> str:
             manifest_path,
             "Could not locate workspace root for inherited version",
         )
-    workspace_version = get_workspace_version(workspace_root)
-    if workspace_version is None:
-        raise ManifestError(
-            workspace_root,
-            "Workspace manifest missing [workspace.package].version",
-        )
-    return workspace_version
+    return _require_version_string(
+        get_workspace_version(workspace_root),
+        workspace_root,
+        "workspace.package.version",
+    )
 
 
-def _require_version_string(version: object, manifest_path: Path) -> str:
+def _require_version_string(
+    version: object, manifest_path: Path, field: str = "package.version"
+) -> str:
     """Validate and return a version string."""
     if not isinstance(version, str) or not version.strip():
-        raise ManifestError(manifest_path, "package.version is missing or empty")
+        raise ManifestError(manifest_path, f"{field} is missing or empty")
     return version.strip()
 
 

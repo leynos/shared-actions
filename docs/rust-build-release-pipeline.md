@@ -537,8 +537,11 @@ jobs:
   avoid compiling the crate with MinGW toolchains that lack the GCC runtime
   libraries; other platforms continue to use `cargo install` with a crates.io
   fallback to the tagged git release.
-- The Windows release installer now verifies the published SHA-256 checksum
-  before extracting the archive to avoid running tampered binaries.
+- The Windows installer verifies the MSVC tarball against the independent
+  [reviewed SHA-256 pin](../.github/actions/rust-build-release/README.md#windows-cross-provisioning)
+  before extraction. It validates the archive members and binary version
+  before atomic replacement. Only archive unavailability permits the locked
+  Cargo fallback. An integrity or format failure stops the build.
 - Target validation and toolchain resolution moved into a dedicated
   `action_setup.py` helper so the composite action can reuse the logic and the
   test suite can exercise the failure modes directly.

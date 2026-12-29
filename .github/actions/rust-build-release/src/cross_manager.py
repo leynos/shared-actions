@@ -5,11 +5,11 @@ from __future__ import annotations
 import hashlib
 import shutil
 import sys
+import tarfile
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-import zipfile
 from pathlib import Path
 
 import typer
@@ -27,8 +27,11 @@ from cmd_utils_importer import import_cmd_utils
 run_cmd = import_cmd_utils().run_cmd
 
 _NON_HTTPS_ERROR = "non-HTTPS URL"
-_EMPTY_HASH_ERROR = "empty hash file"
-_MISSING_HASH_ENTRY_ERROR = "missing hash entry"
+# Cross-check the official archive against the independent release inventory.
+# https://github.com/taiki-e/install-action/blob/72c3ce8c13229c05980c8b8d810f42bc12148908/manifests/cross.json
+_WINDOWS_SHA256 = {
+    "0.2.5": "3d4d6dbebf448b1f6856c662b2b342db0a7f6827e91ed88e2bf0e5ca00a30a81",
+}
 
 
 def _download_https(url: str, destination: Path) -> None:
@@ -40,17 +43,6 @@ def _download_https(url: str, destination: Path) -> None:
         destination.write_bytes(response.read())
 
 
-def _read_sha256(path: Path) -> str:
-    """Return the first token in *path* interpreted as a SHA-256 digest."""
-    content = path.read_text(encoding="utf-8").strip()
-    if not content:
-        raise ValueError(_EMPTY_HASH_ERROR)
-    token = content.split()[0]
-    if not token:
-        raise ValueError(_MISSING_HASH_ENTRY_ERROR)
-    return token
-
-
 def _compute_sha256(path: Path) -> str:
     """Compute the SHA-256 digest of *path*."""
     digest = hashlib.sha256()
@@ -60,135 +52,131 @@ def _compute_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _extract_member(archive_path: Path, suffix: str, destination: Path) -> Path:
-    """Extract the first archive member ending with *suffix* into *destination*."""
-    with zipfile.ZipFile(archive_path) as archive:
-        member = next(
-            (name for name in archive.namelist() if name.lower().endswith(suffix)),
-            None,
+def _get_cross_version(path: str) -> str | None:
+    """Return the version reported by the cross binary at ``path``, or None."""
+    try:
+        cross_exec = ensure_allowed_executable(path, ("cross", "cross.exe"))
+        result = run_validated(
+            cross_exec,
+            ["--version"],
+            allowed_names=("cross", "cross.exe"),
         )
-        if member is None:
-            raise FileNotFoundError(suffix)
-        archive.extract(member, destination)
-        return destination / member
+    except (
+        OSError,
+        ProcessExecutionError,
+        UnexpectedExecutableError,
+    ):
+        return None
+    fields = result.stdout.split(maxsplit=2)
+    if result.returncode == 0 and len(fields) >= 2 and fields[0] == "cross":
+        return fields[1]
+    return None
+
+
+def _extract_cross(archive_path: Path, destination: Path) -> None:
+    """Copy one regular root member without trusting paths or archive links."""
+    with tarfile.open(archive_path, "r:gz") as archive:
+        members = archive.getmembers()
+        expected = {"cross.exe", "cross-util.exe"}
+        if (
+            len(members) != len(expected)
+            or {member.name for member in members} != expected
+            or not all(member.isfile() for member in members)
+        ):
+            message = (
+                "expected only regular cross.exe and cross-util.exe at archive root"
+            )
+            raise ValueError(message)
+        source = archive.extractfile("cross.exe")
+        if source is None:
+            raise FileNotFoundError(destination)
+        with source, destination.open("xb") as target:
+            shutil.copyfileobj(source, target)
+
+
+def _download_windows_archive(url: str, archive: Path) -> bool:
+    """Allow source fallback only for missing or unavailable releases."""
+    try:
+        _download_https(url, archive)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in {404, 410} and not 500 <= exc.code < 600:
+            raise
+        typer.echo(
+            f"::warning:: Windows cross archive unavailable (HTTP {exc.code}). "
+            "Falling back to locked Cargo installation.",
+            err=True,
+        )
+        return False
+    return True
+
+
+def _verify_windows_archive(archive: Path, expected: str, version: str) -> Path:
+    """Verify the digest before extraction and the version before replacement."""
+    if _compute_sha256(archive) != expected:
+        message = "downloaded cross archive hash mismatch"
+        raise ValueError(message)
+    candidate = archive.with_name("cross.exe")
+    _extract_cross(archive, candidate)
+    if _get_cross_version(str(candidate)) != version:
+        message = "unexpected Windows cross version"
+        raise ValueError(message)
+    return candidate
 
 
 def install_cross_release(required_version: str) -> bool:
-    """Install cross from a prebuilt Windows binary release."""
-    asset = "cross-x86_64-pc-windows-msvc.zip"
-    url = (
-        "https://github.com/cross-rs/cross/releases/download/"
-        f"v{required_version}/{asset}"
-    )
-    hash_url = f"{url}.sha256"
-    typer.echo(f"Downloading cross {required_version} binary for Windows...")
+    """Install a verified Windows release.
+
+    Parameters
+    ----------
+    required_version : str
+        Exact version requested by the build action.
+
+    Returns
+    -------
+    bool
+        True after atomic replacement, False only for an unavailable archive.
+
+    Raises
+    ------
+    typer.Exit
+        Missing trust data, failed verification or a local installation error.
+    """
+    expected = _WINDOWS_SHA256.get(required_version)
+    if expected is None:
+        typer.echo(
+            f"::error:: no Windows archive digest for cross {required_version}",
+            err=True,
+        )
+        raise typer.Exit(1)
+    asset = "cross-x86_64-pc-windows-msvc.tar.gz"
+    url = f"https://github.com/cross-rs/cross/releases/download/v{required_version}/{asset}"
+    destination = Path.home() / ".cargo" / "bin" / "cross.exe"
     try:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            archive_path = Path(tmpdir) / asset
-            hash_path = Path(tmpdir) / f"{asset}.sha256"
-            try:
-                _download_https(url, archive_path)
-                _download_https(hash_url, hash_path)
-            except ValueError:
-                typer.echo(
-                    "::warning:: refusing to download cross from non-HTTPS URL",
-                    err=True,
-                )
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=destination.parent) as tmpdir:
+            archive = Path(tmpdir) / asset
+            if not _download_windows_archive(url, archive):
                 return False
-
-            try:
-                expected_hash = _read_sha256(hash_path)
-            except ValueError:
-                typer.echo(
-                    "::warning:: missing SHA256 hash for cross release archive",
-                    err=True,
-                )
-                return False
-
-            actual_hash = _compute_sha256(archive_path)
-            if actual_hash.lower() != expected_hash.lower():
-                typer.echo(
-                    "::warning:: downloaded cross archive hash mismatch",
-                    err=True,
-                )
-                return False
-
-            try:
-                extracted = _extract_member(archive_path, "cross.exe", Path(tmpdir))
-            except FileNotFoundError:
-                typer.echo(
-                    "::warning:: cross.exe not found in release archive",
-                    err=True,
-                )
-                return False
-
-            destination_dir = Path.home() / ".cargo" / "bin"
-            destination_dir.mkdir(parents=True, exist_ok=True)
-            destination = destination_dir / "cross.exe"
-            if destination.exists():
-                destination.unlink()
-            shutil.move(str(extracted), destination)
-            try:
-                cross_exec = ensure_allowed_executable(
-                    destination, ("cross", "cross.exe")
-                )
-                result = run_validated(
-                    cross_exec,
-                    ["--version"],
-                    allowed_names=("cross", "cross.exe"),
-                )
-            except (OSError, ProcessExecutionError) as exc:
-                typer.echo(
-                    f"::warning:: installed cross failed to execute: {exc}",
-                    err=True,
-                )
-                return False
-            if version_output := result.stdout.strip():
-                typer.echo(f"Installed cross binary reports: {version_output}")
-    except urllib.error.URLError as exc:  # pragma: no cover - network failure
+            candidate = _verify_windows_archive(archive, expected, required_version)
+            candidate.replace(destination)
+    except (OSError, ValueError, tarfile.TarError, EOFError) as exc:
         typer.echo(
-            "::warning:: failed to download cross binary from GitHub releases: "
-            f"{exc.reason}",
-            err=True,
+            f"::error:: failed to install Windows cross archive: {exc}", err=True
         )
-    except (OSError, zipfile.BadZipFile) as exc:
-        typer.echo(
-            f"::warning:: failed to install cross binary: {exc}",
-            err=True,
-        )
-    else:
-        return True
-    return False
+        raise typer.Exit(1) from exc
+    typer.echo(f"Installed verified cross {required_version} from {url}")
+    return True
 
 
 def ensure_cross(required_cross_version: str) -> tuple[str | None, str | None]:
     """Ensure cross is installed and up to date."""
-
-    def get_cross_version(path: str) -> str | None:
-        """Return the version reported by the cross binary at ``path``, or None."""
-        try:
-            cross_exec = ensure_allowed_executable(path, ("cross", "cross.exe"))
-            result = run_validated(
-                cross_exec,
-                ["--version"],
-                allowed_names=("cross", "cross.exe"),
-            )
-            version_line = result.stdout.strip().split("\n")[0]
-            if version_line.startswith("cross "):
-                return version_line.split(" ")[1]
-        except (
-            OSError,
-            ProcessExecutionError,
-            UnexpectedExecutableError,
-        ):
-            return None
 
     def version_compare(installed: str, required: str) -> bool:
         """Return True when ``installed`` is at least ``required``."""
         return pkg_version.parse(installed) >= pkg_version.parse(required)
 
     cross_path = shutil.which("cross")
-    cross_version = get_cross_version(cross_path) if cross_path else None
+    cross_version = _get_cross_version(cross_path) if cross_path else None
 
     needs_install = cross_path is None or not version_compare(
         cross_version or "0", required_cross_version
@@ -242,5 +230,5 @@ def ensure_cross(required_cross_version: str) -> tuple[str | None, str | None]:
         typer.echo(f"Using cached cross ({cross_version})")
 
     cross_path = shutil.which("cross")
-    cross_version = get_cross_version(cross_path) if cross_path else None
+    cross_version = _get_cross_version(cross_path) if cross_path else None
     return cross_path, cross_version

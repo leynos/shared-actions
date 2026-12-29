@@ -68,6 +68,18 @@ configuration. See the
 [`setup-rust` README](../.github/actions/setup-rust/README.md) for the pinned
 revisions and current cache behaviour.
 
+## Choosing the Rust toolchain with `setup-rust`
+
+To use the compiler pinned by your repository, check out the repository before
+running `setup-rust` and omit the `toolchain` input. The action then uses
+`rust-toolchain.toml` or `rust-toolchain` without setting a directory override.
+If neither file exists, it installs stable.
+
+An explicit `toolchain` sets a rustup directory override for the checkout.
+For example, passing `toolchain: stable` makes subsequent plain `cargo check`
+commands use stable even when `rust-toolchain.toml` pins `1.93.0`. Use that
+input when a job intentionally tests a different compiler.
+
 ## `setup-rust` and sccache
 
 On a non-release event with `use-sccache` enabled, `setup-rust` installs

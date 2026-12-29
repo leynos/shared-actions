@@ -10,7 +10,7 @@
 //! The simple greeting functionality exists solely to provide meaningful code paths
 //! for coverage collection during CI validation.
 //!
-//! [`generate-coverage`]: https://github.com/anthropics/shared-actions/tree/main/.github/actions/generate-coverage
+//! [`generate-coverage`]: https://github.com/leynos/shared-actions/blob/main/.github/actions/generate-coverage/README.md
 
 pub mod cli;
 

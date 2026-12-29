@@ -299,3 +299,29 @@ def test_save_cache_rejects_values_that_are_not_true_or_false(value: str) -> Non
 
     assert result.returncode != 0
     assert "save-cache must be true or false" in result.stderr
+
+
+def test_invalid_provider_cannot_enter_the_always_run_notice() -> None:
+    """Failed validation must not leak arbitrary caller data."""
+    result = _run_cache_report(SR_CACHE_PROVIDER="private/path", SR_RUNNER_OS="private")
+
+    assert result.returncode == 0, result.stderr
+    assert "private" not in result.stdout + result.stderr
+    assert "os=unknown provider=unknown cargo=error uv=error" in result.stdout
+
+
+@pytest.mark.parametrize("runner", ["Linux", "Windows", "macOS"])
+def test_missing_uv_observation_is_not_a_cargo_cache_miss(runner: str) -> None:
+    """Only actions/cache documents an empty hit output as a miss."""
+    result = _run_cache_report(
+        SR_RUNNER_OS=runner,
+        SR_CACHE_PROVIDER="github",
+        SR_RUNNER_ENVIRONMENT="github-hosted",
+        SR_UV_STEP_OUTCOME="success",
+        SR_UV_CACHE_HIT="",
+        SR_CARGO_STEP_OUTCOME="success",
+        SR_CARGO_CACHE_HIT="",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"os={runner} provider=github cargo=miss uv=unavailable" in result.stdout

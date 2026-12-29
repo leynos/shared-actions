@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bound runner OS and provider diagnostics even after failed validation and
+  distinguish missing uv observations from cache misses.
+
 - Retry a failed `cargo-binstall` install. The installer script's download, the
   installer itself, which downloads the binary, and the OpenBSD nightly check
   now each run up to three times through `.github/scripts/run_with_retries.sh`.

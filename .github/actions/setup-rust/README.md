@@ -450,10 +450,19 @@ An external cache does not replace this compiler-cache backend automatically.
 Callers that use a local cache volume for sccache must pass
 `use-sccache: 'false'`, install a trusted prebuilt sccache binary into a cached
 path, set `RUSTC_WRAPPER=sccache`, and mount its cache directory themselves.
-The action writes a bounded `hit`, `miss`, `disabled`, or `error` observation
-for each archive cache to the workflow log and job summary. External cache hit
-telemetry remains the caller's responsibility because this action does not
-mount that cache.
+
+The archive notice and summary identify the runner OS (Linux, macOS, Windows)
+and provider (github, external). Unrecognized values become `unknown`, even
+when validation fails. The Cargo and uv fields report `hit`, `miss`, `disabled`
+or `error`. A successful Cargo restore leaves its output empty on a miss. An
+absent uv observation is `unavailable`. These fields never include cache keys,
+paths, credentials or command output.
+
+The `setup-rust.sccache.server` metric distinguishes `started`,
+`started-stats-not-zeroed` and `start-failed` when starting the server. After
+compilation, use `sccache-report` for statistics and `ci-telemetry-finish` for
+separate read and write error counts. External cache hit telemetry remains the
+caller's responsibility because this action does not mount that cache.
 
 ### Extent and limitations
 

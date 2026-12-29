@@ -79,8 +79,12 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 if __package__:
+    from .mutation_capture import _write_metadata
+    from .mutation_python_evidence import reconcile_python
     from .output import emit, fail
 else:
+    from mutation_capture import _write_metadata
+    from mutation_python_evidence import reconcile_python
     from output import emit, fail  # type: ignore[import-not-found,no-redef]
 
 app = App()
@@ -535,7 +539,9 @@ def _write_no_source_summary(summary_path: str) -> None:
         handle.write(NO_SOURCE_SUMMARY)
 
 
-def _publish_results(mutmut_version: str, results_file: str, summary_path: str) -> None:
+def _publish_results(
+    mutmut_version: str, results_file: str, summary_path: str, globs: list[str]
+) -> None:
     """Capture ``mutmut results``, then write the artefact and summary."""
     results_text = local["uv"][
         *_mutmut_command(mutmut_version), "results", "--all", "true"
@@ -543,6 +549,24 @@ def _publish_results(mutmut_version: str, results_file: str, summary_path: str) 
     # pragma below: encoding is a locale-independent UTF-8 codec alias.
     Path(results_file).write_text(results_text, encoding="utf-8")  # pragma: no mutate
     results = parse_results(results_text)
+    if path := os.environ.get("INPUT_EVIDENCE_FILE"):
+        evidence = reconcile_python(
+            Path("mutants"), globs, [(item.name, item.status) for item in results]
+        )
+        partial = {"timeout", "suspicious", "skipped", "segfault", "no tests"}
+        status = (
+            "partial" if any(s in partial for _, s in evidence.outcomes) else "complete"
+        )
+        _write_metadata(
+            Path(path),
+            {
+                "schema_version": 1,
+                "tool_version": mutmut_version,
+                "status": status,
+                **dataclasses.asdict(evidence),
+            },
+        )
+        emit("mutation_execution_status", status)
     with _open_utf8_file(summary_path, "a") as handle:
         handle.write(render_summary(results))
     emit("mutation_mutmut_counts", count_statuses(results))
@@ -603,11 +627,20 @@ def main(
         if not globs:
             emit("mutation_mutmut_outcome", "skipped_no_mutable_source")
             Path(results_file).write_text("", encoding="utf-8")
+            if path := os.environ.get("INPUT_EVIDENCE_FILE"):
+                _write_metadata(
+                    Path(path),
+                    {
+                        "schema_version": 1,
+                        "status": "skipped",
+                        "reason": "no mutable source",
+                    },
+                )
             _write_no_source_summary(summary_env)
             return
 
     _run_mutation_testing(globs, mutmut_version, extra_args)
-    _publish_results(mutmut_version, results_file, summary_env)
+    _publish_results(mutmut_version, results_file, summary_env, globs)
 
 
 if __name__ == "__main__":

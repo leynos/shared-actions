@@ -47,8 +47,12 @@ from pathlib import Path
 from cyclopts import App, Parameter
 
 if __package__:
+    from .mutation_cargo_evidence import reconcile_reports
+    from .mutation_provenance import provenance
     from .output import emit, fail
 else:
+    from mutation_cargo_evidence import reconcile_reports
+    from mutation_provenance import provenance
     from output import emit, fail  # type: ignore[import-not-found,no-redef]
 
 app = App()
@@ -425,6 +429,26 @@ def main(
         "mutation_summary_targets",
         {report.slug: report.missed for report in reports},
     )
+    if "INPUT_EXPECTED_MATRIX" in os.environ:
+        try:
+            evidence = reconcile_reports(
+                root,
+                os.environ["INPUT_EXPECTED_MATRIX"],
+                os.environ["INPUT_TOOL_VERSION"],
+                provenance=provenance(),
+                allowed=frozenset(_COUNTED_SUMMARIES),
+            )
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            fail(f"Invalid mutation evidence: {error}")
+        incomplete = any(
+            status == "Timeout"
+            for shard in evidence.values()
+            for _, status in shard.outcomes
+        )
+        status = "partial" if incomplete else "complete"
+        emit("mutation_execution_status", status)
+        with Path(summary_env).open("a", encoding="utf-8") as handle:
+            handle.write(f"\nExecution evidence: {status}.\n")
     # After the summary is written, deliberately: an operator reading a
     # failed job still gets the table that says what did run.
     if not check_the_run_was_not_empty(

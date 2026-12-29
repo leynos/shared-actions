@@ -191,6 +191,42 @@ name = ["CargoContext", "MutantsInvocation", "build_arguments", "default_working
 path = "workflow_scripts/mutation_run_cargo.py"
 reason = "The live mutation runner calls these conditional package and direct-script imports to capture execution context, prepare and execute the injected command, acquire inventory, render boundary events and construct its registered CLI facade."
 
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["ExecutionEvidence"]
+path = "workflow_scripts/mutation_cargo_evidence.py"
+reason = "The Cargo adapter constructs ExecutionEvidence for empty and populated shards in package and direct-script modes."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["ExecutionEvidence"]
+path = "workflow_scripts/mutation_python_evidence.py"
+reason = "The mutmut adapter constructs ExecutionEvidence from source metadata and filtered CLI results in both import modes."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["_write_metadata", "resolve_output_dir"]
+path = "workflow_scripts/mutation_provenance.py"
+reason = "The shard step resolves custom Cargo outputs and writes atomic provenance from the workflow script or package."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["_write_metadata", "reconcile_python"]
+path = "workflow_scripts/mutation_run_mutmut.py"
+reason = "The workflow supplies INPUT_EVIDENCE_FILE so the runner reconciles metadata and records a result or skip through these conditional imports."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["reconcile_reports", "provenance"]
+path = "workflow_scripts/mutation_summarize_cargo.py"
+reason = "The Post summary step supplies INPUT_EXPECTED_MATRIX, enabling provenance and shard reconciliation through these conditional imports."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+name = "validate"
+path = "workflow_scripts/execution_evidence.py"
+reason = "Both the mutmut and Cargo reconciliation adapters call ExecutionEvidence.validate through the conditional imports above."
+
 [tool.skylos.whitelist]
 names = [
     "JsonValue",

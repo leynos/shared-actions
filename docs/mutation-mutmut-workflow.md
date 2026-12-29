@@ -210,6 +210,11 @@ jobs:
 
 ## Notes
 
+- The report includes `mutation-execution.json`. It reconciles selected
+  mutant names from the per-file metadata with the CLI results. Duplicate or
+  missing results fail validation. Timeouts and unresolved mutants mark the run
+  as partial. An excluded-only window records a skip reason.
+
 - The `mutmut-version` default is pinned because the results output and
   configuration surface change between releases (3.6 renamed `paths_to_mutate`
   to `source_paths` and dropped file-path run arguments). Override only

@@ -441,6 +441,7 @@ jobs:
           if-no-files-found: error
 
       - name: Run mutation testing
+        id: mutation
         shell: bash
         timeout-minutes: ${{ fromJSON(inputs.timeout-minutes) }}
         env:
@@ -463,13 +464,25 @@ jobs:
           fi
           uv run --script "${WORKFLOW_DIR}/workflow_scripts/mutation_run_cargo.py"
 
+      - name: Record mutation provenance
+        if: ${{ always() && steps.relocate-workflow-source.outcome == 'success' }}
+        shell: bash
+        env:
+          MUTATION_SETTINGS: ${{ toJSON(inputs) }}
+          MUTATION_WORKFLOW_REF: ${{ steps.workflow-source.outputs.ref }}
+          MUTATION_TARGET: ${{ toJSON(matrix) }}
+          MUTATION_DIRECTORY: ${{ matrix.dir }}
+          MUTATION_OUTCOME: ${{ steps.mutation.outcome }}
+          WORKFLOW_DIR: ${{ steps.relocate-workflow-source.outputs.workflow_dir }}
+        run: python3 "${WORKFLOW_DIR}/workflow_scripts/mutation_provenance.py"
+
       - name: Upload mutation report
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mutation-report-${{ matrix.slug }}-${{ matrix.shard }}
           path: ${{ matrix.dir == '.' && 'mutants.out' || format('{0}/mutants.out', matrix.dir) }}
-          if-no-files-found: warn
+          if-no-files-found: error
 
   summarize:
     needs: [detect, mutants]
@@ -554,6 +567,10 @@ jobs:
       - name: Post summary
         shell: bash
         env:
+          MUTATION_SETTINGS: ${{ toJSON(inputs) }}
+          MUTATION_WORKFLOW_REF: ${{ steps.workflow-source.outputs.ref }}
+          INPUT_EXPECTED_MATRIX: ${{ needs.detect.outputs.matrix }}
+          INPUT_TOOL_VERSION: ${{ inputs.cargo-mutants-version }}
           INPUT_REPORT_ROOT: reports
           INPUT_ALLOW_NO_MUTANTS: ${{ inputs.allow-no-mutants }}
           WORKFLOW_DIR: ${{ steps.relocate-workflow-source.outputs.workflow_dir }}

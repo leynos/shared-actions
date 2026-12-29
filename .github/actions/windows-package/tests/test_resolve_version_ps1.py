@@ -10,6 +10,8 @@ import typing as typ
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from plumbum import local
 
 from cmd_utils import RunResult, run_cmd
@@ -280,3 +282,58 @@ def test_script_ignores_non_tag_refs(
     outputs = _read_outputs(output_file)
     assert outputs["version"] == "0.0.0"
     assert outputs["versionSource"] == "default"
+
+
+# Each example launches a real PowerShell process. Bound the number of launches
+# and keep runner startup latency out of the version contract.
+_MSI_SETTINGS = settings(max_examples=10, deadline=None, derandomize=True)
+_RELEASE = st.tuples(st.integers(0, 255), st.integers(0, 255), st.integers(0, 65535))
+_IDENTIFIER = st.text(
+    alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-",
+    min_size=1,
+    max_size=12,
+)
+
+
+@_MSI_SETTINGS
+@given(
+    release=_RELEASE,
+    label=_IDENTIFIER,
+    number=st.integers(0, 9999),
+    mode=st.sampled_from(("pre", "build", "both")),
+)
+def test_strips_valid_metadata(
+    release: tuple[int, int, int], label: str, number: int, mode: str
+) -> None:
+    """Numeric pre-release identifiers and zero-padded build IDs are valid."""
+    triple = ".".join(map(str, release))
+    pre = f"-rc{label}.{number}" if mode != "build" else ""
+    build = f"+{label}.0{number}" if mode != "pre" else ""
+    assert _invoke_get_msi_version(triple + pre + build) == triple
+
+
+@pytest.mark.parametrize(("index", "limit"), [(0, 255), (1, 255), (2, 65535)])
+@_MSI_SETTINGS
+@given(release=_RELEASE, offset=st.sampled_from((-1, 0, 1, 2)))
+def test_msi_component_limits(
+    index: int, limit: int, release: tuple[int, int, int], offset: int
+) -> None:
+    """Only triples within each MSI component's inclusive limit resolve."""
+    parts = list(release)
+    parts[index] = limit + offset
+    triple = ".".join(map(str, parts))
+    assert _invoke_get_msi_version(triple) == (triple if offset <= 0 else None)
+
+
+@_MSI_SETTINGS
+@given(
+    release=_RELEASE,
+    label=_IDENTIFIER,
+    suffix=st.sampled_from(("-rc..{}", "+.{}", "-01.{}", "+{}.", "-{}_")),
+)
+def test_rejects_broken_metadata(
+    release: tuple[int, int, int], label: str, suffix: str
+) -> None:
+    """Empty identifiers, leading zeroes and illegal characters invalidate a release."""
+    triple = ".".join(map(str, release))
+    assert _invoke_get_msi_version(triple + suffix.format(label)) is None

@@ -206,3 +206,97 @@ returned command is bound to the same directory as its inventory context.
 | `::error title=Mutation testing::no mutants were found, so this run proved nothing; widen the filters, or set allow-no-mutants: true if an empty run is expected here` | Widen the filters, or explicitly allow an empty run when it is expected.                                                    |
 
 _Table 2: Diagnostics and fixes for the mutation Rustflags migration._
+
+## Proposed opt-in compiler policy for issue #544
+
+The existing `setup-rust` default remains `-D warnings`. That environment
+setting masks a project's configured linker, front-end and other target flags,
+even when the action successfully installed the requested tools. For a project
+that owns those flags, pass `rustflags: ''` to **setup-rust** and carry the
+warning policy in the same Cargo configuration as the build flags. Check
+inherited `CARGO_ENCODED_RUSTFLAGS` and `RUSTFLAGS` first. Either can still
+take precedence. An empty mutation workflow input preserves the child
+environment and cannot undo a prior export by setup-rust.
+
+For an opt-in pilot, keep strict checks on the unmodified source at the same
+toolchain, target and features. Require a caller-owned, complete mutation flag
+set. Refuse an ambiguous choice between encoded and ordinary flags or an
+encoded argument that cannot be represented losslessly in the literal workflow
+input. Avoid guessing how to merge target-specific Cargo settings. Never cap
+all lints. A narrow unused-variable allowance can make a no-op mutant testable
+while leaving type errors and explicit source-level prohibitions observable.
+Compare the compiler arguments before permitting a caller to adopt that policy.
+
+### Run the compiler canary
+
+The following Bash probe uses Cargo, jq and an owned directory in the
+checkout's build tree. It preserves the compiler and documentation wrappers. It
+models the setup export, Cargo configuration and complete child replacement
+separately. A successful test invocation writes a marker. A non-zero exit alone
+cannot distinguish a compiler rejection from a test that caught the mutation.
+
+```bash
+(
+  set -euo pipefail
+  mkdir -p target
+  probe="$(mktemp -d "$PWD/target/flags-probe.XXXXXXXX")"
+  cd "$probe"
+  export CARGO_TARGET_DIR="$probe/target"
+  unset CARGO_ENCODED_RUSTFLAGS RUSTFLAGS
+  mkdir src .cargo
+  printf '%s\n' '[package]' 'name = "flags_probe"' 'version = "0.1.0"' \
+    'edition = "2021"' '[workspace]' > Cargo.toml
+  printf '%s\n' '[build]' \
+    'rustflags = ["--cfg", "project_flags", "-D", "warnings"]' \
+    > .cargo/config.toml
+  cat > src/lib.rs <<'RS'
+#![allow(unexpected_cfgs)]
+#[cfg(not(project_flags))]
+compile_error!("configured flags missing");
+pub fn convert(value: u32) -> u32 { value + 1 }
+#[test]
+fn detects_noop() {
+    std::fs::write("executed", b"yes").unwrap();
+    assert_eq!(convert(1), 2);
+}
+RS
+  cargo test --lib --offline
+  test -s executed
+  rm executed
+  if RUSTFLAGS='-D warnings' cargo check --offline 2> masked.log; then
+    exit 1
+  fi
+  grep -F 'configured flags missing' masked.log
+
+  sed 's/{ value + 1 }/{ 0 }/' src/lib.rs > mutant
+  mv mutant src/lib.rs
+  if cargo test --lib --offline --message-format=json > strict.json; then
+    exit 1
+  fi
+  test ! -f executed
+  jq -es 'any(.[]; .message.code.code == "unused_variables")' strict.json
+
+  export RUSTFLAGS='--cfg project_flags -D warnings -A unused_variables'
+  if cargo test --lib --offline; then exit 1; fi
+  test -s executed
+  rm executed
+  sed 's/{ 0 }/{ false }/' src/lib.rs > mutant
+  mv mutant src/lib.rs
+  if cargo test --lib --offline --message-format=json > hard.json; then
+    exit 1
+  fi
+  test ! -f executed
+  jq -es 'any(.[]; .message.code.code == "E0308")' hard.json
+  printf 'Probe evidence in %s\n' "$probe"
+)
+```
+
+The configuration marker proves precedence for this fixture. It does not prove
+that a consumer's linker or borrow checker ran with equivalent settings. For
+each pinned pilot, record the actual workspace compiler arguments with the
+delegating observer in `setup-rust/tests`. Compare the target, linker,
+front-end and borrow-checker options, including encoded flags. Retain the
+original compiler diagnostics and classify lint-only, mixed, type-error and
+unknown failures separately in the inventory tracked by #590. Recompile a
+sample of the reported mutants before estimating how many reach tests. Leave
+the default unchanged until that evidence is available.

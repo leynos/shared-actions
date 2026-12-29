@@ -17,7 +17,6 @@ import subprocess
 import threading
 import time
 import typing as typ
-from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import _cargo_runner
@@ -56,7 +55,10 @@ from _rust_selection import (  # noqa: F401 - re-exported for callers and tests
     _resolve_targets,
 )
 from cmd_utils_loader import run_cmd
-from coverage_parsers import get_line_coverage_percent_from_lcov
+from coverage_parsers import (
+    get_line_coverage_percent_from_cobertura,
+    get_line_coverage_percent_from_lcov,
+)
 from plumbum.cmd import cargo
 from plumbum.commands.processes import ProcessExecutionError
 from shared_utils import read_previous_coverage
@@ -66,16 +68,6 @@ if typ.TYPE_CHECKING:  # pragma: no cover - imported for annotations only
     import collections.abc as cabc
 
 _cargo_runner_run_cargo = _run_cargo
-
-try:  # runtime import for graceful fallback
-    from lxml import etree
-except ImportError as exc:  # pragma: no cover - fail fast if dependency missing
-    typer.echo(
-        "lxml is required for Cobertura parsing. Install with 'pip install lxml'.",
-        err=True,
-    )
-    raise typer.Exit(1) from exc
-
 
 NEXTEST_CONFIG_PATH = Path(".config/nextest.toml")
 NEXTEST_DEFAULT_CONFIG = """[profile.default]
@@ -180,48 +172,6 @@ def extract_percent(output: str) -> str:
         typer.echo("Could not parse coverage percent", err=True)
         raise typer.Exit(1)
     return match[1]
-
-
-def _format_percent(covered: int, total: int) -> str:
-    """Format coverage counts as a two-decimal-place percentage string."""
-    pct = Decimal(covered) * Decimal(100) / Decimal(total)
-    return str(pct.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-
-
-def get_line_coverage_percent_from_cobertura(xml_file: Path) -> str:
-    """Return overall line coverage % from a Cobertura XML file."""
-    try:
-        root = etree.parse(str(xml_file)).getroot()
-    except (FileNotFoundError, PermissionError) as exc:
-        typer.echo(f"Could not read {xml_file}: {exc}", err=True)
-        raise typer.Exit(1) from exc
-    except etree.XMLSyntaxError as exc:
-        typer.echo(f"Invalid XML in {xml_file}: {exc}", err=True)
-        raise typer.Exit(1) from exc
-
-    try:
-        total = int(typ.cast("float", root.xpath("count(//class/lines/line)")))
-        covered = int(
-            typ.cast("float", root.xpath("count(//class/lines/line[@hits>0])"))
-        )
-    except etree.XPathError as exc:
-        typer.echo(f"Malformed Cobertura data: {exc}", err=True)
-        raise typer.Exit(1) from exc
-
-    if total == 0:
-        try:
-            covered = int(
-                typ.cast("float", root.xpath("number(/coverage/@lines-covered)"))
-            )
-            total = int(typ.cast("float", root.xpath("number(/coverage/@lines-valid)")))
-        except etree.XPathError as exc:
-            typer.echo(f"Cobertura summary missing: {exc}", err=True)
-            raise typer.Exit(1) from exc
-
-    if total == 0:
-        return "0.00"
-
-    return _format_percent(covered, total)
 
 
 def _merge_lcov(base: Path, extra: Path) -> None:

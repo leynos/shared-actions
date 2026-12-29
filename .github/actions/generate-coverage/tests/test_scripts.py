@@ -3908,3 +3908,45 @@ def test_run_python_integration_child_resolves_through_the_coverage_environment(
         "the coverage interpreter's child could not resolve an executable from "
         "the coverage environment's scripts directory"
     )
+
+
+@pytest.mark.parametrize(
+    ("document", "expected"),
+    [
+        ("<coverage lines-covered='0' lines-valid='0'/>", "0.00"),
+        ("<coverage lines-covered='1' lines-valid='32'/>", "3.13"),
+        (
+            (
+                "<coverage lines-covered='0' lines-valid='1'>"
+                "<class><lines><line hits='2'/></lines></class></coverage>"
+            ),
+            "100.00",
+        ),
+        ("", None),
+        ("<coverage>", None),
+        ("<coverage/>", None),
+        ("<other lines-covered='0' lines-valid='0'/>", None),
+        ("<coverage lines-covered='1' lines-valid='0'/>", None),
+        ("<coverage lines-covered='-1' lines-valid='1'/>", None),
+        ("<coverage lines-covered='1.5' lines-valid='2'/>", None),
+        ("<coverage><class><lines><line/></lines></class></coverage>", None),
+    ],
+)
+def test_cobertura_consumers_agree(
+    tmp_path: Path,
+    run_python_module: ModuleType,
+    run_rust_module: ModuleType,
+    document: str,
+    expected: str | None,
+) -> None:
+    """Both actions honour detail, reject malformed data and round half up."""
+    report = tmp_path / "report.xml"
+    report.write_text(document)
+    for consumer in (run_python_module, run_rust_module):
+        read = consumer.get_line_coverage_percent_from_cobertura
+        if expected is None:
+            with pytest.raises(consumer.typer.Exit) as error:
+                read(report)
+            assert _exit_code(error.value) == 1
+        else:
+            assert read(report) == expected

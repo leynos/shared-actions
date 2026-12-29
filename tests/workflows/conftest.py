@@ -718,20 +718,27 @@ def _artifact_server_port(environ: cabc.Mapping[str, str]) -> str:
 
 
 def _action_cache_args(environ: cabc.Mapping[str, str]) -> list[str]:
-    """Return act's ``--action-cache-path`` flag for the xdist worker in *environ*.
+    """Isolate downloaded actions and installed tools for each xdist worker.
 
     act clones each action into one cache directory and removes stale files
     from it while it prepares a run, so two act processes sharing the default
     directory can delete files the other is about to execute (observed in CI as
     ``remove .../dist/restore/index.js: no such file or directory``). Each xdist
-    worker therefore gets a cache directory of its own. Outside xdist act's
-    default is kept.
+    worker therefore gets a cache directory of its own. act also mounts
+    act-toolcache into every job. Keep tools such as uv on the container's
+    own filesystem so installation cannot overwrite another job's executable.
+    Outside xdist keep act's defaults.
     """
     worker = environ.get("PYTEST_XDIST_WORKER", "")
     if _XDIST_WORKER_PATTERN.fullmatch(worker) is None:
         return []
     base = Path(environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    return ["--action-cache-path", str(base / f"act-{worker}")]
+    return [
+        "--action-cache-path",
+        str(base / f"act-{worker}"),
+        "--env",
+        f"RUNNER_TOOL_CACHE=/tmp/act-tools-{worker}",
+    ]
 
 
 def _build_act_args(invocation: ActInvocation) -> list[str]:

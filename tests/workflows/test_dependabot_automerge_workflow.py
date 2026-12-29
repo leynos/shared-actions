@@ -62,3 +62,19 @@ def test_automerge_can_reach_no_environment_or_other_secret() -> None:
         assert "environment" not in job, f"{name} declares an environment"
         # A called workflow could declare one where this test cannot see it.
         assert "uses" not in job, f"{name} calls another workflow"
+
+
+def test_caller_supplies_a_number_for_both_triggers() -> None:
+    """Only decode dispatch text when the event lacks a numeric PR number."""
+    caller_path = AUTOMERGE_WORKFLOW.with_name("dependabot-automerge-caller.yml")
+    caller = yaml.safe_load(caller_path.read_text(encoding="utf-8"))
+    reusable = yaml.safe_load(AUTOMERGE_WORKFLOW.read_text(encoding="utf-8"))
+    key = "pull-request-number"
+    dispatch = caller[True]["workflow_dispatch"]["inputs"][key]
+    assert dispatch["required"]
+    assert dispatch["type"] == "number"
+    assert reusable[True]["workflow_call"]["inputs"][key]["type"] == "number"
+    assert caller["jobs"]["automerge"]["with"][key] == (
+        "${{ github.event.pull_request.number || "
+        "fromJSON(github.event.inputs.pull-request-number) }}"
+    )

@@ -177,7 +177,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || github.actor == 'dependabot[bot]' }}
     uses: leynos/shared-actions/.github/workflows/dependabot-automerge.yml@9d4c046f2788decc264847622b830e2a4d35b91f
     with:
-      pull-request-number: ${{ inputs.pull-request-number || github.event.pull_request.number }}
+      pull-request-number: ${{ github.event.pull_request.number || fromJSON(github.event.inputs.pull-request-number) }}
 ```
 
 ## Inputs
@@ -188,12 +188,11 @@ jobs:
   `rebase`.
 - `dry-run` (boolean, default: `false`): if `true`, no API calls are made; the
   workflow logs the decision and exits.
-- `pull-request-number` (number, recommended): the pull request number. When
-  calling this workflow via `workflow_call`, the event context is the caller's
-  `workflow_call` payload, not the original `pull_request` event. Pass
-  `${{ github.event.pull_request.number }}` explicitly to ensure the PR number
-  is available. The fallback to event parsing is only reliable for direct
-  `pull_request` triggers.
+- `pull-request-number` (number, recommended): the pull request number. Pass
+  the event's numeric pull request number first. For manual dispatch, convert
+  the required text value in `github.event.inputs` with `fromJSON` as shown
+  above. Existing callers must update their `with` expression because GitHub
+  checks the input type before starting the reusable workflow.
 - `repository` (string, optional): override the `owner/repo` when the event
   payload or `GITHUB_REPOSITORY` are unavailable.
 

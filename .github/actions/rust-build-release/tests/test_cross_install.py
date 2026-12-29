@@ -306,9 +306,9 @@ def test_windows_archive_availability(
         assert not harness.calls
     else:
         cross_module.ensure_cross("0.2.5")
-        assert harness.calls == [
-            ["cargo", "install", "cross", "--locked", "--version", "0.2.5"]
-        ]
+        (install,) = harness.calls
+        assert install[0] in {"cargo", "cargo.exe"}
+        assert install[1:] == ["install", "cross", "--locked", "--version", "0.2.5"]
         assert "Falling back to locked Cargo installation" in capsys.readouterr().err
 
 

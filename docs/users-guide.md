@@ -75,8 +75,8 @@ running `setup-rust` and omit the `toolchain` input. The action then uses
 `rust-toolchain.toml` or `rust-toolchain` without setting a directory override.
 If neither file exists, it installs stable.
 
-An explicit `toolchain` sets a rustup directory override for the checkout.
-For example, passing `toolchain: stable` makes subsequent plain `cargo check`
+An explicit `toolchain` sets a rustup directory override for the checkout. For
+example, passing `toolchain: stable` makes subsequent plain `cargo check`
 commands use stable even when `rust-toolchain.toml` pins `1.93.0`. Use that
 input when a job intentionally tests a different compiler.
 

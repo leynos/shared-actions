@@ -236,6 +236,13 @@ typecheck: .venv ## Run static type checking with Ty
 		--extra-search-path . \
 		--extra-search-path .github/actions/macos-package/scripts \
 		.github/actions/macos-package/scripts
+	$(UV) run ty check --python .venv \
+		--extra-search-path . \
+		--extra-search-path workflow_scripts \
+		--extra-search-path workflow_scripts/tests \
+		--baseline workflow_scripts/ty-baseline-2026-12-29.json \
+		workflow_scripts
+
 fmt: ## Format Python files and auto-fix selected lint rules
 	$(UV) tool run ruff format
 	$(UV) tool run ruff check --select $(RUFF_FIX_RULES) --fix

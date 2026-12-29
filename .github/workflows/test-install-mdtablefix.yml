@@ -49,6 +49,26 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify the unzip shim with Windows bsdtar
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shim="$PWD/.github/scripts/unzip_shim.sh"
+          cd "$(mktemp -d)"
+          printf '%s' 'shim probe' > probe.txt
+          powershell.exe -NoProfile -Command 'Compress-Archive -Path probe.txt -DestinationPath probe.zip -ErrorAction Stop'
+          rm probe.txt
+          # Keep only cygpath available, so neither unzip nor the Python
+          # fallback can satisfy this check on a fully provisioned image.
+          cygpath() { /usr/bin/cygpath.exe "$@"; }
+          (
+            export PATH="$PWD"
+            # shellcheck source=.github/scripts/unzip_shim.sh
+            source "$shim" probe.zip
+          )
+          test "$(cat probe.txt)" = 'shim probe'
+
       - name: Install mdtablefix
         uses: ./.github/actions/install-mdtablefix
         with:

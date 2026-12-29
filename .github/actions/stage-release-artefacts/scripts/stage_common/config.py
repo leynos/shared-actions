@@ -176,7 +176,7 @@ def load_config(
         f"targets.{target_key}",
         config_file,
     )
-    algorithm = _validate_checksum(common.get("checksum_algorithm"))
+    algorithm = _validate_checksum(common.get("checksum_algorithm", "sha256"))
     binstall = _make_binstall_config(common, target_cfg, config_file)
     bin_name = common.get("bin_name") or binstall.bin_name
     if not bin_name:
@@ -230,12 +230,17 @@ def _extract_sections(
     return common, target_cfg
 
 
-def _validate_checksum(name: str | None) -> str:
-    """Validate and normalize checksum algorithm name."""
-    algorithm = (name or "sha256").lower()
-    supported = {item.lower() for item in hashlib.algorithms_available}
-    if algorithm not in supported:
-        msg = f"Unsupported checksum algorithm: {algorithm}"
+def _validate_checksum(name: object) -> str:
+    """Require a hash that can produce a sidecar without a length argument."""
+    msg = "common.checksum_algorithm must name a supported fixed-length hash"
+    if not isinstance(name, str) or not name:
+        raise StageError(msg)
+    algorithm = name.lower()
+    try:
+        digest = hashlib.new(algorithm)
+    except ValueError as exc:
+        raise StageError(msg) from exc
+    if not digest.digest_size:
         raise StageError(msg)
     return algorithm
 

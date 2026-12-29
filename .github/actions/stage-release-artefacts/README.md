@@ -61,6 +61,11 @@ glob patterns, template variables, and optional artefacts.
 
 ## Configuration File Format
 
+The optional `common.checksum_algorithm` defaults to `"sha256"`. Supply a
+string naming a fixed-length hash available through Python’s `hashlib`, such as
+`"sha512"`. Variable-length hashes such as SHAKE require an output length and
+fail configuration validation before staging.
+
 The staging configuration is a TOML file with `[common]` and `[targets.*]`
 sections:
 

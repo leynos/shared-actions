@@ -5,6 +5,8 @@ this file.
 
 ## Unreleased
 
+- Isolate restored archives from earlier runner files before saving them.
+
 - Add Kani snapshot support: a consumer holding `tools/kani/snapshot.toml`
   installs Kani through `prover-tools kani snapshot install` and `check` (inputs
   `kani-snapshot` and `github-token`; outputs `kani-snapshot` and

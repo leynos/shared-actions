@@ -45,7 +45,7 @@ def test_verus_brings_z3_and_every_key_names_its_components(repo: Path) -> None:
 
     assert outputs["tools"] == "kani verus z3", "verus implies z3"
     assert outputs["kani-key"] == (
-        f"prover-tools-v1-Linux-X64-Hosted-ubuntu2404-kani-0.67.0-{SHA[:12]}"
+        f"prover-tools-v2-Linux-X64-Hosted-ubuntu2404-kani-0.67.0-{SHA[:12]}"
     )
     assert outputs["verus-key"].endswith(f"-verus-0.2026.09.06.8dea4a2-{SHA[:12]}")
     assert outputs["z3-key"].endswith(f"-z3-pinned-{SHA[:12]}"), (
@@ -129,23 +129,40 @@ def test_a_version_that_could_escape_the_key_is_refused(repo: Path) -> None:
         prover_plan.plan(_request(repo))
 
 
+@pytest.mark.parametrize("cache", ["true", "false"])
 def test_the_command_writes_github_output(
-    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cache: str
 ) -> None:
     """The entry point appends key=value lines to the runner's output file."""
     target = tmp_path / "out.txt"
     monkeypatch.setenv("GITHUB_OUTPUT", str(target))
 
+    root = tmp_path / "c"
+    for tool in ("kani", "z3"):
+        directory = root / tool
+        directory.mkdir(parents=True)
+        (directory / ".unrelated").write_text(tool, encoding="utf-8")
+
     status = prover_plan.main(
         [
             "--tools", "z3", "--sha", SHA, "--repo-root", str(repo),
             "--runner-image", "ubuntu2404", "--lane", "Linux-X64-Hosted",
-            "--cache-root", str(tmp_path / "c"),
+            "--cache-root", str(root), "--cache", cache,
         ]
     )  # fmt: skip
 
     assert status == 0, "a valid plan succeeds"
-    assert "z3=true" in target.read_text(encoding="utf-8").splitlines()
+    outputs = dict(
+        line.split("=", 1) for line in target.read_text("utf-8").splitlines()
+    )
+    assert outputs["z3"] == "true"
+    restore = Path(outputs["z3-cache-dir"])
+    if cache == "true":
+        assert not list(restore.iterdir()), "a restore must start empty"
+    else:
+        assert (restore / ".unrelated").is_file(), "local reuse must remain possible"
+    assert (root / "kani" / ".unrelated").is_file(), "unselected tools stay untouched"
+    assert len(list(root.rglob(".unrelated"))) == 2, "never delete caller files"
 
 
 def test_relative_install_directories_resolve_against_the_repository(

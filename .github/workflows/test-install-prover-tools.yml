@@ -74,8 +74,8 @@ jobs:
         with:
           tools: z3
           repo-root: ${{ env.CONSUMER }}
-          # A key no earlier run can have saved, so the cache restore misses
-          # and cannot overwrite the poisoned archive before the tool reads it.
+          # Exercise the local archive without replacing it during restore.
+          cache: 'false'
           runner-image: poisoned-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Assert the archive was re-verified and replaced

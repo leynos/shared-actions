@@ -103,10 +103,15 @@ directory.
 
 ## Cache
 
+With caching enabled, the action moves any earlier per-tool directory aside
+under the runner temporary directory before restoring into an empty path. This
+keeps unrelated files out of new archives. The v2 keys exclude older archives.
+With `cache: false`, the tool still checks and reuses local downloads.
+
 One entry per tool holds its verified archives:
 
 ```text
-prover-tools-v1-<os>-<arch>-<environment>-<runner-image>-<tool>-<version>-<sha12>
+prover-tools-v2-<os>-<arch>-<environment>-<runner-image>-<tool>-<version>-<sha12>
 ```
 
 `<version>` is the consumer's `tools/<tool>/VERSION`; Z3 has none, so the

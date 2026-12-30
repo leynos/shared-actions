@@ -171,6 +171,7 @@ def describe(
     """Return the fields a resolved entry publishes to the calling step."""
     binary = str(entry.get("binary", entry["name"]))
     version_args = entry.get("version-args", [])
+    lead = entry.get("version-lead", binary)
     return {
         "status": "ok",
         "triple": target["triple"],
@@ -193,7 +194,7 @@ def describe(
         # A tool whose output shape is not "<name> <version>" and carries no
         # lead is a manifest defect, not a substring that happens to be
         # accepted: it would fail verification on a runner and nowhere else.
-        "expected_version": f"{entry.get('version-lead', binary)} {entry['version']}",
+        "expected_version": f"{lead} {entry['version']}".lstrip(),
     }
 
 

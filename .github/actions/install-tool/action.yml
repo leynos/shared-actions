@@ -119,9 +119,11 @@ runs:
         TOOL_BINARY: ${{ steps.resolve.outputs.binary }}
         VERSION_ARGS: ${{ steps.resolve.outputs.version-args }}
         VERSION_CHECK: ${{ steps.resolve.outputs.version-check }}
+        VERSION_SCRIPT: ${{ github.action_path }}/scripts/version_matches.sh
         EXPECTED_VERSION: ${{ steps.resolve.outputs.expected-version }}
       run: |
         set -euo pipefail
+        source "$VERSION_SCRIPT"
         emit_metric() {
           echo "metric $1"
           if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
@@ -174,7 +176,7 @@ runs:
             # outcome so the series does not claim a verified hit.
             cache=hit-unverified
           elif reported="$("$target" $VERSION_ARGS 2>&1)" &&
-            [[ "$reported" == *"$EXPECTED_VERSION"* ]]; then
+            version_matches "$reported" "$EXPECTED_VERSION"; then
             cache=hit
           else
             cache=stale
@@ -254,9 +256,11 @@ runs:
         UNZIP_SCRIPT: ${{ github.action_path }}/scripts/extract_zip.py
         VERSION_ARGS: ${{ steps.resolve.outputs.version-args }}
         VERSION_CHECK: ${{ steps.resolve.outputs.version-check }}
+        VERSION_SCRIPT: ${{ github.action_path }}/scripts/version_matches.sh
         EXPECTED_VERSION: ${{ steps.resolve.outputs.expected-version }}
       run: |
         set -euo pipefail
+        source "$VERSION_SCRIPT"
         emit_metric() {
           echo "metric $1"
           if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
@@ -337,7 +341,7 @@ runs:
         if [[ "$VERSION_CHECK" == true ]]; then
           chmod 0755 "$source_path"
           if ! staged="$("$source_path" $VERSION_ARGS 2>&1)" ||
-            [[ "$staged" != *"$EXPECTED_VERSION"* ]]; then
+            ! version_matches "$staged" "$EXPECTED_VERSION"; then
             emit_metric "install-tool.install=probe-failed"
             echo "::error title=install-tool::the extracted ${MEMBER} reported ${staged:-nothing}, expected ${EXPECTED_VERSION}; ${TARGET_PATH} is unchanged" >&2
             exit 1
@@ -366,10 +370,12 @@ runs:
         TARGET_PATH: ${{ steps.probe.outputs.posix-path }}
         VERSION_ARGS: ${{ steps.resolve.outputs.version-args }}
         VERSION_CHECK: ${{ steps.resolve.outputs.version-check }}
+        VERSION_SCRIPT: ${{ github.action_path }}/scripts/version_matches.sh
         EXPECTED_VERSION: ${{ steps.resolve.outputs.expected-version }}
         CACHE_HIT: ${{ steps.probe.outputs.cache-hit }}
       run: |
         set -euo pipefail
+        source "$VERSION_SCRIPT"
         emit_metric() {
           echo "metric $1"
           if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
@@ -384,7 +390,7 @@ runs:
         if [[ "$VERSION_CHECK" != true ]]; then
           emit_metric "install-tool.verify=unsupported"
         elif reported="$("$TARGET_PATH" $VERSION_ARGS 2>&1)" &&
-          [[ "$reported" == *"$EXPECTED_VERSION"* ]]; then
+          version_matches "$reported" "$EXPECTED_VERSION"; then
           emit_metric "install-tool.verify=ok"
         else
           emit_metric "install-tool.verify=mismatch"

@@ -53,6 +53,11 @@ callers' own steps and is tracked separately.
 
 ## Usage
 
+For a workspace at `rust/Cargo.toml`, set `root-dir: rust` and
+`paths: rust/src/,rust/crates/`. Paths and extra crate directories remain
+relative to the repository. Full runs shard the selected workspace. Scheduled
+runs pass changed files relative to that workspace to cargo-mutants.
+
 ```yaml
 name: Mutation testing
 
@@ -85,6 +90,7 @@ jobs:
 
 | Input                   | Default                   | Purpose                                                                                                                                                                                                                 |
 | ----------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `root-dir`              | `.`                       | Primary workspace directory relative to the repository.                                                                                                                                                                 |
 | `paths`                 | `src/,examples/,benches/` | Path prefixes belonging to the root target.                                                                                                                                                                             |
 | `extra-crate-dirs`      | (empty)                   | Non-workspace crate directories mutated as separate targets.                                                                                                                                                            |
 | `exclude-globs`         | (empty)                   | Comma-separated `--exclude` globs.                                                                                                                                                                                      |

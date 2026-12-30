@@ -135,6 +135,8 @@ class DetectionConfig:
         them; large scoped runs fan out up to this many).
     base_ref : str
         Reference whose history is inspected.
+    root_dir : str
+        Repository-relative directory of the primary Cargo workspace.
     """
 
     window_hours: int = 25
@@ -143,6 +145,7 @@ class DetectionConfig:
     pathspec: str = "*.rs"
     shard_count: int = 6
     base_ref: str = "origin/main"
+    root_dir: str = "."
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -294,7 +297,9 @@ def bucket_files(
         )
         if extra is not None:
             buckets.setdefault(extra, []).append(name)
-        elif any(_is_under(name, prefix) for prefix in config.paths):
+        elif _is_under(name, config.root_dir) and any(
+            _is_under(name, prefix) for prefix in config.paths
+        ):
             buckets.setdefault(".", []).append(name)
     return buckets
 
@@ -320,7 +325,7 @@ def full_run_matrix(config: DetectionConfig) -> list[MatrixEntry]:
     """
     entries = [
         MatrixEntry(
-            dir=".",
+            dir=config.root_dir,
             slug="root",
             files="",
             shard=shard,
@@ -381,7 +386,7 @@ def scoped_shard_count(file_count: int, shard_count: int) -> int:
 
 
 def scoped_run_matrix(
-    buckets: dict[str, list[str]], *, shard_count: int = 1
+    buckets: dict[str, list[str]], *, shard_count: int = 1, root_dir: str = "."
 ) -> list[MatrixEntry]:
     """Build the matrix for a scoped (scheduled) run.
 
@@ -396,13 +401,14 @@ def scoped_run_matrix(
     ordered = sorted(buckets.items(), key=_root_first_key)  # pragma: no mutate
     entries: list[MatrixEntry] = []
     for target_dir, files in ordered:
-        relative = _relative_files(target_dir, files)
+        directory = root_dir if target_dir == "." else target_dir
+        relative = _relative_files(directory, files)
         shard_total = (
             scoped_shard_count(len(files), shard_count) if target_dir == "." else 1
         )
         entries.extend(
             MatrixEntry(
-                dir=target_dir,
+                dir=directory,
                 slug=_slug_for(target_dir),
                 files=relative,
                 shard=shard,
@@ -483,7 +489,9 @@ def detect(event_name: str, config: DetectionConfig) -> Detection:
     # baseline, enumerate nothing, and now fail for it.
     buckets = bucket_files(mutable, config)
     return Detection(
-        scoped_run_matrix(buckets, shard_count=config.shard_count),
+        scoped_run_matrix(
+            buckets, shard_count=config.shard_count, root_dir=config.root_dir
+        ),
         buckets,
         nothing_to_mutate=bool(changed) and not mutable,
     )
@@ -522,6 +530,7 @@ def main(
     extra_crate_dirs: typ.Annotated[
         str, Parameter(env_var="INPUT_EXTRA_CRATE_DIRS")
     ] = "",
+    root_dir: typ.Annotated[str, Parameter(env_var="INPUT_ROOT_DIR")] = ".",
     pathspec: typ.Annotated[str, Parameter(env_var="INPUT_PATHSPEC")] = "*.rs",
     shard_count: typ.Annotated[int, Parameter(env_var="INPUT_SHARD_COUNT")] = 6,
     base_ref: typ.Annotated[str, Parameter(env_var="INPUT_BASE_REF")] = "origin/main",
@@ -544,6 +553,8 @@ def main(
         Maximum shards for the root target (full and large scoped runs).
     base_ref : str
         Reference whose history is inspected.
+    root_dir : str
+        Repository-relative directory of the primary Cargo workspace.
 
     Raises
     ------
@@ -560,7 +571,20 @@ def main(
     if shard_count <= 0:
         fail(f"shard-count must be positive, got {shard_count}")
 
+    root = PurePosixPath(root_dir)
+    if (
+        not root_dir.strip()
+        or root.is_absolute()
+        or ".." in root.parts
+        or any(char in root_dir for char in "\\*?[]\r\n")
+        or not Path(root).resolve().is_relative_to(Path.cwd())
+    ):
+        fail("root-dir must be a literal directory inside the repository")
+    if any(root == PurePosixPath(extra) for extra in split_csv(extra_crate_dirs)):
+        fail("root-dir must not also be an extra crate")
+
     config = DetectionConfig(
+        root_dir=str(root),
         window_hours=window_hours,
         paths=split_csv(paths),
         extra_crate_dirs=split_csv(extra_crate_dirs),

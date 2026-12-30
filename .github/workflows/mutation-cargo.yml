@@ -8,6 +8,10 @@ on:
           Comma-separated path prefixes belonging to the root target.
         type: string
         default: "src/,examples/,benches/"
+      root-dir:
+        description: Repository-relative directory containing the root Cargo.toml.
+        type: string
+        default: "."
       extra-crate-dirs:
         description: >-
           Comma-separated directories of crates outside the root
@@ -246,6 +250,7 @@ jobs:
         env:
           INPUT_EVENT_NAME: ${{ github.event_name }}
           INPUT_WINDOW_HOURS: ${{ inputs.window-hours }}
+          INPUT_ROOT_DIR: ${{ inputs.root-dir }}
           INPUT_PATHS: ${{ inputs.paths }}
           INPUT_EXTRA_CRATE_DIRS: ${{ inputs.extra-crate-dirs }}
           INPUT_PATHSPEC: "*.rs"

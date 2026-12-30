@@ -54,7 +54,7 @@ def test_unclaimed_files_force_execution(first: bytes, second: bytes) -> None:
 
 
 @pytest.mark.parametrize(
-    ("exact", "record", "expected"),
+    "case",
     [
         ("true", "green 41 1", "reuse"),
         ("false", "green 41 1", "run"),
@@ -66,11 +66,10 @@ def test_unclaimed_files_force_execution(first: bytes, second: bytes) -> None:
 def test_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    exact: str,
-    record: str,
-    expected: str,
+    case: tuple[str, str, str],
 ) -> None:
     """Replay the distributed adapter from outside the action directory."""
+    exact, record, expected = case
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "report"])
     key = "a" * 64

@@ -11,6 +11,39 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 
+def _valid_patterns(patterns: object) -> bool:
+    """Require a non-empty list of non-empty shell patterns."""
+    if not isinstance(patterns, list) or not patterns:
+        return False
+    return all(isinstance(pattern, str) and pattern for pattern in patterns)
+
+
+def _lane_rules(manifest: str, lane: str) -> dict[str, list[str]] | None:
+    """Accept a manifest only when all lanes declare valid patterns."""
+    rules = json.loads(manifest)
+    if not isinstance(rules, dict) or lane not in rules:
+        return None
+    if not all(_valid_patterns(paths) for paths in rules.values()):
+        return None
+    return rules
+
+
+def _entry_applies(entry: bytes, rules: dict[str, list[str]], lane: str) -> bool | None:
+    """Return lane membership, or no decision for an unclaimed path."""
+    _, _, raw = entry.partition(b"\t")
+    if not raw:
+        return None
+    path = os.fsdecode(raw)
+    owners = {
+        name
+        for name, patterns in rules.items()
+        if any(fnmatchcase(path, pattern) for pattern in patterns)
+    }
+    if not owners:
+        return None
+    return bool(owners.intersection({lane, "*"})) or path.startswith(".github/")
+
+
 def fingerprint(tree: bytes, manifest: str, lane: str, definition: str) -> str | None:
     """Hash Git entries for one lane, declining reuse on incomplete coverage.
 
@@ -30,32 +63,21 @@ def fingerprint(tree: bytes, manifest: str, lane: str, definition: str) -> str |
     str or None
         Digest or no candidate when any entry is unclaimed.
     """
-    rules = json.loads(manifest)
-    if not isinstance(rules, dict) or lane not in rules or not definition.strip():
+    rules = _lane_rules(manifest, lane)
+    if rules is None or not definition.strip():
         return None
-    if not all(
-        isinstance(paths, list)
-        and paths
-        and all(isinstance(p, str) and p for p in paths)
-        for paths in rules.values()
-    ):
+    if not tree.endswith(b"\0"):
         return None
     digest = hashlib.sha256(json.dumps([manifest, lane, definition]).encode())
     selected = False
     for entry in tree.removesuffix(b"\0").split(b"\0"):
-        _, _, raw = entry.partition(b"\t")
-        path = os.fsdecode(raw)
-        owners = {
-            name
-            for name, patterns in rules.items()
-            if any(fnmatchcase(path, pattern) for pattern in patterns)
-        }
-        if not raw or not owners:
+        applies = _entry_applies(entry, rules, lane)
+        if applies is None:
             return None
-        if lane in owners or "*" in owners or path.startswith(".github/"):
+        if applies:
             digest.update(b"\0" + entry)
             selected = True
-    return digest.hexdigest() if selected and tree.endswith(b"\0") else None
+    return digest.hexdigest() if selected else None
 
 
 def _key() -> None:
@@ -86,7 +108,9 @@ def _key() -> None:
         )
     except json.JSONDecodeError:
         key = None
-    if key and env["LANE_DEFINITION"].strip() and env["LANE"].strip():
+    if not key:
+        return
+    if env["LANE_DEFINITION"].strip() and env["LANE"].strip():
         with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
             print(f"key={key}", file=output)
 
@@ -98,7 +122,8 @@ def _report() -> None:
     receipt = Path(env["RECEIPT"])
     decision = "run"
     detail = "No matching green receipt."
-    if key and env["EXACT"] == "true" and receipt.is_file():
+    exact_hit = key and env["EXACT"] == "true"
+    if exact_hit and receipt.is_file():
         value = receipt.read_bytes()
         match = re.fullmatch(rb"([0-9a-f]{64}) green ([0-9]+) 1", value)
         if match and match[1].decode() == key:

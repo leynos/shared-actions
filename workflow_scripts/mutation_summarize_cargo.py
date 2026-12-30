@@ -47,19 +47,17 @@ from pathlib import Path
 from cyclopts import App, Parameter
 
 if __package__:
-    from .mutation_cargo_evidence import reconcile_reports
+    from .mutation_cargo_evidence import COUNTED_SUMMARIES, reconcile_reports
     from .mutation_provenance import provenance
     from .output import emit, fail
 else:
-    from mutation_cargo_evidence import reconcile_reports
+    from mutation_cargo_evidence import COUNTED_SUMMARIES, reconcile_reports
     from mutation_provenance import provenance
     from output import emit, fail  # type: ignore[import-not-found,no-redef]
 
 app = App()
 
 ARTEFACT_NAME_PATTERN = re.compile(r"^mutation-report-(?P<slug>.+)-(?P<shard>\d+)$")
-
-_COUNTED_SUMMARIES = ("CaughtMutant", "MissedMutant", "Timeout", "Unviable")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -124,7 +122,7 @@ def parse_outcomes(
     tuple[dict[str, int], list[SurvivingMutant]]
         Counts keyed by summary name, and the surviving mutants.
     """
-    counts = dict.fromkeys(_COUNTED_SUMMARIES, 0)
+    counts = dict.fromkeys(COUNTED_SUMMARIES, 0)
     survivors: list[SurvivingMutant] = []
     outcomes = payload.get("outcomes")
     if not isinstance(outcomes, list):
@@ -198,7 +196,7 @@ def collect_reports(report_root: Path) -> list[TargetReport]:
             counts, survivors = parse_outcomes(payload)
         slug = match["slug"]
         totals, all_survivors = merged.setdefault(
-            slug, (dict.fromkeys(_COUNTED_SUMMARIES, 0), [])
+            slug, (dict.fromkeys(COUNTED_SUMMARIES, 0), [])
         )
         for key, value in counts.items():
             totals[key] += value
@@ -389,6 +387,28 @@ def _report_empty_run(*, allowed: bool) -> bool:
     return False
 
 
+def _publish_completeness(root: Path, summary_env: str) -> None:
+    """Check all requested shards and record whether any timed out."""
+    try:
+        evidence = reconcile_reports(
+            root,
+            os.environ["INPUT_EXPECTED_MATRIX"],
+            os.environ["INPUT_TOOL_VERSION"],
+            provenance=provenance(),
+        )
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        fail(f"Invalid mutation evidence: {error}")
+    incomplete = any(
+        status == "Timeout"
+        for shard in evidence.values()
+        for _, status in shard.outcomes
+    )
+    status = "partial" if incomplete else "complete"
+    emit("mutation_execution_status", status)
+    with Path(summary_env).open("a", encoding="utf-8") as handle:
+        handle.write(f"\nExecution evidence: {status}.\n")
+
+
 @app.default
 def main(
     *,
@@ -430,25 +450,7 @@ def main(
         {report.slug: report.missed for report in reports},
     )
     if "INPUT_EXPECTED_MATRIX" in os.environ:
-        try:
-            evidence = reconcile_reports(
-                root,
-                os.environ["INPUT_EXPECTED_MATRIX"],
-                os.environ["INPUT_TOOL_VERSION"],
-                provenance=provenance(),
-                allowed=frozenset(_COUNTED_SUMMARIES),
-            )
-        except (KeyError, OSError, TypeError, ValueError) as error:
-            fail(f"Invalid mutation evidence: {error}")
-        incomplete = any(
-            status == "Timeout"
-            for shard in evidence.values()
-            for _, status in shard.outcomes
-        )
-        status = "partial" if incomplete else "complete"
-        emit("mutation_execution_status", status)
-        with Path(summary_env).open("a", encoding="utf-8") as handle:
-            handle.write(f"\nExecution evidence: {status}.\n")
+        _publish_completeness(root, summary_env)
     # After the summary is written, deliberately: an operator reading a
     # failed job still gets the table that says what did run.
     if not check_the_run_was_not_empty(

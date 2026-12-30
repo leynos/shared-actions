@@ -39,10 +39,11 @@ class ExecutionEvidence:
         """
         expected = set(self.expected_ids)
         actual = dict(self.outcomes)
-        if len(expected) != len(self.expected_ids) or len(actual) != len(self.outcomes):
+        sizes = len(self.expected_ids), len(self.outcomes)
+        if (len(expected), len(actual)) != sizes:
             msg = "duplicate inventory or outcome identifier"
             raise ValueError(msg)
-        if not all(name.strip() for name in expected) or expected != actual.keys():
+        if not all(map(str.strip, expected)) or expected != actual.keys():
             msg = "outcomes do not match the discovered inventory"
             raise ValueError(msg)
         if not set(actual.values()) <= allowed:

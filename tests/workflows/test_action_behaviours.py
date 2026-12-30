@@ -414,6 +414,10 @@ def test_simple_workflow_validation(
         artefact_dir=artefact_dir,
     )
 
+    if test_case.workflow == "test-install-whitaker.yml":
+        assert "Whitaker rolling assets::target=" not in logs, (
+            "act must not depend on anonymous rolling release API requests"
+        )
     _assert_log_patterns(logs, test_case.expected_patterns, flags=re.IGNORECASE)
     if test_case.job == "install-whitaker":
         assert "DF12_ACTION_V1 install-whitaker cache=" not in logs

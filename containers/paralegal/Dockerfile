@@ -24,6 +24,12 @@ RUN git init . && \
     grep -Fx 4f8e7587eef0a22e20fc669bc5a182d10c7e38fc /opt/revision && \
     echo 'd141c1b03dc759342e399392f203d84d63a59d7a24267ed4eeb617189193a69b  Cargo.lock' > /opt/lock.sha256 && \
     sha256sum -c /opt/lock.sha256 && cargo fetch --locked
+# The fork's Linux linker helper constructs this Rustup path unconditionally.
+ENV RUSTUP_HOME=/rustup
+ENV RUSTUP_TOOLCHAIN=nightly-2026-04-20-x86_64-unknown-linux-gnu
+RUN mkdir -p "$RUSTUP_HOME/toolchains" && \
+    ln -s "$PARALEGAL_SYSROOT" "$RUSTUP_HOME/toolchains/$RUSTUP_TOOLCHAIN" && \
+    test "$(realpath -e "$RUSTUP_HOME/toolchains/$RUSTUP_TOOLCHAIN/lib")" = /opt/toolchain/lib
 RUN --network=none cargo build --release --locked --offline -j 4 \
         -p cargo-paralegal-flow -p paralegal-flow && \
     mkdir /opt/bin && \

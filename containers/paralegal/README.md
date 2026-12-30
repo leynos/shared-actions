@@ -39,8 +39,11 @@ unanalysed. The diagnostic has no build or analysis command.
 The [recipe](Dockerfile) targets Linux amd64. Registry inspection verified the
 platform and manifest digest of the Bookworm buildpack base. The builder checks
 the [fork revision][fork] and its Cargo.lock checksum, fetches locked
-dependencies including the Git revision, then builds offline. The runtime
-inherits the same base and copies only the installed prefix from the builder.
+dependencies including the Git revision, then builds offline. The fork's Linux
+linker helper expects a Rustup layout. A builder-only link beneath
+`/rustup/toolchains` resolves to the verified `/opt/toolchain` prefix. The
+runtime inherits the same base and copies only the installed prefix from the
+builder.
 
 The [component hashes](nightly.sha256) come from the [dated manifest][nightly]
 with SHA-256

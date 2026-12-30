@@ -145,3 +145,24 @@ def test_candidate_pins(filename: str, instruction: str) -> None:
     lines = (_IMAGE / filename).read_text().splitlines()
     commands = {line.strip().removesuffix(" \\") for line in lines}
     assert instruction in commands, f"missing pin check in {filename}: {instruction}"
+
+
+def test_builder_linker_layout() -> None:
+    """Require the Linux linker's Rustup view before the offline build."""
+    recipe = (_IMAGE / "Dockerfile").read_text()
+    base, stages = recipe.split("\nFROM base AS builder\n")
+    builder, runtime = stages.split("\nFROM base\n")
+    setup, _ = builder.split("\nRUN --network=none cargo build ")
+    expected = [
+        "ENV RUSTUP_HOME=/rustup",
+        "ENV RUSTUP_TOOLCHAIN=nightly-2026-04-20-x86_64-unknown-linux-gnu",
+        'RUN mkdir -p "$RUSTUP_HOME/toolchains" &&',
+        'ln -s "$PARALEGAL_SYSROOT" "$RUSTUP_HOME/toolchains/$RUSTUP_TOOLCHAIN" &&',
+        (
+            'test "$(realpath -e "$RUSTUP_HOME/toolchains/$RUSTUP_TOOLCHAIN/lib")"'
+            " = /opt/toolchain/lib"
+        ),
+    ]
+    lines = [line.strip().removesuffix(" \\") for line in setup.splitlines()]
+    assert lines[-len(expected) :] == expected, "missing builder linker setup"
+    assert "RUSTUP_" not in base + runtime, "Rustup layout leaked into runtime"

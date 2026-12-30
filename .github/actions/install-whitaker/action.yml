@@ -2,6 +2,10 @@ name: Install Whitaker
 description: Install the Whitaker Dylint suite with a cached installer
 
 inputs:
+  telemetry:
+    description: Emit a bounded installer outcome to the job log
+    required: false
+    default: "false"
   cargo-home:
     description: Cargo home that stores the cached whitaker-installer binary
     required: false
@@ -915,6 +919,7 @@ runs:
         echo "::notice title=Whitaker rolling assets::target=${target} toolchain=${toolchain}"
 
     - name: Run Whitaker installer
+      id: run-installer
       shell: bash
       env:
         WHITAKER_INSTALLER_PATH: ${{ steps.validate-inputs.outputs.installer-path }}
@@ -1115,3 +1120,36 @@ runs:
             printf '%s\n' "$installer_dir" >> "$GITHUB_PATH"
           fi
         fi
+
+    - name: Report installer outcome
+      if: ${{ always() && inputs.telemetry == 'true' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.cache-whitaker-installer.outputs.cache-hit }}
+        CACHE_OUTCOME: ${{ steps.cache-whitaker-installer.outcome }}
+        NEEDS_INSTALL: ${{ steps.publish-resolution.outputs.needs-install }}
+        VALIDATION: ${{ steps.validate-inputs.outcome }}
+        INSTALLER: ${{ steps.run-installer.outcome }}
+        ACTION_FAILED: ${{ failure() }}
+      run: |
+        case "$CACHE_OUTCOME:$CACHE_HIT" in
+          success:true) cache=hit ;;
+          success:false|success:) cache=miss ;;
+          skipped:*) cache=disabled ;;
+          *) cache=unknown ;;
+        esac
+        case "$NEEDS_INSTALL" in
+          true) route=download ;;
+          false) route=local ;;
+          *) route=unknown ;;
+        esac
+        case "$VALIDATION:$INSTALLER:$ACTION_FAILED" in
+          failure:*) category=input ;;
+          *:failure:*) category=installer ;;
+          *:success:true) category=bootstrap ;;
+          *:success:false) category=none ;;
+          *) category=preparation ;;
+        esac
+        printf 'DF12_ACTION_V1 %s cache=%s path=%s failure=%s\n' \
+          install-whitaker "$cache" "$route" "$category"

@@ -59,6 +59,11 @@ def _step_script(name: str) -> str:
 #: long enough to trip the repository's size gate without making the
 #: assertion any clearer.
 DOCUMENTED_INPUTS: dict[str, dict[str, object]] = {
+    "telemetry": {
+        "description": "Emit a bounded installer outcome to the job log",
+        "required": False,
+        "default": "false",
+    },
     "cargo-home": {
         "description": ("Cargo home that stores the cached whitaker-installer binary"),
         "required": False,
@@ -186,6 +191,7 @@ class TestStepOrdering:
             *BOOTSTRAP_PREPARATION_STEP_NAMES,
             *LIFECYCLE_STEP_NAMES[-2:],
             *BOOTSTRAP_VERIFICATION_STEP_NAMES,
+            "Report installer outcome",
         ]
 
     def test_every_lifecycle_step_uses_bash(self) -> None:

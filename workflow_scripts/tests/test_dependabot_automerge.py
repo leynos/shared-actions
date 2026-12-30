@@ -658,3 +658,25 @@ def test_retries_until_merge_state_known(
     captured = capsys.readouterr()
     assert calls["fetch"] >= 2, "Expected merge state to be refreshed"
     assert "automerge_status=enabled" in captured.out, "Expected enabled status"
+
+
+def test_manual_preview_explains_why_a_number_is_insufficient(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Manual dispatch has no snapshot and preview must stay offline."""
+    event = _write_event(tmp_path, {"inputs": {"pull-request-number": "42"}})
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setattr(dependabot_automerge, "request_graphql", pytest.fail)
+    with pytest.raises(SystemExit) as error:
+        dependabot_automerge.main(
+            github_token=TEST_TOKEN,
+            options=dependabot_automerge.AutomergeOptions(
+                dry_run=True, repository="acme/example", pull_request_number=42
+            ),
+        )
+    assert error.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "workflow_dispatch" in captured.err
+    assert "pull_request data" in captured.err
+    assert "no API calls" in captured.err

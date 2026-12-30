@@ -187,7 +187,9 @@ jobs:
 - `merge-method` (string, default: `squash`): one of `squash`, `merge`,
   `rebase`.
 - `dry-run` (boolean, default: `false`): if `true`, no API calls are made; the
-  workflow logs the decision and exits.
+  workflow logs the decision and exits. Supply a pull request event. Manual
+  dispatch carries no pull request snapshot, so a number alone cannot preview
+  eligibility. The workflow reports this limitation and exits with an error.
 - `pull-request-number` (number, recommended): the pull request number. Pass
   the event's numeric pull request number first. For manual dispatch, convert
   the required text value in `github.event.inputs` with `fromJSON` as shown

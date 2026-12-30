@@ -225,19 +225,17 @@ def test_skip_manpage_discovery_emits_notice(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("other", "default", "expected"),
+    "scenario",
     [(False, False, "example"), (True, True, "second"), (True, False, None)],
 )
 def test_stage_discovers_package_binary(
     tmp_path: Path,
     isolated_rust_env: Path,
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    other: bool,
-    default: bool,
-    expected: str | None,
+    scenario: tuple[bool, bool, str | None],
 ) -> None:
     """Ask Cargo about implicit targets, including ambiguous packages."""
+    other, default, expected = scenario
     bash = _requires_bash()
     monkeypatch.setenv("RUSTUP_HOME", str(isolated_rust_env))
     project = tmp_path / "workspace"

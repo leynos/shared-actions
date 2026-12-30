@@ -1131,7 +1131,9 @@ runs:
         NEEDS_INSTALL: ${{ steps.publish-resolution.outputs.needs-install }}
         VALIDATION: ${{ steps.validate-inputs.outcome }}
         INSTALLER: ${{ steps.run-installer.outcome }}
-        ACTION_FAILED: ${{ failure() }}
+        BOOTSTRAP_FAILED: >-
+          ${{ steps.bootstrap.outcome == 'failure' ||
+              steps.installer-on-path.outcome == 'failure' }}
       run: |
         case "$CACHE_OUTCOME:$CACHE_HIT" in
           success:true) cache=hit ;;
@@ -1144,7 +1146,7 @@ runs:
           false) route=local ;;
           *) route=unknown ;;
         esac
-        case "$VALIDATION:$INSTALLER:$ACTION_FAILED" in
+        case "$VALIDATION:$INSTALLER:$BOOTSTRAP_FAILED" in
           failure:*) category=input ;;
           *:failure:*) category=installer ;;
           *:success:true) category=bootstrap ;;

@@ -33,7 +33,7 @@ def test_bounded_record(route: str, installer: str, failed: str, expected: str) 
             "NEEDS_INSTALL": route,
             "VALIDATION": "success",
             "INSTALLER": installer,
-            "ACTION_FAILED": failed,
+            "BOOTSTRAP_FAILED": failed,
         },
         check=True,
         capture_output=True,

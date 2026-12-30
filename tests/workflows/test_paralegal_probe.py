@@ -85,33 +85,50 @@ echo '{_VERSION}'""",
     return root
 
 
+_RUST = 'echo "librustc_driver.so => $PARALEGAL_SYSROOT/lib/r"'
+_LLVM = 'echo "libLLVM.so => $PARALEGAL_SYSROOT/lib/llvm"'
+
+
 @pytest.mark.parametrize(
-    ("target", "replacement"),
+    ("target", "replacement", "phase"),
     [
-        ("", ""),
-        ("revision", "other"),
-        ("lock.sha256", "other"),
-        ("toolchain/bin/id", "echo 0"),
-        ("toolchain/bin/cargo", "echo stable"),
-        ("toolchain/bin/rustc", "echo /wrong"),
-        ("toolchain/bin/rustc", None),
-        ("toolchain/bin/rustc", 'echo "$PARALEGAL_SYSROOT"'),
-        ("bin/paralegal-flow-impl", None),
-        ("bin/paralegal-flow-impl", "echo mismatch"),
-        ("bin/paralegal-flow-impl", "exit 101"),
+        ("", "", ""),
+        ("RUSTC_WRAPPER", "stub", "environment"),
+        ("RUSTC_WORKSPACE_WRAPPER", "stub", "environment"),
+        ("RUSTFLAGS", "-O", "environment"),
+        ("CARGO_ENCODED_RUSTFLAGS", "-O", "environment"),
+        ("revision", "other", "revision"),
+        ("lock.sha256", "other", "lockfile"),
+        ("toolchain/bin/id", "echo 0", "identity"),
+        ("toolchain/bin/cargo", "echo stable", "cargo"),
+        ("toolchain/bin/rustc", "echo /wrong", "sysroot"),
+        ("toolchain/bin/rustc", None, "identity"),
+        ("toolchain/bin/rustc", 'echo "$PARALEGAL_SYSROOT"', "rustc"),
+        ("bin/paralegal-flow-impl", None, "driver"),
+        ("bin/paralegal-flow-impl", "echo mismatch", "driver"),
+        ("bin/paralegal-flow-impl", "exit 101", "driver"),
+        ("toolchain/bin/ldd", _RUST, "libLLVM"),
+        ("toolchain/bin/ldd", _LLVM, "librustc_driver"),
         (
             "toolchain/bin/ldd",
-            (
-                'echo "librustc_driver.so => $PARALEGAL_SYSROOT/lib/r"\n'
-                'echo "libLLVM.so => /usr/lib/llvm.so"'
-            ),
+            _RUST + '\necho "libLLVM.so => /usr/lib/llvm.so"',
+            "libLLVM",
         ),
-        ("toolchain/bin/ldd", 'echo "librustc_driver.so => $PARALEGAL_SYSROOT/lib/r"'),
-        ("bin/paralegal-flow", None),
-        ("bin/cargo-paralegal-flow", "exit 1"),
+        (
+            "toolchain/bin/ldd",
+            _LLVM + '\necho "librustc_driver.so => not found"',
+            "librustc_driver",
+        ),
+        (
+            "toolchain/bin/ldd",
+            _LLVM + '\necho "librustc_driver.so => /usr/lib/r"',
+            "librustc_driver",
+        ),
+        ("bin/paralegal-flow", None, "shim"),
+        ("bin/cargo-paralegal-flow", "exit 1", "shim"),
     ],
 )
-def test_probe(prefix: Path, target: str, replacement: str | None) -> None:
+def test_probe(prefix: Path, target: str, replacement: str | None, phase: str) -> None:
     """Only matching tools, metadata and libraries may reach a working shim.
 
     Parameters
@@ -119,11 +136,16 @@ def test_probe(prefix: Path, target: str, replacement: str | None) -> None:
     prefix : Path
         Synthetic installation with the probe and stub executables.
     target : str
-        Single file to change or an empty string for the positive control.
+        File or variable to change, empty for the positive control.
     replacement : str or None
-        Failing double or metadata, or None to remove the target.
+        Double, metadata or variable value, or None to remove a file.
+    phase : str
+        Expected diagnostic stage, empty for the positive control.
     """
-    if target:
+    overrides = []
+    if phase == "environment":
+        overrides.append(f"{target}={replacement}")
+    elif target:
         path = prefix / target
         path.unlink()
         if replacement is not None:
@@ -138,12 +160,15 @@ def test_probe(prefix: Path, target: str, replacement: str | None) -> None:
             f"PARALEGAL_SYSROOT={sysroot}",
             f"CARGO={tools}/cargo",
             f"RUSTC={tools}/rustc",
+            *overrides,
             "/bin/sh",
             "probe.sh",
         ]
         result = run_plumbum_command(command)
     if target:
         assert result.returncode != 0, f"accepted broken {target}"
+        expected = f"Paralegal probe failed at {phase} (exit {result.returncode})"
+        assert expected in result.stderr, result.stderr
         assert not (prefix / "ran").exists(), f"unexpected shim success for {target}"
     else:
         assert result.returncode == 0, result.stderr

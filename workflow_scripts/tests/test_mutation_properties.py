@@ -13,6 +13,8 @@ from __future__ import annotations
 import io
 from unittest import mock
 
+import httpx
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -45,31 +47,29 @@ OTHER_ENV_NAME = st.tuples(
 ).map(lambda parts: f"{parts[0]}_{parts[1]}")
 
 
-@given(
-    attempt=st.integers(min_value=0, max_value=20),
-    max_retries=st.integers(min_value=0, max_value=20),
-)
-def test_retry_budget_is_strict(
-    attempt: int,
-    max_retries: int,
-) -> None:
-    """Exactly the attempts below the retry limit have budget remaining."""
-    assert graphql_client._should_retry(attempt, max_retries) is (attempt < max_retries)
-
-
-@given(
-    attempt=st.integers(min_value=0, max_value=20),
-    base_seconds=st.integers(min_value=1, max_value=10),
-)
-def test_backoff_is_base_times_power_of_two(
-    attempt: int,
-    base_seconds: int,
-) -> None:
-    """Backoff grows exponentially from the supplied base duration."""
-    recorded: list[float] = []
-    with mock.patch.object(graphql_client.time, "sleep", recorded.append):
-        graphql_client._backoff_sleep(attempt, base_seconds)
-    assert recorded == [base_seconds * (2**attempt)]
+@given(failures=st.integers(min_value=0))
+def test_retry_budget_and_backoff(failures: int) -> None:
+    """A success stops the schedule early, and exhaustion never sleeps again."""
+    delays: list[float] = []
+    replies = [None] * min(failures, 4) + [httpx.Response(200, json={"data": {}})]
+    with mock.patch.object(
+        graphql_client, "_execute_graphql_attempt", side_effect=replies
+    ) as attempt:
+        if failures >= 4:
+            with pytest.raises(SystemExit) as error:
+                graphql_client.request_graphql(
+                    "example", "query {}", {}, sleep=delays.append
+                )
+            assert error.value.code == 1
+        else:
+            assert (
+                graphql_client.request_graphql(
+                    "example", "query {}", {}, sleep=delays.append
+                )
+                == {}
+            )
+    assert attempt.call_count == min(failures + 1, 4)
+    assert delays == [1, 2, 4][:failures]
 
 
 @given(

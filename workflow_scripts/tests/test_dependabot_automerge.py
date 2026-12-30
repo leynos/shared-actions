@@ -244,10 +244,11 @@ class TestRequestGraphql:
             raise connect_error
 
         monkeypatch.setattr(httpx.Client, "post", raise_error)
-        monkeypatch.setattr(graphql_client, "_backoff_sleep", lambda *_: None)
 
         with pytest.raises(SystemExit, match="1"):
-            graphql_client.request_graphql(TEST_TOKEN, "query {}", {})
+            graphql_client.request_graphql(
+                TEST_TOKEN, "query {}", {}, sleep=lambda _: None
+            )
 
     def test_client_error_not_retried(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """4xx errors fail immediately without retry."""

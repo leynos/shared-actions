@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cyclopts>=3.24,<4.0", "httpx>=0.28,<0.29"]
+# dependencies = ["cyclopts>=3.24,<4.0", "httpx>=0.28,<0.29", "tenacity>=8.2,<10"]
 # ///
 
 """Enable GitHub auto-merge for eligible Dependabot pull requests.
@@ -120,6 +120,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from cyclopts import App, Parameter
+from tenacity import Retrying, retry_if_result, stop_after_attempt, wait_exponential
 
 if typ.TYPE_CHECKING:  # pragma: no cover - imported for annotations only
     import collections.abc as cabc
@@ -245,11 +246,16 @@ class LiveRun:
         root. Nothing below it resolves a client of its own.
     config : AutomergeConfig
         The run's configuration, including the normalized merge method.
+    sleep : callable
+        Wait in seconds between merge-state reads.
     """
 
     token: str
     query: GraphQLQuery
     config: AutomergeConfig
+    sleep: cabc.Callable[[float], None] = dataclasses.field(
+        default_factory=lambda: time.sleep
+    )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -430,40 +436,47 @@ def _refresh_merge_state(
     PullRequestContext
         The latest snapshot, which may still be unknown.
     """
-    current = pr
     retry_config = retry if retry is not None else merge_state_retry_config()
     # Read back by `measured` after the body. One attempt is the happy
     # path: the first classification was not `retry` and nothing was
     # refetched. How often this exceeds one is the whole reason the
     # refresh has a metric.
-    reads = 1
+    reads = 0
 
     def _reads() -> int:
         """Return the number of merge-state reads made so far."""
         return reads
 
+    def _read() -> PullRequestContext:
+        """Count the supplied snapshot as the first read."""
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            return pr
+        return fetch_pull_request(
+            run.token,
+            PullRequestRef(owner=pr.owner, repo=pr.repo, number=pr.number),
+            query=run.query,
+        )
+
+    def _pending(snapshot: PullRequestContext) -> bool:
+        """Only unresolved snapshots need another read."""
+        state, _ = classify_merge_state(
+            snapshot.merge_state_status, snapshot.mergeable_state
+        )
+        return state == "retry"
+
+    refresh = Retrying(
+        retry=retry_if_result(_pending),
+        stop=stop_after_attempt(1 + retry_config.max_attempts),
+        wait=wait_exponential(
+            multiplier=retry_config.base_sleep, max=retry_config.max_sleep
+        ),
+        sleep=run.sleep,
+        retry_error_callback=lambda state: state.outcome.result(),
+    )
     with measured(Operation.REFRESH, attempts=_reads):
-        for attempt in range(retry_config.max_attempts):
-            state, _reason = classify_merge_state(
-                current.merge_state_status,
-                current.mergeable_state,
-            )
-            if state != "retry":
-                return current
-            sleep_seconds = min(
-                retry_config.base_sleep * (2**attempt),
-                retry_config.max_sleep,
-            )
-            time.sleep(sleep_seconds)
-            reads += 1
-            current = fetch_pull_request(
-                run.token,
-                PullRequestRef(
-                    owner=current.owner, repo=current.repo, number=current.number
-                ),
-                query=run.query,
-            )
-        return current
+        return refresh(_read)
 
 
 def _disable_automerge(pull_request_id: str, *, run: LiveRun) -> None:

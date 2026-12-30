@@ -8,8 +8,13 @@ from __future__ import annotations
 
 import json
 import time
+import typing as typ
 
 import httpx
+from tenacity import Retrying, retry_if_result, stop_after_attempt, wait_exponential
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 if __package__:
     from .output import fail
@@ -22,23 +27,6 @@ GRAPHQL_ENDPOINT = "https://api.github.com/graphql"
 type JsonValue = (
     str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
 )
-
-
-def _should_retry(attempt: int, max_retries: int) -> bool:
-    """Return True if more retry attempts remain."""
-    return attempt < max_retries
-
-
-def _backoff_sleep(attempt: int, base_seconds: float = 1.0) -> None:
-    """Sleep with exponential backoff based on attempt number."""
-    time.sleep(base_seconds * (2**attempt))
-
-
-def _attempt_retry_or_fail(attempt: int, max_retries: int, error_message: str) -> None:
-    """Sleep for backoff if retries remain, otherwise fail with the given message."""
-    if not _should_retry(attempt, max_retries):
-        fail(error_message)
-    _backoff_sleep(attempt)
 
 
 def _parse_graphql_response(response: httpx.Response) -> dict[str, JsonValue]:
@@ -91,47 +79,53 @@ def _is_rate_limited(response: httpx.Response) -> bool:
     return response.headers.get("x-ratelimit-remaining") == "0"
 
 
-def _handle_response_or_retry(
-    response: httpx.Response | None, attempt: int, max_retries: int
-) -> httpx.Response | None:
-    """Process response or decide to retry. Returns None to signal retry."""
-    if response is None:
-        _attempt_retry_or_fail(
-            attempt,
-            max_retries,
-            "GitHub API request failed after retries: connection error",
-        )
-        return None
-
-    if _is_rate_limited(response):
-        msg = f"GitHub API rate limited ({response.status_code}) after retries"
-        _attempt_retry_or_fail(attempt, max_retries, f"{msg}: {response.text}")
-        return None
-
-    if 400 <= response.status_code < 500:
-        fail(f"GitHub API error {response.status_code}: {response.text}")
-
-    if response.status_code >= 500:
-        msg = f"GitHub API error {response.status_code} after retries"
-        _attempt_retry_or_fail(attempt, max_retries, f"{msg}: {response.text}")
-        return None
-
-    return response
+def _transient(response: httpx.Response | None) -> bool:
+    """Keep the GitHub-specific retry decision independent of scheduling."""
+    return response is None or _is_rate_limited(response) or response.status_code >= 500
 
 
 def request_graphql(
-    token: str, query: str, variables: dict[str, JsonValue]
+    token: str,
+    query: str,
+    variables: dict[str, JsonValue],
+    *,
+    sleep: cabc.Callable[[float], None] | None = None,
 ) -> dict[str, JsonValue]:
-    """Execute a GraphQL request with retry logic and return the data payload."""
-    max_retries = 3
+    """Execute a GraphQL query with up to four attempts for transient failures.
 
-    for attempt in range(max_retries + 1):
-        response = _execute_graphql_attempt(token, query, variables)
-        processed_response = _handle_response_or_retry(response, attempt, max_retries)
-        if processed_response is None:
-            continue
-        return _parse_graphql_response(processed_response)
+    Parameters
+    ----------
+    token : str
+        GitHub API token.
+    query : str
+        GraphQL document.
+    variables : dict
+        Bindings for the document.
+    sleep : callable, optional
+        Wait in seconds between attempts, defaulting to the system sleeper.
 
-    # Defensive: unreachable if retry logic works correctly, but satisfies type checker
-    fail("GitHub API request failed unexpectedly.")  # pragma: no cover
-    raise AssertionError  # pragma: no cover
+    Returns
+    -------
+    dict
+        The data object from the successful response.
+    """
+    request = Retrying(
+        retry=retry_if_result(_transient),
+        stop=stop_after_attempt(4),
+        wait=wait_exponential(),
+        sleep=time.sleep if sleep is None else sleep,
+        retry_error_callback=lambda state: state.outcome.result(),
+    )
+    response = request(_execute_graphql_attempt, token, query, variables)
+    if response is None:
+        fail("GitHub API request failed after retries: connection error")
+    if _is_rate_limited(response):
+        fail(
+            f"GitHub API rate limited ({response.status_code}) after retries: "
+            f"{response.text}"
+        )
+    if response.status_code >= 500:
+        fail(f"GitHub API error {response.status_code} after retries: {response.text}")
+    if response.status_code >= 400:
+        fail(f"GitHub API error {response.status_code}: {response.text}")
+    return _parse_graphql_response(response)

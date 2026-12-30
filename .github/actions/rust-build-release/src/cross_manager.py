@@ -53,11 +53,8 @@ def _read_sha256(path: Path) -> str:
 
 def _compute_sha256(path: Path) -> str:
     """Compute the SHA-256 digest of *path*."""
-    digest = hashlib.sha256()
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(8192), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def _extract_member(archive_path: Path, suffix: str, destination: Path) -> Path:

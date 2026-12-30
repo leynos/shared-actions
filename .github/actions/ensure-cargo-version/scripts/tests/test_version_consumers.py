@@ -13,22 +13,22 @@ _ACTIONS = Path(__file__).resolve().parents[3]
 
 
 @pytest.mark.parametrize(
-    ("workspace_version", "tag", "checker_status", "export_status"),
+    ("workspace_version", "tag", "statuses"),
     [
-        (" 1.2.3 ", "v1.2.3", 0, 0),
-        (" 1.2.3 ", "v1.2.4", 1, 0),
-        ("   ", "v1.2.3", 1, 1),
-        (None, "v1.2.3", 1, 1),
+        (" 1.2.3 ", "v1.2.3", (0, 0)),
+        (" 1.2.3 ", "v1.2.4", (1, 0)),
+        ("   ", "v1.2.3", (1, 1)),
+        (None, "v1.2.3", (1, 1)),
     ],
 )
 def test_inherited_version_consumers(
     tmp_path: Path,
     workspace_version: str | None,
     tag: str,
-    checker_status: int,
-    export_status: int,
+    statuses: tuple[int, int],
 ) -> None:
     """Only the checker compares a valid resolved version with the tag."""
+    checker_status, export_status = statuses
     if workspace_version is not None:
         (tmp_path / "Cargo.toml").write_text(
             f"[workspace.package]\nversion = {workspace_version!r}\n", encoding="utf-8"

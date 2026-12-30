@@ -551,3 +551,37 @@ def test_legacy_action_calls_its_script_with_the_floor(tmp_path: Path) -> None:
             "--language": "rust",
         }
     ]
+
+
+@pytest.mark.parametrize("value", ["-0.001", "100.001"])
+@pytest.mark.parametrize("stored", [None, "50", "invalid"])
+def test_range_rejection_preserves_file(
+    module: ModuleType, tmp_path: Path, value: str, stored: str | None
+) -> None:
+    """Refuse impossible percentages before rounding or touching the baseline."""
+    file = tmp_path / "corrupt-baseline"
+    current = "100" if stored == "invalid" else value
+    original = value if stored == "invalid" else stored
+    if original is not None:
+        file.write_text(original)
+    result = CliRunner().invoke(
+        _cli(module),
+        ["--baseline-file", str(file), "--current", current, "--floor", "0"],
+    )
+    assert result.exit_code == 2
+    if stored == "invalid":
+        assert file.name in result.output
+    if original is None:
+        assert not file.exists()
+    else:
+        assert file.read_text() == original
+
+
+@pytest.mark.parametrize("value", [0.0, 100.0])
+def test_range_includes_endpoints(
+    module: ModuleType, tmp_path: Path, value: float
+) -> None:
+    """Accept each endpoint as both a stored and a measured percentage."""
+    file, code = _run(module, tmp_path, baseline=value, current=value, floor=0)
+    assert code == 0
+    assert float(file.read_text()) == value

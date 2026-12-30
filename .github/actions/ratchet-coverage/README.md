@@ -3,6 +3,10 @@
 Generate code coverage using `cargo llvm-cov` and fail the workflow if the
 coverage percentage falls below a stored baseline.
 
+Both measured and stored percentages must lie between 0 and 100 inclusive
+before rounding. If a numeric baseline falls outside that range, restore the
+named file from a verified measurement before rerunning the action.
+
 ## Inputs
 
 | Name             | Description                                                        | Required | Default              |

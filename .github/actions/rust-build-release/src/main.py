@@ -31,10 +31,9 @@ from plumbum.commands.processes import (
 from runtime import (
     CROSS_CONTAINER_ERROR_CODES,
     DEFAULT_HOST_TARGET,
-    requires_cross_container,
     runtime_available,
-    should_probe_container,
 )
+from target_policy import requires_cross_container, should_probe_container
 from toolchain import (
     configure_windows_linkers,
     read_default_toolchain,

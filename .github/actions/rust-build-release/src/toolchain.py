@@ -226,7 +226,7 @@ def resolve_toolchain_name(
     for name in installed_names:
         if name in preferred:
             return name
-    for name in installed_names:
-        if _matches_toolchain_channel(name, toolchain):
-            return name
-    return ""
+    matches = (
+        name for name in installed_names if _matches_toolchain_channel(name, toolchain)
+    )
+    return next(matches, "")

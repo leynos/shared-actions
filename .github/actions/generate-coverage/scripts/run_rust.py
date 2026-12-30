@@ -302,9 +302,9 @@ def run_cucumber_rs_coverage(
 
 
 @contextlib.contextmanager
-def ensure_nextest_config() -> typ.Generator[Path]:
+def ensure_nextest_config(workspace: Path = Path()) -> typ.Generator[Path]:
     """Ensure a temporary nextest config exists when none is present."""
-    config_path = _resolve_nextest_config_path()
+    config_path = workspace / NEXTEST_CONFIG_PATH
     if config_path.is_file():
         yield config_path
         return
@@ -323,30 +323,6 @@ def ensure_nextest_config() -> typ.Generator[Path]:
         if created_dir:
             with contextlib.suppress(OSError):
                 config_path.parent.rmdir()
-
-
-def _resolve_nextest_config_path() -> Path:
-    """Resolve config via NEXTEST_CONFIG, XDG/home, then CWD fallback.
-
-    Order: NEXTEST_CONFIG, XDG_CONFIG_HOME/nextest/config.toml,
-    ~/.config/nextest/config.toml, then CWD-relative NEXTEST_CONFIG_PATH
-    (.config/nextest.toml).
-    """
-    env_path = os.getenv("NEXTEST_CONFIG")
-    if env_path:
-        return Path(env_path).expanduser()
-
-    xdg_home = os.getenv("XDG_CONFIG_HOME")
-    if xdg_home:
-        candidate = Path(xdg_home).expanduser() / "nextest" / "config.toml"
-        if candidate.is_file():
-            return candidate
-
-    home_candidate = Path.home() / ".config" / "nextest" / "config.toml"
-    if home_candidate.is_file():
-        return home_candidate
-
-    return NEXTEST_CONFIG_PATH
 
 
 def _compute_coverage_percent(fmt: str, out: Path, stdout: str) -> str:
@@ -489,7 +465,9 @@ def _run_primary_coverage(
     """
     args = get_cargo_coverage_cmd(targets, selection)
     config_context = (
-        ensure_nextest_config() if selection.use_nextest else contextlib.nullcontext()
+        ensure_nextest_config(targets.manifest_path.parent)
+        if selection.use_nextest
+        else contextlib.nullcontext()
     )
     cargo_env = get_cargo_coverage_env(targets.manifest_path)
     with config_context:

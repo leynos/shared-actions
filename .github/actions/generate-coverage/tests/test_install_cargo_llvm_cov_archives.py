@@ -22,7 +22,7 @@ from _llvm_cov_test_support import (
     _DECOY_PAYLOAD,
     _FAKE_BINARY,
     _WRONG_VERSION_BINARY,
-    INSTALLER_COPIES,
+    INSTALLER_PATH,
     _fake_tool,
     _load_installer,
     _tarball_with,
@@ -135,9 +135,7 @@ def _installer_module() -> ModuleType:
     fixtures would be shared across those examples, so the module is loaded
     directly here.
     """
-    return _load_installer(
-        INSTALLER_COPIES["generate-coverage"], "install_cargo_llvm_cov_property"
-    )
+    return _load_installer(INSTALLER_PATH, "install_cargo_llvm_cov_property")
 
 
 _PROBE_STATES = st.sampled_from(["absent", "unrunnable", "reported"])

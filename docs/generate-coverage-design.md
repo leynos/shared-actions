@@ -132,7 +132,7 @@ action and the evolution of its supporting scripts.
   which puts test executables under `debug/build/<package>/<hash>/out`;
   cargo-llvm-cov 0.6.24 searched `debug/deps` and failed with
   `failed to collect object files` after every test passed, and 0.9.0 reads the
-  new layout. `install_cargo_llvm_cov.py` (shared byte for byte with
+  new layout. `.github/scripts/install_cargo_llvm_cov.py` (shared with
   `ratchet-coverage`) resolves the manifest entry through the `install-tool`
   resolver, refusing any other manifest schema, selects the archive for the
   runner's OS and architecture, downloads it with a 200 MB cap, verifies its

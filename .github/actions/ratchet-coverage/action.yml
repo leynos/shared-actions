@@ -94,7 +94,7 @@ runs:
         restore-keys: |
           ${{ runner.os }}-llvmcov-
     - name: Install cargo-llvm-cov
-      run: uv run --script "${{ github.action_path }}/scripts/install_cargo_llvm_cov.py"
+      run: uv run --script "${{ github.action_path }}/../../scripts/install_cargo_llvm_cov.py"
       shell: bash
     - if: runner.os == 'Windows'
       name: Install bc (MSYS2)

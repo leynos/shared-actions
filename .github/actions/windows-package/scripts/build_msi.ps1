@@ -247,6 +247,10 @@ function Build-WxsGenerationArguments {
         }
     }
 
+    if (-not [string]::IsNullOrWhiteSpace($env:POWERSHELL_HELP_DIR)) {
+        $arguments += @('--powershell-help-dir', $env:POWERSHELL_HELP_DIR)
+    }
+
     if (-not [string]::IsNullOrWhiteSpace($env:ADDITIONAL_FILES)) {
         $entries = $env:ADDITIONAL_FILES -split "(`r`n|`n|`r)"
         foreach ($entry in $entries) {
@@ -361,6 +365,10 @@ function Ensure-WxsFile {
         $generatedWxs = Invoke-WxsGeneration -Arguments $arguments
         $env:WXS_PATH = (Resolve-Path -LiteralPath $generatedWxs).Path
         Write-Host "Generated default WiX authoring: $($env:WXS_PATH)"
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($env:POWERSHELL_HELP_DIR)) {
+        Write-Error 'powershell-help-dir requires generated authoring. Omit wxs-path.'
+        exit 1
     }
     elseif (-not (Test-Path -LiteralPath $env:WXS_PATH)) {
         Write-Error "WiX source file not found: $env:WXS_PATH"

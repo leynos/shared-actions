@@ -57,6 +57,7 @@ class WxsMetadata:
     upgrade_code: str | None = None
     license_path: str | None = None
     additional_files: list[str] | None = None
+    powershell_help_dir: Path | None = None
 
 
 _SELF_MODULE.__dict__.update(globals())
@@ -69,6 +70,26 @@ def _parse_additional_files(values: list[str] | None) -> list[FileSpecification]
         for spec in (values or [])
         if (stripped := spec.strip())
     ]
+
+
+def _module_files(directory: Path) -> list[FileSpecification]:
+    """Preserve the staged module name and locale directories in the MSI."""
+    root = directory.resolve()
+    if not root.name or not root.is_dir():
+        message = f"powershell-help-dir must name a module directory: {directory}"
+        raise TemplateError(message)
+    files = []
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink() or not path.resolve().is_relative_to(root):
+            message = f"Linked module entries are unsupported: {path}"
+            raise TemplateError(message)
+        if path.is_file():
+            destination = path.relative_to(root.parent).as_posix()
+            files.append(parse_file_specification(f"{path}|{destination}"))
+    if not files:
+        message = f"Empty powershell-help-dir: {directory}"
+        raise TemplateError(message)
+    return files
 
 
 def _generate_wxs_file(
@@ -84,6 +105,8 @@ def _generate_wxs_file(
     meta = metadata or WxsMetadata()
     app_spec = parse_file_specification(config.application)
     extras = _parse_additional_files(meta.additional_files)
+    if meta.powershell_help_dir is not None:
+        extras.extend(_module_files(meta.powershell_help_dir))
 
     options = prepare_template_options(
         version=config.version,
@@ -118,6 +141,7 @@ def main(
     upgrade_code: str | None = None,
     license_path: str | None = None,
     additional_file: list[str] | None = None,
+    powershell_help_dir: Path | None = None,
 ) -> None:
     """Generate WiX authoring for ``application`` and supporting files."""
     try:
@@ -134,6 +158,7 @@ def main(
             upgrade_code=upgrade_code,
             license_path=license_path,
             additional_files=additional_file,
+            powershell_help_dir=powershell_help_dir,
         )
         output_path = _generate_wxs_file(
             output=output,

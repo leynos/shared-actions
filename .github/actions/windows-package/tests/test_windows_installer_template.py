@@ -519,3 +519,48 @@ def test_prepare_template_options_unknown_architecture(tmp_path: Path) -> None:
             architecture="sparc",
             application=spec,
         )
+
+
+@pytest.mark.parametrize("embed", [False, True])
+def test_module_embedding_is_optional(tmp_path: Path, *, embed: bool) -> None:
+    """Only explicit opt-in adds the module and its localised help to WiX."""
+    app = tmp_path / "example.exe"
+    app.write_bytes(b"binary")
+    module = tmp_path / "MyModule"
+    locale = module / "en-GB"
+    locale.mkdir(parents=True)
+    (module / "MyModule.psm1").touch()
+    (locale / "MyModule-help.xml").touch()
+    output = tmp_path / "example.wxs"
+    GENERATE_WXS.main(
+        output=output,
+        version="1.0.0",
+        architecture="x64",
+        application=str(app),
+        powershell_help_dir=module if embed else None,
+    )
+    contents = output.read_text(encoding="utf-8")
+    for name in ("MyModule", "en-GB", "MyModule.psm1", "MyModule-help.xml"):
+        assert (f'Name="{name}"' in contents) is embed
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_unusable_help_directory_stops_authoring(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], *, existing: bool
+) -> None:
+    """An explicit missing or empty module must not silently produce an MSI."""
+    module = tmp_path / "MyModule"
+    if existing:
+        module.mkdir()
+    output = tmp_path / "example.wxs"
+    with pytest.raises(SystemExit) as failure:
+        GENERATE_WXS.main(
+            output=output,
+            version="1.0.0",
+            architecture="x64",
+            application="example.exe",
+            powershell_help_dir=module,
+        )
+    assert failure.value.code == 1
+    assert "powershell-help-dir" in capsys.readouterr().err
+    assert not output.exists()

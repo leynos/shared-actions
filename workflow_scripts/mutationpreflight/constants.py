@@ -65,7 +65,7 @@ MUTMUT_COPY_CONTRACTS: typ.Final[dict[str, tuple[tuple[str, ...], tuple[str, ...
 }
 
 #: The mutmut release the workflow pins unless a caller overrides it.
-MUTMUT_PINNED_VERSION: typ.Final[str] = "3.6.0"
+MUTMUT_PINNED_VERSION: typ.Final[str] = "3.8.1"
 
 #: Directories a mutation sandbox must never carry: they are build output, a
 #: tool cache or version control, and copying one either wastes the run or

@@ -36,7 +36,7 @@ _PYPROJECT = (
     'name = "mutmut-runner-integration"\n'
     'version = "0.1.0"\n'
     'requires-python = ">=3.13"\n'
-    'dependencies = ["pytest>=8,<9.2"]\n\n'
+    'dependencies = ["pytest==9.2.0"]\n\n'
     "[tool.uv]\n"
     "package = false\n\n"
     "[tool.mutmut]\n"

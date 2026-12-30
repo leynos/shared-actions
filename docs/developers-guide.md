@@ -2537,6 +2537,13 @@ so bumping the tool means adding the manifest entry first (every digest from an
 independent download, as the manifest's header prescribes) and moving the
 constant second.
 
+Both this installer and the cargo-nextest installer use
+`.github/scripts/coverage_download.py`. Tenacity retries connection resets,
+timeouts, truncated responses and temporary HTTP failures. Each transfer has at
+most three attempts, with waits of two and four seconds. Each attempt starts
+with an empty file. Size limits, digest verification and extraction failures
+remain permanent.
+
 The script has one pure step and one effectful one:
 
 - **Resolution** (`load_manifest`, `load_resolver`, `resolve_tool`) reads the
@@ -2598,11 +2605,10 @@ action invokes `cargo binstall`.
 ## `generate-coverage` cargo-nextest installation
 
 `generate-coverage` installs `cargo-nextest` through
-`.github/actions/generate-coverage/scripts/install_cargo_nextest.py`, invoked
-by the "Install cargo-nextest" step for Rust or mixed-language runs when
-`use-cargo-nextest` is `true`. The script never invokes Cargo or
-`cargo-binstall`; a missing or unverifiable official archive is a hard failure
-with no fallback.
+`.github/scripts/install_cargo_nextest.py`, invoked by the "Install
+cargo-nextest" step for Rust or mixed-language runs when `use-cargo-nextest` is
+`true`. The script never invokes Cargo or `cargo-binstall`; a missing or
+unverifiable official archive is a hard failure with no fallback.
 
 `CARGO_NEXTEST_VERSION` is 0.9.145, raised from 0.9.120 to stop the
 `warning: could not find build script output file at …/build/<hash>/output`

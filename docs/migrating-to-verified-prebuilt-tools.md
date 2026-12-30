@@ -185,11 +185,10 @@ need to supply `installer-sha256` themselves:
 
 `generate-coverage` installs `cargo-nextest` from its pinned official
 `nextest-rs/nextest` release archive through
-`.github/actions/generate-coverage/scripts/install_cargo_nextest.py`. The
-script verifies both the downloaded archive and the extracted executable
-against digests pinned in the script, and it never invokes Cargo. There is no
-source-build fallback: a missing or unverifiable prebuilt binary is a hard
-failure.
+`.github/scripts/install_cargo_nextest.py`. The script verifies both the
+downloaded archive and the extracted executable against digests pinned in the
+script, and it never invokes Cargo. There is no source-build fallback: a
+missing or unverifiable prebuilt binary is a hard failure.
 
 The `use-cargo-nextest` input is unchanged in shape — it still defaults to
 `"true"` and still selects whether Rust coverage runs through

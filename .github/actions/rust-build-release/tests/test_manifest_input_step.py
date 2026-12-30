@@ -78,7 +78,7 @@ def test_stage_artefacts_step_uses_stable_manpage_path() -> None:
     assert isinstance(run_script, str)
     assert (
         'stable_man_path="target/generated-man/${{ inputs.target }}/release/'
-        '${{ inputs.bin-name }}.1"'
+        '${bin_name}.1"'
     ) in run_script
     assert (
         'if [[ "${{ inputs.skip-man-page-discovery }}" != "true" ]]; then' in run_script

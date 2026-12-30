@@ -27,16 +27,14 @@ def _requires_bash() -> str:
     return bash
 
 
-def _extract_stage_script(target: str = _TARGET, bin_name: str = _BIN) -> str:
+def _extract_stage_script(target: str = _TARGET) -> str:
     """Extract and parametrize the 'Stage artefacts' run block from action.yml."""
     data = yaml.safe_load(ACTION_YML.read_text(encoding="utf-8"))
     steps = data["runs"]["steps"]
     stage = next(s for s in steps if s.get("id") == "stage-artefacts")
     script: str = stage["run"]
-    return (
-        script.replace("${{ inputs.target }}", target)
-        .replace("${{ inputs.bin-name }}", bin_name)
-        .replace("${{ inputs.skip-man-page-discovery }}", "${skip_man_page_discovery}")
+    return script.replace("${{ inputs.target }}", target).replace(
+        "${{ inputs.skip-man-page-discovery }}", "${skip_man_page_discovery}"
     )
 
 
@@ -56,7 +54,9 @@ def _write_stage_script(
         f'export GITHUB_OUTPUT="{gh_output}"\n'
         f'export target="{target}"\n'
         f'export skip_man_page_discovery="{skip_value}"\n'
-        + _extract_stage_script(target, bin_name)
+        f'export RBR_BIN_NAME="{bin_name}"\n'
+        f'export GITHUB_ACTION_PATH="{ACTION_YML.parent}"\n'
+        'export RBR_MANIFEST_PATH="Cargo.toml"\n' + _extract_stage_script(target)
     )
     stage = tmp_path / "stage.sh"
     stage.write_text(script_body, encoding="utf-8")
@@ -222,3 +222,39 @@ def test_skip_manpage_discovery_emits_notice(tmp_path: Path) -> None:
         "::notice::skip-man-page-discovery is set; man-page discovery and the "
         "man-path output are suppressed for this run." in result.stdout
     )
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [(False, False, "example"), (True, True, "second"), (True, False, None)],
+)
+def test_stage_discovers_package_binary(
+    tmp_path: Path,
+    isolated_rust_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: tuple[bool, bool, str | None],
+) -> None:
+    """Ask Cargo about implicit targets, including ambiguous packages."""
+    other, default, expected = scenario
+    bash = _requires_bash()
+    monkeypatch.setenv("RUSTUP_HOME", str(isolated_rust_env))
+    project = tmp_path / "workspace"
+    project.mkdir()
+    manifest = '[package]\nname = "example"\nversion = "1.0.0"\n'
+    if default:
+        manifest += 'default-run = "second"\n'
+    (project / "Cargo.toml").write_text(manifest, encoding="utf-8")
+    (project / "src" / "bin").mkdir(parents=True)
+    (project / "src" / "main.rs").touch()
+    if other:
+        (project / "src" / "bin" / "second.rs").touch()
+    if expected:
+        _stub_binary(project, bin_name=expected)
+    stage = _write_stage_script(tmp_path, bin_name="", skip_man_page_discovery=True)
+    result = _run_stage(bash, stage, project)
+    if expected:
+        assert result.returncode == 0, result.stderr
+        assert (project / "dist" / f"{expected}_linux_arm64" / expected).is_file()
+    else:
+        assert result.returncode != 0
+        assert "Set bin-name" in result.stderr

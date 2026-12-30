@@ -103,8 +103,8 @@ WINDOWS_XFAIL_REASON = (
 
 
 @pytest.fixture(autouse=True)
-def isolated_rust_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Provide writable cargo/rustup homes for integration tests."""
+def isolated_rust_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Isolate rustup and return the original home for read-only metadata calls."""
     rustup_bin = shutil.which("rustup")
     if rustup_bin is None:  # pragma: no cover - guarded by caller checks
         pytest.skip("rustup not installed")
@@ -122,7 +122,9 @@ def isolated_rust_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rustup_home = tmp_path / "rustup-home"
     rustup_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("CARGO_HOME", str(cargo_home))
+    original_home = Path(os.environ.get("RUSTUP_HOME", Path.home() / ".rustup"))
     monkeypatch.setenv("RUSTUP_HOME", str(rustup_home))
+    return original_home
 
 
 def _ensure_dependency(name: str, attribute: str | None = None) -> None:

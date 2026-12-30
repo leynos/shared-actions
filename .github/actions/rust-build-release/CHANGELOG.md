@@ -38,6 +38,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- When `bin-name` is omitted, stage the selected Cargo package’s `default-run`
+  or sole binary. Set `bin-name` explicitly when selection is ambiguous.
 - Never archive or reuse an interpreter-bound uv script environment. `uv run`
   builds each PEP 723 script environment under `environments-v2`, bound to the
   interpreter that built it. A cache restored on a runner whose Python patch

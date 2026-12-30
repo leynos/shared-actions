@@ -31,18 +31,18 @@ manifest `rust-version`, then the action's bundled fallback version.
 
 ## Inputs
 
-| Name                    | Type    | Default                    | Description                       | Required |
-| ----------------------- | ------- | -------------------------- | --------------------------------- | -------- |
-| target                  | string  | `x86_64-unknown-linux-gnu` | Target triple to build            | no       |
-| toolchain               | string  | (empty)                    | Explicit Rust toolchain override  | no       |
-| project-dir             | string  | `.`                        | Path to the Rust project to build | no       |
-| manifest-path           | string  | `Cargo.toml`               | Cargo manifest path               | no       |
-| bin-name                | string  | `rust-toy-app`             | Binary name produced by the build | no       |
-| features                | string  | (empty)                    | Comma-separated Cargo features    | no       |
-| skip-man-page-discovery | boolean | `false`                    | Post-build man opt-out            | no       |
-| rustflags               | string  | (empty)                    | RUSTFLAGS exported pre-setup      | no       |
-| cache-provider          | string  | `github`                   | Nested setup-rust cache owner     | no       |
-| use-sccache             | boolean | `true`                     | Nested setup-rust sccache switch  | no       |
+| Name                    | Type    | Default                    | Description                                                                                                                       | Required |
+| ----------------------- | ------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| target                  | string  | `x86_64-unknown-linux-gnu` | Target triple to build                                                                                                            | no       |
+| toolchain               | string  | (empty)                    | Explicit Rust toolchain override                                                                                                  | no       |
+| project-dir             | string  | `.`                        | Path to the Rust project to build                                                                                                 | no       |
+| manifest-path           | string  | `Cargo.toml`               | Cargo manifest path                                                                                                               | no       |
+| bin-name                | string  | _empty_                    | Binary to stage. Omit to use Cargo’s `default-run` or the sole binary target. Set explicitly for ambiguous or virtual workspaces. | no       |
+| features                | string  | (empty)                    | Comma-separated Cargo features                                                                                                    | no       |
+| skip-man-page-discovery | boolean | `false`                    | Post-build man opt-out                                                                                                            | no       |
+| rustflags               | string  | (empty)                    | RUSTFLAGS exported pre-setup                                                                                                      | no       |
+| cache-provider          | string  | `github`                   | Nested setup-rust cache owner                                                                                                     | no       |
+| use-sccache             | boolean | `true`                     | Nested setup-rust sccache switch                                                                                                  | no       |
 
 When `toolchain` is empty, the action resolves the toolchain from the target
 repository before falling back to the action default. `manifest-path` may be

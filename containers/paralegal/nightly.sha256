@@ -1,0 +1,5 @@
+6c23e14109146a368de316b86eaf57cc17754993ccac57ea480b0754abf53ccc  cargo-nightly-x86_64-unknown-linux-gnu.tar.xz
+5f521dc115c18c4c3b45165a5cb4ffc4af1fd151743dc2695515d8366ab0c551  rustc-nightly-x86_64-unknown-linux-gnu.tar.xz
+9ddb803a759861d4712786631937cb34cfa739d776d65519f09f8e7e092df534  rustc-dev-nightly-x86_64-unknown-linux-gnu.tar.xz
+0d3b1ec84a11993814a995abb0c340c17fad357bdd7d8dc93f2b9c44c69b58d1  rust-src-nightly.tar.xz
+440bb1a20d036cb8a63fe309ba670fc4ef1f46c934116c035c1fe4abe6cea291  rust-std-nightly-x86_64-unknown-linux-gnu.tar.xz

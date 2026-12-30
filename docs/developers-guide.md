@@ -4825,6 +4825,10 @@ five things:
 
 ## Runner placement and job ceilings
 
+The [Paralegal qualification record](../containers/paralegal/README.md)
+describes a proposed exception for an isolated, single-job Linux VM. Approval
+is outstanding. No runner label, fallback or job ceiling has been added.
+
 Two decisions sit in every job header here, and both disappear from view once
 the workflow is green: which runner the job takes, and how long it may take it.
 Five modules under `tests/workflows/` hold the answers and fail when a workflow

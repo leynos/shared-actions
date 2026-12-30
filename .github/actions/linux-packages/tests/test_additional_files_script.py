@@ -90,3 +90,19 @@ def test_script_accepts_multiline_additional_files(
     assert (
         entries["/usr/share/bash-completion/completions/toy-two"][0] == b"second\n"
     ), "second mapping should be packaged"
+
+
+@pytest.mark.skipif(
+    any(shutil.which(tool) is None for tool in ("nfpm", "uv", "dpkg-deb")),
+    reason="inspecting Debian metadata requires nfpm, uv and dpkg-deb",
+)
+@pytest.mark.parametrize("licence", ["MIT OR Apache-2.0", ""])
+def test_debian_licence_field(
+    synthetic_project: SyntheticProject, licence: str
+) -> None:
+    """Expose the supplied licence in the built Debian package."""
+    _run_packaging_script(
+        synthetic_project, cli_args=[], extra_env={"INPUT_LICENSE": licence}
+    )
+    (deb,) = (synthetic_project.root / "dist").glob("*.deb")
+    assert run_cmd(local["dpkg-deb"]["--field", str(deb), "License"]).strip() == licence

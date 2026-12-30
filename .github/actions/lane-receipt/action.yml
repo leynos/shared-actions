@@ -1,0 +1,80 @@
+name: Lane receipt
+description: Compare or record a green result for the exact inputs of a PR lane
+inputs:
+  lane:
+    description: Unique lane and matrix identity
+    required: true
+  manifest:
+    description: JSON object mapping lane names to arrays of path patterns
+    required: true
+  definition:
+    description: Tool versions, image and other untracked inputs
+    required: true
+  outcome:
+    description: Leave empty to plan, otherwise record the observed outcome
+    default: ""
+    required: false
+outputs:
+  decision:
+    description: Advisory run or reuse recommendation
+    value: ${{ steps.plan.outputs.decision || 'run' }}
+runs:
+  using: composite
+  steps:
+    - name: Identify the merge tree
+      id: tree
+      if: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+      shell: bash
+      env:
+        MANIFEST: ${{ inputs.manifest }}
+        LANE: ${{ inputs.lane }}
+        LANE_DEFINITION: ${{ inputs.definition }}
+      run: |
+        set -euo pipefail
+        [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 0
+        git ls-tree -rz --full-tree HEAD | python3 "$GITHUB_ACTION_PATH/lane_receipt.py" key
+
+    - name: Look up a prior result
+      if: ${{ inputs.outcome == '' && steps.tree.outputs.key != '' }}
+      id: lookup
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ runner.temp }}/lane-${{ steps.tree.outputs.key }}.txt
+        key: lane-v1-${{ steps.tree.outputs.key }}
+
+    - name: Report the proposed decision
+      id: plan
+      if: ${{ inputs.outcome == '' }}
+      shell: bash
+      env:
+        KEY: ${{ steps.tree.outputs.key }}
+        EXACT: ${{ steps.lookup.outputs.cache-hit }}
+        RECEIPT: ${{ runner.temp }}/lane-${{ steps.tree.outputs.key }}.txt
+      run: python3 "$GITHUB_ACTION_PATH/lane_receipt.py" report
+
+    - name: Record lane history
+      if: ${{ inputs.outcome != '' }}
+      shell: bash
+      env:
+        OBSERVED: ${{ inputs.outcome }}
+        KEY: ${{ steps.tree.outputs.key }}
+      run: |
+        case "$OBSERVED" in
+          green|red|cancelled|retried|infrastructure|reused) ;;
+          *) exit 1 ;;
+        esac
+        if [[ "$OBSERVED" == green && "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+          OBSERVED=retried
+        fi
+        printf 'Lane outcome %s for %s (run %s attempt %s)\n' \
+          "$OBSERVED" "$KEY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+        if [[ "$OBSERVED" == green && -n "$KEY" ]]; then
+          printf '%s green %s 1' "$KEY" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/lane-$KEY.txt"
+        fi
+
+    - name: Save fresh green only
+      if: ${{ inputs.outcome == 'green' && steps.tree.outputs.key != '' && success() }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ runner.temp }}/lane-${{ steps.tree.outputs.key }}.txt
+        key: lane-v1-${{ steps.tree.outputs.key }}

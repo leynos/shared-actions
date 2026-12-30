@@ -72,7 +72,22 @@ runs:
         # Python parser fails, instead of proceeding with blank fields.
         parsed="$(
         OIDC_JSON="${oidc_json}" python3 - <<'PY'
-        import base64, json, os
+        import base64, json, os, re
+
+
+        def parse_source(job_ref, job_sha):
+            """Validate decoded workflow claims before emitting checkout details."""
+            pattern = (
+                r"([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)/\.github/workflows/"
+                r"[^/@\r\n]+\.ya?ml@[^\s]+"
+            )
+            match = re.fullmatch(pattern, job_ref) if isinstance(job_ref, str) else None
+            if not match or match[1].split("/")[1] in {".", ".."}:
+                raise SystemExit("Invalid job_workflow_ref")
+            if not isinstance(job_sha, str) or not re.fullmatch(r"[a-fA-F0-9]{40}", job_sha):
+                raise SystemExit("Invalid job_workflow_sha")
+            return match[1], job_sha
+
 
         d = json.loads(os.environ["OIDC_JSON"])
         jwt = d["value"]
@@ -81,16 +96,7 @@ runs:
         payload += "=" * (-len(payload) % 4)
         claims = json.loads(base64.urlsafe_b64decode(payload).decode("utf-8"))
 
-        job_ref = claims.get("job_workflow_ref")
-        job_sha = claims.get("job_workflow_sha")
-        if not job_ref or not job_sha:
-            raise SystemExit(
-                f"Missing job_workflow_ref/job_workflow_sha in OIDC claims "
-                f"(job_workflow_ref={bool(job_ref)}, job_workflow_sha={bool(job_sha)})"
-            )
-
-        repo = job_ref.split("/.github/workflows/")[0]
-        print(repo, job_sha)
+        print(*parse_source(claims.get("job_workflow_ref"), claims.get("job_workflow_sha")))
         PY
         )"
 

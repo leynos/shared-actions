@@ -14,6 +14,11 @@ import fc_check
 import fc_summary
 from fc_model import FreshConsumerError
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+
+from workflow_scripts.github_commands import escape_data
+
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
@@ -117,7 +122,7 @@ def main() -> int:
                 request_from_environment(), fc_check.Runtime(Path(work))
             )
     except FreshConsumerError as error:
-        print(f"::error title=fresh-consumer::{error}".replace("\n", "%0A"))
+        print(f"::error title=fresh-consumer::{escape_data(str(error))}")
         return 1
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -130,10 +135,8 @@ def main() -> int:
     )
     for library in report["libraries"]:
         if library["verdict"] == "warning":
-            print(
-                f"::warning title=fresh-consumer::{library['name']}: "
-                f"{library['message']}"
-            )
+            message = f"{library['name']}: {library['message']}"
+            print(f"::warning title=fresh-consumer::{escape_data(message)}")
     return 0 if report["verdict"] == "pass" else 1
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["typer>=0.17,<0.18"]
+# dependencies = ["syspath-hack>=0.4.0,<0.5.0", "typer>=0.17,<0.18"]
 # ///
 """Resolve the release tag and semantic version for the current run."""
 
@@ -9,9 +9,15 @@ from __future__ import annotations
 
 import os
 import re
-from pathlib import Path  # noqa: TC003  # used at runtime for Typer CLI types
+from pathlib import Path
 
 import typer
+from syspath_hack import prepend_project_root
+
+prepend_project_root(start=Path(__file__).resolve().parent)
+
+from actions_common import file_record
+from workflow_scripts.github_commands import escape_data
 
 TAG_OPTION = typer.Option(None, envvar="INPUT_TAG")
 GITHUB_OUTPUT_OPTION = typer.Option(..., envvar="GITHUB_OUTPUT")
@@ -21,7 +27,7 @@ def _emit_outputs(dest: Path, tag: str, version: str) -> None:
     """Append the tag and version to ``dest`` as multiline GitHub outputs."""
     with dest.open("a", encoding="utf-8") as fh:
         for key, value in (("tag", tag), ("version", version)):
-            fh.write(f"{key}<<__EOF__\n{value}\n__EOF__\n")
+            fh.write(file_record(key, value, delimiter="__EOF__"))
 
 
 def main(
@@ -64,7 +70,7 @@ def main(
     if not re.fullmatch(semver_pattern, resolved_tag):
         typer.echo(
             "::error::Tag must be a valid semantic version (e.g. v1.2.3), "
-            f"got '{resolved_tag}'.",
+            f"got '{escape_data(resolved_tag)}'.",
             err=True,
         )
         raise typer.Exit(1)

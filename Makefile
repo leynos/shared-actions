@@ -91,7 +91,8 @@ DOCTEST_PATHS ?= actions_common.py bool_utils.py cargo_utils.py cmd_utils.py com
 	uv_gate/uv_gate.py \
 	workflow_scripts/dependabot_commit_audit.py \
 	workflow_scripts/dependabot_decision.py \
-	workflow_scripts/dependabot_metrics.py
+	workflow_scripts/dependabot_metrics.py \
+	workflow_scripts/github_commands.py
 
 doctest: .venv ## Execute the examples in docstrings
 	$(UV) run --with typer --with packaging --with plumbum --with pyyaml --with pytest-bdd --with syrupy --with hypothesis pytest --doctest-modules -p no:cacheprovider -q $(DOCTEST_PATHS)

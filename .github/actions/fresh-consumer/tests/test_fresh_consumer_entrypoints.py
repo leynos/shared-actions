@@ -88,14 +88,16 @@ def test_an_unreadable_source_is_an_error_annotation(
 
     def refuse(*_: object) -> typ.NoReturn:
         """Raise as an unreadable source would."""
-        message = "no such source"
+        message = "no such source%0A\r\nnext"
         raise FreshConsumerError(message)
 
     monkeypatch.setattr(fc_check, "check", refuse)
 
     assert run_fresh_consumer.main() == 1, "the step fails"
     printed = capsys.readouterr().out
-    assert "::error title=fresh-consumer::no such source" in printed, printed
+    assert "::error title=fresh-consumer::no such source%250A%0D%0Anext" in printed, (
+        printed
+    )
 
 
 def test_inputs_only_locate_what_is_checked(

@@ -12,14 +12,17 @@ import pathlib
 import typing as typ
 
 if __package__:
+    from .github_commands import escape_data
     from .mutation_cargo_inventory import MUTANT_INVENTORY, InventoryFailure
     from .mutation_cargo_outcome import NO_MUTANTS
     from .output import emit, fail
 else:
+    import github_commands
     import mutation_cargo_inventory
     import mutation_cargo_outcome
     from output import emit, fail
 
+    escape_data = github_commands.escape_data
     MUTANT_INVENTORY = mutation_cargo_inventory.MUTANT_INVENTORY
     InventoryFailure = mutation_cargo_inventory.InventoryFailure
     NO_MUTANTS = mutation_cargo_outcome.NO_MUTANTS
@@ -73,7 +76,7 @@ def _unreadable_inventory(
     reason = (
         f" [reason={failure.value}]" if isinstance(failure, InventoryFailure) else ""
     )
-    path = str(inventory).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    path = escape_data(str(inventory))
     print(
         f"::warning title=Mutation testing::the mutant inventory at "
         f"{path} could not be read, so an empty run cannot be told "

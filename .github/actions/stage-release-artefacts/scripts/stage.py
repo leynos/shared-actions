@@ -36,6 +36,7 @@ from syspath_hack import prepend_project_root, prepend_to_syspath
 # Add script directory to path for stage_common import
 _SCRIPT_DIR = Path(__file__).resolve().parent
 prepend_to_syspath(_SCRIPT_DIR)
+prepend_project_root(start=_SCRIPT_DIR)
 
 from stage_common import (
     StageError,
@@ -49,9 +50,6 @@ from stage_common.output import (
     prepare_output_data,
     write_github_output,
 )
-
-# Add project root for bool_utils import
-prepend_project_root(start=_SCRIPT_DIR)
 
 from actions_common import normalize_input_env
 from bool_utils import coerce_bool

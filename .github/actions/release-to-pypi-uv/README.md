@@ -26,7 +26,7 @@ into a failing error so misconfigured globs surface early.
 
 Both `fail-on-empty` and `fail-on-dynamic-version` are opt-in. The validator
 accepts `true`, `1`, `on`, `yes`, and `y` regardless of case or surrounding
-whitespace. Absent, blank, and unrecognised values leave the check disabled. Use
+whitespace. Absent, blank, and unrecognized values leave the check disabled. Use
 `true` explicitly when a release must fail on these conditions.
 
 Directories named `.venv`, `venv`, `.mypy_cache`, `.pytest_cache`, `.cache`,

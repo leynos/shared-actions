@@ -522,7 +522,9 @@ def test_prepare_template_options_unknown_architecture(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("embed", [False, True])
-def test_module_embedding_is_optional(tmp_path: Path, *, embed: bool) -> None:
+def test_module_embedding_is_optional(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, embed: bool
+) -> None:
     """Only explicit opt-in adds the module and its localised help to WiX."""
     app = tmp_path / "example.exe"
     app.write_bytes(b"binary")
@@ -532,12 +534,12 @@ def test_module_embedding_is_optional(tmp_path: Path, *, embed: bool) -> None:
     (module / "MyModule.psm1").touch()
     (locale / "MyModule-help.xml").touch()
     output = tmp_path / "example.wxs"
+    monkeypatch.setenv("POWERSHELL_HELP_DIR", str(module) if embed else "")
     GENERATE_WXS.main(
         output=output,
         version="1.0.0",
         architecture="x64",
         application=str(app),
-        powershell_help_dir=module if embed else None,
     )
     contents = output.read_text(encoding="utf-8")
     for name in ("MyModule", "en-GB", "MyModule.psm1", "MyModule-help.xml"):
@@ -546,20 +548,24 @@ def test_module_embedding_is_optional(tmp_path: Path, *, embed: bool) -> None:
 
 @pytest.mark.parametrize("existing", [False, True])
 def test_unusable_help_directory_stops_authoring(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], *, existing: bool
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    existing: bool,
 ) -> None:
     """An explicit missing or empty module must not silently produce an MSI."""
     module = tmp_path / "MyModule"
     if existing:
         module.mkdir()
     output = tmp_path / "example.wxs"
+    monkeypatch.setenv("POWERSHELL_HELP_DIR", str(module))
     with pytest.raises(SystemExit) as failure:
         GENERATE_WXS.main(
             output=output,
             version="1.0.0",
             architecture="x64",
             application="example.exe",
-            powershell_help_dir=module,
         )
     assert failure.value.code == 1
     assert "powershell-help-dir" in capsys.readouterr().err

@@ -247,10 +247,6 @@ function Build-WxsGenerationArguments {
         }
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($env:POWERSHELL_HELP_DIR)) {
-        $arguments += @('--powershell-help-dir', $env:POWERSHELL_HELP_DIR)
-    }
-
     if (-not [string]::IsNullOrWhiteSpace($env:ADDITIONAL_FILES)) {
         $entries = $env:ADDITIONAL_FILES -split "(`r`n|`n|`r)"
         foreach ($entry in $entries) {

@@ -250,9 +250,7 @@ def test_the_committed_baseline_is_read_without_a_checkout() -> None:
     assert names.index("Restore baselines") < names.index("Ensure baseline files")
 
 
-def _ensure(
-    tmp_path: Path, *, action: Path, committed: str, restored: bool, check: bool = True
-) -> Path:
+def _ensure(tmp_path: Path, *, action: Path, committed: str, restored: bool) -> Path:
     """Run the Ensure step with a stub `curl`; return the working directory."""
     step = _step(action, "Ensure baseline files")
     work = tmp_path / "work"
@@ -300,7 +298,7 @@ def _ensure(
         ["bash", "-c", step["run"]],  # noqa: S607
         cwd=work,
         env=env,
-        check=check,
+        check=True,
         capture_output=True,
     )
     return work

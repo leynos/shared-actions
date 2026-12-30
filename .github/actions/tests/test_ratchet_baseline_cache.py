@@ -296,19 +296,17 @@ def test_publish_baseline_is_validated_before_anything_runs(action: str) -> None
 
 @pytest.mark.parametrize("action", ACTION_IDS)
 @pytest.mark.parametrize(
-    ("restore", "hit", "save", "expected"),
+    ("outcomes", "expected"),
     [
-        ("success", "true", "success", ("hit", "saved")),
-        ("success", "", "skipped", ("miss", "skipped")),
-        ("skipped", "", "skipped", ("skipped", "skipped")),
-        ("failure", "private-key", "failure", ("error", "error")),
+        (("success", "true", "success"), ("hit", "saved")),
+        (("success", "", "skipped"), ("miss", "skipped")),
+        (("skipped", "", "skipped"), ("skipped", "skipped")),
+        (("failure", "private-key", "failure"), ("error", "error")),
     ],
 )
 def test_cache_reporting(
     action: str,
-    restore: str,
-    hit: str,
-    save: str,
+    outcomes: tuple[str, str, str],
     expected: tuple[str, str],
     tmp_path: Path,
 ) -> None:
@@ -323,6 +321,7 @@ def test_cache_reporting(
     steps = _steps(action)
     assert steps.index(_step(action, after)) < steps.index(report)
     assert "always()" in report["if"]
+    restore, hit, save = outcomes
     observations = {
         "${{ inputs.with-ratchet }}": "true",
         "true": "true",

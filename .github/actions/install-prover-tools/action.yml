@@ -7,8 +7,14 @@ inputs:
   tools:
     description: >-
       Space-separated tools to install, from `kani`, `verus` and `z3`. `verus`
-      also installs `z3`, which Verus needs and does not ship.
+      also installs `z3` unless verus-bundles-z3 is true.
     required: true
+  verus-bundles-z3:
+    description: >-
+      Skip the implicit Z3 installation for Verus releases with a bundled
+      solver. Explicitly requesting z3 still installs it.
+    required: false
+    default: 'false'
   prover-tools-sha:
     description: >-
       Full 40-character commit SHA of leynos/rust-prover-tools. It decides the
@@ -94,6 +100,7 @@ runs:
       shell: bash
       env:
         INPUT_TOOLS: ${{ inputs.tools }}
+        INPUT_BUNDLED: ${{ inputs.verus-bundles-z3 }}
         INPUT_SHA: ${{ inputs.prover-tools-sha }}
         INPUT_ROOT: ${{ inputs.repo-root }}
         INPUT_IMAGE: ${{ inputs.runner-image }}
@@ -111,6 +118,7 @@ runs:
           --tools "$INPUT_TOOLS" --sha "$INPUT_SHA" \
           --repo-root "$INPUT_ROOT" --runner-image "$INPUT_IMAGE" \
           --lane "$LANE" --cache-root "$CACHE_ROOT" \
+          --verus-bundles-z3 "$INPUT_BUNDLED" \
           --cache "$INPUT_CACHE" \
           --kani-install-dir "$INPUT_KANI_DIR" \
           --verus-install-dir "$INPUT_VERUS_DIR" \

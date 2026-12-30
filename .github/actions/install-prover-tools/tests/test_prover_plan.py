@@ -333,3 +333,28 @@ def test_without_a_pin_tomllib_is_never_needed(
     outputs = prover_plan.plan(_request(repo, tools="kani"))
 
     assert outputs["kani-snapshot"] == "false", "no pin, no TOML read"
+
+
+def test_bundled_solver_skips_the_separate_install_and_cache(repo: Path) -> None:
+    """A Verus release with its own solver needs no external Z3 archive."""
+    outputs = prover_plan.plan(_request(repo, tools="verus", verus_bundles_z3="true"))
+
+    assert outputs["verus"] == "true"
+    assert outputs["z3"] == outputs["z3-cached"] == "false"
+    assert "z3-key" not in outputs
+    assert "z3-install-dir" not in outputs
+
+
+def test_explicit_z3_still_installs_with_bundled_verus(repo: Path) -> None:
+    """An explicit solver request is independent of the Verus dependency."""
+    outputs = prover_plan.plan(
+        _request(repo, tools="verus z3", verus_bundles_z3="true")
+    )
+
+    assert outputs["z3"] == outputs["z3-cached"] == "true"
+
+
+def test_invalid_bundled_solver_flag_is_rejected(repo: Path) -> None:
+    """Reject misspellings before selecting a solver."""
+    with pytest.raises(prover_plan.PlanError, match="verus-bundles-z3 must be"):
+        prover_plan.plan(_request(repo, verus_bundles_z3="maybe"))

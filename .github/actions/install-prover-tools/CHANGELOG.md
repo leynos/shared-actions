@@ -9,6 +9,7 @@ this file.
   installs Kani through `prover-tools kani snapshot install` and `check` (inputs
   `kani-snapshot` and `github-token`; outputs `kani-snapshot` and
   `kani-snapshot-pin`). Without a pin the action is unchanged.
+- Allow Verus releases to use their bundled solver with `verus-bundles-z3`.
 - Repin the default `rust-prover-tools` revision to `74b3faf3`, which installs
   the Kani 0.67.0 Linux x86_64 frontend from that repository's immutable
   `kani-frontend-0.67.0-r1` release instead of the quickinstall asset, and

@@ -158,6 +158,7 @@ HOSTED_LINUX_EXEMPTIONS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ): _SHORT_SELF_TEST_REASON,
     ("test-install-mdtablefix.yml", "install-mdtablefix"): _SHORT_SELF_TEST_REASON,
     ("test-install-whitaker.yml", "install-whitaker"): _SHORT_SELF_TEST_REASON,
+    ("test-install-whitaker.yml", "install-whitaker-default"): _SHORT_SELF_TEST_REASON,
     ("test-install-whitaker.yml", "install-whitaker-failure"): _SHORT_SELF_TEST_REASON,
     ("test-setup-rust-clang-lld.yml", "installs-on-linux"): _SHORT_SELF_TEST_REASON,
     ("test-setup-rust-mold.yml", "installs-on-linux"): _SHORT_SELF_TEST_REASON,

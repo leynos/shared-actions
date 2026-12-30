@@ -48,6 +48,32 @@ jobs:
           echo "whitaker_test_installer_path=${cargo_home}/bin/whitaker-installer"
           echo "whitaker_test_installation=complete"
 
+  install-whitaker-default:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the default Whitaker without restoring caches
+        id: install
+        uses: ./.github/actions/install-whitaker
+        with:
+          cache-provider: external
+          cargo-home: ${{ runner.temp }}/whitaker-default-cargo
+
+      - name: Verify the default installer and bootstrapped snapshot
+        shell: bash
+        env:
+          SNAPSHOT: ${{ steps.install.outputs.clippy-snapshot }}
+        run: |
+          set -euo pipefail
+          bin="${RUNNER_TEMP}/whitaker-default-cargo/bin"
+          test -x "$bin/whitaker-installer"
+          grep -Fxq '0.2.12' "$bin/.whitaker-installer-version"
+          test -d "$SNAPSHOT"
+
   install-whitaker-windows:
     # The zip arm's only real exercise. Windows is the one platform whose
     # release asset is a zip, and issue #446 was invisible to every other leg

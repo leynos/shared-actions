@@ -3,6 +3,10 @@ name: Mutation testing (cargo-mutants)
 on:
   workflow_call:
     inputs:
+      use-ubuntu-2404:
+        description: Pin every job to Ubuntu 24.04 for image-sensitive tests.
+        type: boolean
+        default: false
       paths:
         description: >-
           Comma-separated path prefixes belonging to the root target.
@@ -155,7 +159,7 @@ permissions: {}
 
 jobs:
   detect:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.use-ubuntu-2404 && 'ubuntu-24.04' || 'ubuntu-latest' }}
     permissions:
       contents: read
       id-token: write
@@ -260,7 +264,7 @@ jobs:
   mutants:
     needs: detect
     if: ${{ needs.detect.outputs.has_changes == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.use-ubuntu-2404 && 'ubuntu-24.04' || 'ubuntu-latest' }}
     # The job ceiling sits at the platform maximum while the run step
     # carries the caller's `timeout-minutes` budget: a step timeout fails
     # the step (so the always() artefact upload still runs), whereas a
@@ -474,7 +478,7 @@ jobs:
   summarize:
     needs: [detect, mutants]
     if: ${{ always() && needs.detect.outputs.has_changes == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.use-ubuntu-2404 && 'ubuntu-24.04' || 'ubuntu-latest' }}
     permissions:
       contents: read
       id-token: write

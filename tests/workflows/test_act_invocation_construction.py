@@ -34,6 +34,8 @@ if typ.TYPE_CHECKING:
 #: not depend on the expression reader.
 _WORKFLOW: typ.Final[str] = "test-install-whitaker.yml"
 _JOB: typ.Final[str] = "install-whitaker"
+_ACT_LABELS: typ.Final = reading.RECOGNIZED_LINUX_LABELS | {"ubuntu-24.04"}
+_OTHER_LABELS: typ.Final = reading.RECOGNIZED_OTHER_LABELS - _ACT_LABELS
 
 
 def _invocation(tmp_path: Path) -> conftest.ActInvocation:
@@ -169,9 +171,10 @@ class TestPlatformImages:
         labels = {
             reading.UBICLOUD_LINUX,
             reading.HOSTED_LINUX,
+            "ubuntu-24.04",
         }
 
-        assert labels == reading.RECOGNIZED_LINUX_LABELS
+        assert labels == _ACT_LABELS
         assert [image.split("=", 1)[0] for image in images] == sorted(labels), (
             "every label in the vocabulary must be given an image, and no "
             f"other label may be: got {images}"
@@ -294,8 +297,8 @@ class TestPlatformClassificationIsTotal:
     """
 
     @given(
-        linux=st.lists(st.sampled_from(sorted(reading.RECOGNIZED_LINUX_LABELS))),
-        other=st.lists(st.sampled_from(sorted(reading.RECOGNIZED_OTHER_LABELS))),
+        linux=st.lists(st.sampled_from(sorted(_ACT_LABELS))),
+        other=st.lists(st.sampled_from(sorted(_OTHER_LABELS))),
         compared=st.lists(_COMPARED_VALUE, max_size=3),
     )
     def test_only_expressions_of_linux_labels_are_accepted(

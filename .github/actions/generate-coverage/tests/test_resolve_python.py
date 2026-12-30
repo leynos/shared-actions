@@ -379,3 +379,33 @@ def test_a_path_interpreter_falls_back_to_python_exe_beside_it(
     choice = resolver.choose_interpreter({"GC_PATH_PYTHON": bare}, tmp_path / "none")
 
     assert choice == resolver.Choice(str(tmp_path / "python.exe"), "PATH")
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_unpinned_path_warns_before_sync(
+    resolver: ModuleType,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    explicit: bool,
+) -> None:
+    """An incompatible runner default warns while a supported input wins."""
+    (tmp_path / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.14"\n')
+    output = tmp_path / "outputs"
+    env = {"GC_PATH_PYTHON": "/py/default", "GITHUB_OUTPUT": str(output)}
+    if explicit:
+        env["INPUT_PYTHON_VERSION"] = "3.14"
+    run = FakeRunner(
+        installed={"/py/default": "/py/default", "3.14": "/py/new"},
+        versions={"/py/default": "3.12", "/py/new": "3.14"},
+    )
+    assert resolver.main(env, tmp_path, run) == 0
+    log = capsys.readouterr().out
+    if explicit:
+        assert "::warning" not in log
+        assert "baseline-segment=py3.14-" in output.read_text()
+    else:
+        assert "::warning" in log
+        assert "Python 3.12 from PATH" in log
+        assert "requires-python" in log
+        assert "baseline-segment=py3.12-" in output.read_text()

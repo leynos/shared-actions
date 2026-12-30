@@ -3,6 +3,10 @@
 Build and publish Python distributions via
 [uv](https://github.com/astral-sh/uv) with GitHub's trusted publishing flow.
 
+Release tags require a lowercase `v` followed by a strict SemVer version. Tags
+such as `v01.2.3` and `v1.2.3-rc..1` are rejected. This rule applies only to
+Git tags. Python package metadata validation remains separate.
+
 ## Inputs
 
 | Name                    | Description                                                                             | Required | Default             |

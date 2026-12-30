@@ -1,17 +1,17 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["typer>=0.17,<0.18"]
+# dependencies = ["typer>=0.17,<0.18", "semver>=3.0,<4"]
 # ///
 """Resolve the release tag and semantic version for the current run."""
 
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path  # noqa: TC003  # used at runtime for Typer CLI types
 
 import typer
+from semver import Version
 
 TAG_OPTION = typer.Option(None, envvar="INPUT_TAG")
 GITHUB_OUTPUT_OPTION = typer.Option(..., envvar="GITHUB_OUTPUT")
@@ -60,16 +60,20 @@ def main(
         )
         raise typer.Exit(1)
 
-    semver_pattern = r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
-    if not re.fullmatch(semver_pattern, resolved_tag):
+    version = resolved_tag.removeprefix("v")
+    try:
+        Version.parse(version)
+    except ValueError:
+        valid = False
+    else:
+        valid = resolved_tag.startswith("v")
+    if not valid:
         typer.echo(
             "::error::Tag must be a valid semantic version (e.g. v1.2.3), "
             f"got '{resolved_tag}'.",
             err=True,
         )
         raise typer.Exit(1)
-
-    version = resolved_tag.removeprefix("v")
 
     _emit_outputs(github_output, resolved_tag, version)
     typer.echo(f"Resolved release tag: {resolved_tag} (version: {version})")

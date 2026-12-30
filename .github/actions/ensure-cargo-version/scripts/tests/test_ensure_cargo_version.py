@@ -337,3 +337,33 @@ def test_main_creates_parent_directories_for_github_output(
     assert output_file.exists()
     contents = output_file.read_text(encoding="utf-8")
     assert "crate-version=1.0.0" in contents
+
+
+@pytest.mark.parametrize("build", ["5", "6"])
+def test_namespaced_release_preserves_build_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build: str
+) -> None:
+    """Compare exact versions even when SemVer precedence is equal."""
+    manifest = tmp_path / "Cargo.toml"
+    _write_manifest(manifest, "1.2.3-rc.1+build.5")
+    monkeypatch.setenv("GITHUB_REF_NAME", f"ship:crate-v1.2.3-rc.1+build.{build}")
+    output = tmp_path / "outputs"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    if build == "6":
+        with pytest.raises(SystemExit) as failure:
+            ensure.main(manifests=[manifest], tag_prefix="ship:")
+        assert failure.value.code == 1
+        return
+    ensure.main(manifests=[manifest], tag_prefix="ship:")
+    assert (
+        "version=1.2.3-rc.1+build.5" in output.read_text(encoding="utf-8").splitlines()
+    )
+
+
+@pytest.mark.parametrize("suffix", ["v01.2.3", "v1.2.3-rc..1", "v1.2.3-01", "main"])
+def test_non_semver_ref_keeps_namespace(
+    monkeypatch: pytest.MonkeyPatch, suffix: str
+) -> None:
+    """Unrecognised refs retain their namespace after prefix removal."""
+    monkeypatch.setenv("GITHUB_REF_NAME", f"ship:crate/{suffix}")
+    assert ensure._tag_from_ref("ship:") == f"crate/{suffix}"

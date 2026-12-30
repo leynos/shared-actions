@@ -209,3 +209,24 @@ def configure_windows_linkers(toolchain_name: str, target: str, rustup: str) -> 
                 env_key = f"CARGO_TARGET_{target.upper().replace('-', '_')}_LINKER"
                 os.environ.setdefault(env_key, cross_linker)
                 break
+
+
+def _matches_toolchain_channel(name: str, toolchain: str) -> bool:
+    """Return True if *name* matches *toolchain* exactly or by channel/dotted prefix."""
+    channel_prefix = f"{toolchain}-"
+    dotted_prefix = f"{toolchain}."
+    return name == toolchain or name.startswith((channel_prefix, dotted_prefix))
+
+
+def resolve_toolchain_name(
+    toolchain: str, target: str, installed_names: list[str]
+) -> str:
+    """Choose the best matching installed toolchain for *toolchain*."""
+    preferred = (f"{toolchain}-{target}", toolchain)
+    for name in installed_names:
+        if name in preferred:
+            return name
+    for name in installed_names:
+        if _matches_toolchain_channel(name, toolchain):
+            return name
+    return ""

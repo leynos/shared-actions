@@ -31,12 +31,15 @@ from plumbum.commands.processes import (
 from runtime import (
     CROSS_CONTAINER_ERROR_CODES,
     DEFAULT_HOST_TARGET,
+    requires_cross_container,
     runtime_available,
+    should_probe_container,
 )
 from toolchain import (
     configure_windows_linkers,
     read_default_toolchain,
     resolve_requested_toolchain,
+    resolve_toolchain_name,
 )
 from utils import (
     UnexpectedExecutableError,
@@ -60,21 +63,6 @@ from cmd_utils_importer import import_cmd_utils
 run_cmd = import_cmd_utils().run_cmd
 
 DEFAULT_TOOLCHAIN = read_default_toolchain()
-
-WINDOWS_TARGET_SUFFIXES = (
-    "-pc-windows-msvc",
-    "-pc-windows-gnu",
-    "-pc-windows-gnullvm",
-    "-windows-msvc",
-    "-windows-gnu",
-    "-windows-gnullvm",
-)
-
-BSD_TARGET_SUFFIXES = (
-    "unknown-freebsd",
-    "unknown-openbsd",
-    "unknown-netbsd",
-)
 
 app = typer.Typer(add_completion=False)
 
@@ -174,22 +162,6 @@ class _CommandWrapper:
         return getattr(self._command, name)
 
 
-def _target_is_windows(target: str) -> bool:
-    """Return True if *target* resolves to a Windows triple."""
-    normalized = target.strip().lower()
-    return any(normalized.endswith(suffix) for suffix in WINDOWS_TARGET_SUFFIXES)
-
-
-def should_probe_container(
-    host_platform: str, target: str, host_target: str = ""
-) -> bool:
-    """Determine whether container runtimes should be probed."""
-    if host_platform == "win32":
-        return not _target_is_windows(target)
-    # Building for the host's own native target requires no container runtime.
-    return not (host_target and target.strip().lower() == host_target.strip().lower())
-
-
 def _list_installed_toolchains(rustup_exec: str) -> list[str]:
     """Return installed rustup toolchain names."""
     result = run_validated(
@@ -200,27 +172,6 @@ def _list_installed_toolchains(rustup_exec: str) -> list[str]:
     )
     installed = result.stdout.splitlines()
     return [line.split()[0] for line in installed if line.strip()]
-
-
-def _matches_toolchain_channel(name: str, toolchain: str) -> bool:
-    """Return True if *name* matches *toolchain* exactly or by channel/dotted prefix."""
-    channel_prefix = f"{toolchain}-"
-    dotted_prefix = f"{toolchain}."
-    return name == toolchain or name.startswith((channel_prefix, dotted_prefix))
-
-
-def _resolve_toolchain_name(
-    toolchain: str, target: str, installed_names: list[str]
-) -> str:
-    """Choose the best matching installed toolchain for *toolchain*."""
-    preferred = (f"{toolchain}-{target}", toolchain)
-    for name in installed_names:
-        if name in preferred:
-            return name
-    for name in installed_names:
-        if _matches_toolchain_channel(name, toolchain):
-            return name
-    return ""
 
 
 def _probe_runtime(name: str) -> bool:
@@ -276,18 +227,6 @@ def _ensure_rustup_exec() -> str:
         raise typer.Exit(1) from None
 
 
-def _fallback_toolchain_name(toolchain: str, installed_names: list[str]) -> str:
-    """Return a toolchain matching *toolchain* or its channel prefix."""
-    return next(
-        (
-            name
-            for name in installed_names
-            if _matches_toolchain_channel(name, toolchain)
-        ),
-        "",
-    )
-
-
 def _install_toolchain_channel(rustup_exec: str, toolchain: str) -> None:
     """Install the requested *toolchain* channel via rustup."""
     try:
@@ -316,17 +255,13 @@ def _install_toolchain_channel(rustup_exec: str, toolchain: str) -> None:
 def _resolve_toolchain(rustup_exec: str, toolchain: str, target: str) -> str:
     """Return the installed toolchain to use for the build."""
     installed_names = _list_installed_toolchains(rustup_exec)
-    toolchain_name = _resolve_toolchain_name(toolchain, target, installed_names)
+    toolchain_name = resolve_toolchain_name(toolchain, target, installed_names)
     if toolchain_name:
         return toolchain_name
 
     _install_toolchain_channel(rustup_exec, toolchain)
     installed_names = _list_installed_toolchains(rustup_exec)
-    toolchain_name = _resolve_toolchain_name(toolchain, target, installed_names)
-    if toolchain_name:
-        return toolchain_name
-
-    toolchain_name = _fallback_toolchain_name(toolchain, installed_names)
+    toolchain_name = resolve_toolchain_name(toolchain, target, installed_names)
     if toolchain_name:
         return toolchain_name
 
@@ -368,13 +303,6 @@ def _decide_cross_usage(
 ) -> _CrossDecision:
     """Return how cross should be used for the build."""
     cross_path, cross_version = ensure_cross("0.2.5")
-    target_normalized = target.strip().lower()
-    host_normalized = host_target.strip().lower()
-    requires_cross_container = False
-    for suffix in BSD_TARGET_SUFFIXES:
-        if target_normalized.endswith(suffix):
-            requires_cross_container = not host_normalized.endswith(suffix)
-            break
     docker_present = False
     podman_present = False
     if should_probe_container(sys.platform, target, host_target):
@@ -404,7 +332,7 @@ def _decide_cross_usage(
         podman_present=podman_present,
         has_container=has_container,
         container_engine=container_engine,
-        requires_cross_container=requires_cross_container,
+        requires_cross_container=requires_cross_container(target, host_target),
     )
 
 

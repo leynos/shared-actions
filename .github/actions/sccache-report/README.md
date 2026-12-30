@@ -81,3 +81,33 @@ here and not in each consumer. Standing down is reported as a notice titled
 reports also logs `metric sccache-report.elapsed=<lt1s|lt10s|ge10s>`, the time
 the two statistics calls took in three buckets, with no path or raw duration in
 the line.
+
+## Investigating GHAC write errors
+
+Keep the warning and the original statistics. A write error counts a failed
+attempt to store an object. It does not establish a compilation failure or tell
+you why storage failed. Check the build result separately. Use the server
+diagnostic for the same operation to classify it.
+
+| Observation                                                       | Disposition                                                                                                                                                    |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ghac_reserve`, HTTP 409 and `AlreadyExists` for the same key     | A writer already reserved that immutable entry. Leave the existing reservation alone. Do not retry the same key or assume the other writer finished uploading. |
+| HTTP 401 or 403                                                   | Check the runner's cache access and job permissions. Never print credentials.                                                                                  |
+| Server startup failure and `sccache-status: fallback`             | Compilation runs uncached. There is no report from this server.                                                                                                |
+| Other storage errors, a bare 409 or a counter without diagnostics | Keep the failure unclassified and investigate the backend. Do not subtract it from the write count.                                                            |
+
+[Podbot job 116202068277](https://github.com/leynos/podbot/actions/runs/38667301956/job/116202068277)
+used sccache 0.17.0 and reported three write errors with the reservation
+diagnostic. Both compilation and tests passed. The behaviour below is verified
+for that version only.
+
+To reproduce locally, use two independent sccache 0.17.0 servers and a loopback
+GHAC test double. Allow both startup checks, return a miss for both reads, and
+compile the same C source with GCC into separate object files. Accept the first
+reservation, upload and commit. Reject the second reservation for the same
+content key with HTTP 409. Both compiles succeeded in this probe. The winner
+recorded one write. The other server logged `AlreadyExists`, recorded one
+`cache_write_errors` and left `cache_errors.counts` empty. Repeating with HTTP
+401 and 507 produced the same counters but different diagnostics. This is why
+the health check must retain the full count even when a collision looks
+harmless. Share only redacted diagnostics.

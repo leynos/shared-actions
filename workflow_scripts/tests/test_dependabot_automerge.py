@@ -140,10 +140,14 @@ class TestNormalizeMergeMethod:
         result = dependabot_automerge._normalize_merge_method(input_value)
         assert result.name == expected, f"Expected {expected} for input '{input_value}'"
 
-    def test_invalid_value_raises(self) -> None:
+    def test_invalid_value_raises(self, capsys: pytest.CaptureFixture[str]) -> None:
         """Invalid merge methods cause a failure."""
         with pytest.raises(SystemExit, match="1"):
             dependabot_automerge._normalize_merge_method("invalid")
+        assert capsys.readouterr().err == (
+            "automerge_status=error\nautomerge_error=Invalid merge_method 'invalid'. "
+            "Allowed: merge, rebase, squash.\n"
+        )
 
 
 class TestNormalizeLabel:
@@ -190,11 +194,23 @@ class TestResolveRepository:
         result = dependabot_automerge._resolve_repository(None, None)
         assert result == "env/repo", "Should fall back to env var"
 
-    def test_missing_repository_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize(
+        "event", [None, {"repository": "a/b"}, {"repository": {"full_name": 5}}]
+    )
+    def test_missing_repository_raises(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        event: dict[str, graphql_client.JsonValue] | None,
+    ) -> None:
         """Raises when no repository can be determined."""
         monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
         with pytest.raises(SystemExit, match="1"):
-            dependabot_automerge._resolve_repository(None, None)
+            dependabot_automerge._resolve_repository(None, event)
+        assert capsys.readouterr().err == (
+            "automerge_status=error\nautomerge_error=Repository not provided. "
+            "Set INPUT_REPOSITORY or GITHUB_REPOSITORY.\n"
+        )
 
 
 class TestResolvePullRequestNumber:
@@ -221,10 +237,22 @@ class TestResolvePullRequestNumber:
         )
         assert result == 123, "String number should be parsed"
 
-    def test_missing_number_raises(self) -> None:
+    @pytest.mark.parametrize(
+        "event",
+        [{"action": "opened"}, {"pull_request": {}}, {"pull_request": {"number": "x"}}],
+    )
+    def test_missing_number_raises(
+        self,
+        event: dict[str, graphql_client.JsonValue],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
         """Raises when no PR number can be determined."""
         with pytest.raises(SystemExit, match="1"):
-            dependabot_automerge._resolve_pull_request_number(None, {})
+            dependabot_automerge._resolve_pull_request_number(None, event)
+        assert capsys.readouterr().err == (
+            "automerge_status=error\nautomerge_error=Pull request number not provided. "
+            "Set INPUT_PULL_REQUEST_NUMBER or include it in the event payload.\n"
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -208,6 +208,12 @@ inputs:
       every entry must resolve inside the repository.
     required: false
     default: ""
+  python-coverage-omit:
+    description: >-
+      Comma- or newline-separated Slipcover omit patterns. Set pytest-workers
+      to an empty string when exclusions must apply on Slipcover 1.0.18.
+    required: false
+    default: ""
   python-version:
     description: >-
       Interpreter for the Python coverage venv, as uv's `--python` accepts it
@@ -510,6 +516,7 @@ runs:
         BASELINE_PYTHON_FILE: ${{ inputs.baseline-python-file }}
         GC_COVERAGE_PYTHON: ${{ steps.interpreter.outputs.python }}
         INPUT_PYTEST_WORKERS: ${{ inputs.pytest-workers }}
+        INPUT_PYTHON_COVERAGE_OMIT: ${{ inputs.python-coverage-omit }}
         INPUT_PYTHON_SOURCE: ${{ inputs.python-source }}
       shell: bash
     - if: inputs.build-only != 'true' && steps.detect.outputs.lang == 'mixed'

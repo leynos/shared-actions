@@ -398,6 +398,7 @@ def _coverage_args(
     out: Path,
     workers: str = "",
     python_source: str = "",
+    python_omit: str = "",
 ) -> list[str]:
     """Return the slipcover/pytest argv for the requested format.
 
@@ -407,6 +408,9 @@ def _coverage_args(
     args: list[str] = [*SLIPCOVER_ARGS]
     if python_source.strip():
         args.extend(["--source", python_source])
+    if python_omit.strip():
+        patterns = ",".join(line for line in python_omit.splitlines() if line.strip())
+        args.extend(["--omit", patterns])
     args.append(SLIPCOVER_BRANCH_ARG)
     if fmt == "cobertura":
         # slipcover treats --xml as a boolean flag; --out sets the report path
@@ -423,6 +427,7 @@ def coverage_cmd_for_fmt(
     workers: str = "",
     python_source: str = "",
     interpreter: str = "",
+    python_omit: str = "",
 ) -> BaseCommand:
     """Return the slipcover command for the requested coverage format.
 
@@ -447,6 +452,8 @@ def coverage_cmd_for_fmt(
     interpreter : str
         Resolved Python the coverage venv is built on; empty keeps uv's own
         discovery.
+    python_omit : str
+        Comma- or newline-separated Slipcover exclusion patterns.
 
     Returns
     -------
@@ -459,7 +466,7 @@ def coverage_cmd_for_fmt(
     # inside the command line the command logger reports. A bounded state line
     # distinguishes a deliberate scope from the Slipcover default at a glance.
     typer.echo(f"Coverage command: format={fmt}, source scope={scope}")
-    return python_cmd[_coverage_args(fmt, out, workers, python_source)]
+    return python_cmd[_coverage_args(fmt, out, workers, python_source, python_omit)]
 
 
 @contextlib.contextmanager
@@ -530,6 +537,7 @@ def _run_coverage(
     workers: str = "",
     python_source: str = "",
     interpreter: str = "",
+    python_omit: str = "",
 ) -> str:
     """Run slipcover and return the line coverage percentage.
 
@@ -547,6 +555,8 @@ def _run_coverage(
     interpreter : str
         Resolved Python the coverage venv is built on; empty keeps uv's own
         discovery.
+    python_omit : str
+        Comma- or newline-separated Slipcover exclusion patterns.
 
     Returns
     -------
@@ -561,7 +571,9 @@ def _run_coverage(
         ``coveragepy`` format mode.
     """
     try:
-        cmd = coverage_cmd_for_fmt(fmt, out, workers, python_source, interpreter)
+        cmd = coverage_cmd_for_fmt(
+            fmt, out, workers, python_source, interpreter, python_omit
+        )
         run_cmd(cmd, method="run_fg", env=coverage_child_env(interpreter))
     except ProcessExecutionError as exc:
         raise typer.Exit(code=process_error_to_run_result(exc).returncode) from exc
@@ -804,7 +816,8 @@ def main(
     # The one read of the resolved interpreter; everything below takes it as a
     # parameter, so nothing further down depends on the ambient environment.
     interpreter = os.getenv(COVERAGE_PYTHON_ENV, "")
-    percent = _run_coverage(fmt, out, workers, source, interpreter)
+    omit = os.getenv("INPUT_PYTHON_COVERAGE_OMIT", "")
+    percent = _run_coverage(fmt, out, workers, source, interpreter, omit)
     typer.echo(f"Current coverage: {percent}%")
     previous = read_previous_coverage(baseline_file)
     if previous is not None:

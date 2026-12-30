@@ -398,11 +398,12 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: |
-          ~/.cargo/registry
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
           ~/.cargo/git
-        key: ${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+        key: ${{ runner.os }}-cargo2-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
         restore-keys: |
-          ${{ runner.os }}-cargo-
+          ${{ runner.os }}-cargo2-
     - name: Restore the cargo registry cache
       id: cargo-cache-restore
       if: ${{ inputs.cache-provider == 'github' && inputs.save-cache == 'false' }}
@@ -410,11 +411,12 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: |
-          ~/.cargo/registry
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
           ~/.cargo/git
-        key: ${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+        key: ${{ runner.os }}-cargo2-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
         restore-keys: |
-          ${{ runner.os }}-cargo-
+          ${{ runner.os }}-cargo2-
     - name: Report archive cache decisions
       if: ${{ always() }}
       shell: bash

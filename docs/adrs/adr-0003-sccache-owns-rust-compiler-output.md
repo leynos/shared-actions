@@ -35,10 +35,11 @@ keyed by compiler flags.
 Neither Rust action archives a `target` tree. sccache is the sole owner of
 compiler output.
 
-`setup-rust` caches the Cargo registry and Git index under the profile-agnostic
-key
-`${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}`,
-with a matching `${{ runner.os }}-cargo-` restore prefix. `generate-coverage`
+`setup-rust` caches the registry index, downloaded archives and Git
+dependencies under a profile-agnostic key. The new prefix excludes old archives
+that contain unpacked sources (issue #804). The action uses the key
+`${{ runner.os }}-cargo2-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}`,
+with a matching `${{ runner.os }}-cargo2-` restore prefix. `generate-coverage`
 caches the `cargo-binstall`, `cargo-llvm-cov`, and `cargo-nextest` binaries
 alongside the registry and Git index, under its existing key.
 

@@ -208,7 +208,12 @@ def test_cache_steps_still_archive_the_cargo_registry(manifest_path: Path) -> No
     """Guard against the contract passing because every cache step vanished."""
     entries = {entry for _, entry in _cache_path_entries(manifest_path)}
 
-    assert "~/.cargo/registry" in entries, (
+    registry = (
+        {"~/.cargo/registry/index", "~/.cargo/registry/cache"}
+        if manifest_path.parent.name == "setup-rust"
+        else {"~/.cargo/registry"}
+    )
+    assert registry <= entries, (
         f"{manifest_path.parent.name} must still archive the Cargo registry; "
         f"found {sorted(entries)}"
     )

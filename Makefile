@@ -259,3 +259,20 @@ nixie: ## Validate Mermaid diagrams
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \
 	awk 'BEGIN {FS=":"; printf "Available targets:\n"} {printf "  %-20s %s\n", $$1, $$2}'
+
+# Exercise the real transport without extending the offline test environment.
+# The two projects release separately. Build only the pinned Core checkout.
+SIMULACAT_REV := d4dd8d11534bbcd6547267cbb49342f4d2bb13b2
+SIMULACAT_CORE_REV := 53d070ef6c0661a96092e7991d994a61276b7692
+.PHONY: test-dependabot-simulacat
+test-dependabot-simulacat: ## Audit paginated Dependabot commits against loopback GraphQL
+	@set -eu; mkdir -p .cache; \
+	core=$$(mktemp -d .cache/simulacat-core.XXXXXXXX); \
+	trap 'rm -rf "$$core"' EXIT; \
+	git init --quiet "$$core"; \
+	git -C "$$core" fetch --depth=1 https://github.com/leynos/simulacat-core.git $(SIMULACAT_CORE_REV); \
+	git -C "$$core" checkout --quiet --detach $(SIMULACAT_CORE_REV); \
+	(cd "$$core" && bun install --frozen-lockfile && bun run generate && bun run build); \
+	SIMULACAT_CORE="$$PWD/$$core" $(UV) run --with pytest \
+		--with "simulacat @ git+https://github.com/leynos/simulacat.git@$(SIMULACAT_REV)" \
+		pytest -q tests/integration/test_dependabot_simulacat.py

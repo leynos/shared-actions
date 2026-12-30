@@ -27,12 +27,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 prepend_project_root(start=_SCRIPT_DIR)
 
 from bool_utils import coerce_bool_strict
-from cargo_utils import (
-    ManifestError,
-    find_workspace_root,
-    get_workspace_version,
-    read_manifest,
-)
+from cargo_utils import ManifestError, read_manifest, resolve_version
 
 app = App(config=cyclopts.config.Env("INPUT_", command=False))
 
@@ -74,28 +69,9 @@ def _read_manifest_version(path: Path) -> ManifestVersion:
     name = package.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ManifestError(path, "Could not read package.name")
-    crate_name = name.strip()
-
-    version = package.get("version")
-    if isinstance(version, dict) and version.get("workspace") is True:
-        workspace_manifest = find_workspace_root(path.parent)
-        if workspace_manifest is None:
-            raise ManifestError(
-                path,
-                "Could not resolve workspace root for inherited version",
-            )
-        workspace_version = get_workspace_version(workspace_manifest)
-        if workspace_version is None:
-            raise ManifestError(
-                workspace_manifest,
-                "Workspace manifest missing [workspace.package].version",
-            )
-        return ManifestVersion(path=path, name=crate_name, version=workspace_version)
-
-    if not isinstance(version, str) or not version.strip():
-        raise ManifestError(path, "Could not read package.version")
-
-    return ManifestVersion(path=path, name=crate_name, version=version.strip())
+    return ManifestVersion(
+        path=path, name=name.strip(), version=resolve_version(data, path)
+    )
 
 
 def _emit_error(title: str, message: str, *, path: Path | None = None) -> None:

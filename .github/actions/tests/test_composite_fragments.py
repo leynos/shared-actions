@@ -44,6 +44,18 @@ def _context(**overrides: object) -> ActionContext:
 class TestParseOutputs:
     """Validate how ``$GITHUB_OUTPUT`` lines are read back."""
 
+    def test_requires_a_terminator(self) -> None:
+        """Report the field without exposing any of its contents."""
+        with pytest.raises(ValueError, match="first") as error:
+            parse_outputs(["first<<END", "private", "second=value"])
+        assert "private" not in str(error.value)
+        assert "second=value" not in str(error.value)
+
+    def test_empty_record_with_equals_in_delimiter(self) -> None:
+        """Consume the exact marker and leave the next assignment intact."""
+        lines = ["first<<A=B", "A=B", "second=value"]
+        assert parse_outputs(lines) == {"first": "", "second": "value"}
+
     def test_reads_single_line_assignments(self) -> None:
         """Verify the ordinary ``name=value`` form."""
         assert parse_outputs(["a=1", "b=two"]) == {"a": "1", "b": "two"}, (

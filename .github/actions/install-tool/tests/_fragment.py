@@ -22,6 +22,8 @@ import typing as typ
 
 import pytest
 
+from composite_fragments import parse_outputs
+
 if typ.TYPE_CHECKING:  # pragma: no cover - imported for annotations only
     from pathlib import Path
 
@@ -87,27 +89,6 @@ class Result:
         return emitted
 
 
-def _parse_outputs(raw: str) -> dict[str, str]:
-    """Parse a `GITHUB_OUTPUT` file the way the runner does."""
-    parsed: dict[str, str] = {}
-    lines = raw.splitlines()
-    index = 0
-    while index < len(lines):
-        name, separator, value = lines[index].partition("=")
-        if "<<" in name:
-            name, _, delimiter = name.partition("<<")
-            body: list[str] = []
-            index += 1
-            while index < len(lines) and lines[index] != delimiter:
-                body.append(lines[index])
-                index += 1
-            parsed[name] = "\n".join(body)
-        elif separator:
-            parsed[name] = value
-        index += 1
-    return parsed
-
-
 def run_step(
     step: dict[str, typ.Any],
     context: Context,
@@ -162,7 +143,7 @@ def run_step(
         returncode=completed.returncode,
         stdout=completed.stdout,
         stderr=completed.stderr,
-        outputs=_parse_outputs(output_file.read_text(encoding="utf-8")),
-        env=_parse_outputs(env_file.read_text(encoding="utf-8")),
+        outputs=parse_outputs(output_file.read_text(encoding="utf-8").splitlines()),
+        env=parse_outputs(env_file.read_text(encoding="utf-8").splitlines()),
         path_additions=path_file.read_text(encoding="utf-8").splitlines(),
     )

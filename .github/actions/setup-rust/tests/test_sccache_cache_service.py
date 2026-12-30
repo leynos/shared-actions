@@ -32,6 +32,8 @@ import pytest
 import yaml
 from setup_rust_test_helpers import ACTION_PATH, get_step, requires_bash
 
+from composite_fragments import parse_outputs
+
 if typ.TYPE_CHECKING:  # pragma: no cover - imported for annotations only
     from pathlib import Path
 
@@ -216,7 +218,7 @@ class TestRecord:
         _completed, _env, output = _run(
             _script(RECORD_STEP), tmp_path, environment={name: "recorded-value"}
         )
-        parsed = _parse_outputs(output)
+        parsed = parse_outputs(output.splitlines())
 
         assert parsed[f"{key.lower()}_state"] == "set"
         assert parsed[f"{key.lower()}_value"] == "recorded-value"
@@ -234,7 +236,7 @@ class TestRecord:
         _completed, _env, output = _run(
             _script(RECORD_STEP), tmp_path, environment={name: ""}
         )
-        parsed = _parse_outputs(output)
+        parsed = parse_outputs(output.splitlines())
 
         assert parsed[f"{key.lower()}_state"] == "set"
         assert parsed[f"{key.lower()}_value"] == ""
@@ -245,7 +247,7 @@ class TestRecord:
     ) -> None:
         """A caller who never set it must not acquire one from the restore."""
         _completed, _env, output = _run(_script(RECORD_STEP), tmp_path, environment={})
-        parsed = _parse_outputs(output)
+        parsed = parse_outputs(output.splitlines())
 
         assert parsed[f"{key.lower()}_state"] == "unset"
         assert f"{key.lower()}_value" not in parsed
@@ -295,7 +297,7 @@ class TestInjection:
             tmp_path,
             environment={"ACTIONS_CACHE_SERVICE_V2": self.HOSTILE},
         )
-        parsed = _parse_outputs(output)
+        parsed = parse_outputs(output.splitlines())
 
         assert parsed["cache_service_value"] == self.HOSTILE
         assert "PATH" not in parsed
@@ -490,7 +492,7 @@ class TestRoundTrip:
             tmp_path,
             environment={"ACTIONS_CACHE_SERVICE_V2": value},
         )
-        recorded = _parse_outputs(output)
+        recorded = parse_outputs(output.splitlines())
 
         restore_root = tmp_path / "restore"
         restore_root.mkdir()
@@ -512,28 +514,3 @@ class TestRoundTrip:
         else:
             assert "ACTIONS_CACHE_SERVICE_V2<<" in written
             assert value in written.splitlines()
-
-
-def _parse_outputs(raw: str) -> dict[str, str]:
-    """Parse a `GITHUB_OUTPUT` file the way the runner does.
-
-    Only the two forms this action writes are handled: `name=value` and the
-    heredoc delimiter form that carries an empty or multi-line value.
-    """
-    parsed: dict[str, str] = {}
-    lines = raw.splitlines()
-    index = 0
-    while index < len(lines):
-        name, _, value = lines[index].partition("=")
-        if "<<" in name:
-            name, _, delimiter = name.partition("<<")
-            body: list[str] = []
-            index += 1
-            while index < len(lines) and lines[index] != delimiter:
-                body.append(lines[index])
-                index += 1
-            parsed[name] = "\n".join(body)
-        else:
-            parsed[name] = value
-        index += 1
-    return parsed

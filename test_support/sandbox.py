@@ -1,4 +1,23 @@
-"""Sandbox test helpers for validate-linux-packages."""
+"""Simulate sandbox commands for validate-linux-packages.
+
+Purpose
+-------
+Record commands and timeouts without launching a container.
+
+Utility
+-------
+Use DummySandbox for successful runs and RaisingSandbox to exercise failures.
+
+Usage
+-----
+>>> from pathlib import Path
+>>> from tempfile import TemporaryDirectory
+>>> calls = []
+>>> with TemporaryDirectory() as root:
+...     _ = DummySandbox(Path(root), calls).exec("ls", timeout=5)
+>>> calls
+[(('ls',), 5)]
+"""
 
 from __future__ import annotations
 
@@ -13,6 +32,19 @@ else:  # pragma: no cover - runtime fallback
 
 class DummySandbox:
     """Minimal sandbox session recording exec calls for assertions.
+
+    Parameters
+    ----------
+    root : Path
+        Directory to create for the session.
+    calls : list
+        Shared command and timeout history.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> DummySandbox(Path.cwd(), []).isolation is None
+    True
 
     Attributes
     ----------
@@ -33,14 +65,48 @@ class DummySandbox:
         self.isolation: str | None = None
 
     def exec(self, *args: str, timeout: int | None = None) -> str:
-        """Record sandbox exec calls."""
+        """Record a simulated command.
+
+        Parameters
+        ----------
+        *args : str
+            Command and arguments.
+        timeout : int, optional
+            Requested timeout in seconds.
+
+        Returns
+        -------
+        str
+            Empty standard output.
+
+        Examples
+        --------
+        >>> from pathlib import Path
+        >>> DummySandbox(Path.cwd(), []).exec("ls")
+        ''
+        """
         self._calls.append((tuple(args), timeout))
         return ""
 
 
 @dataclasses.dataclass(frozen=True)
 class SandboxFailure:
-    """Describe a command that should fail inside a sandbox."""
+    """Describe a command that should fail inside a sandbox.
+
+    Parameters
+    ----------
+    command : tuple of str
+        Exact argument sequence to match.
+    error : Exception
+        Exception to raise on a match.
+    cause : BaseException, optional
+        Original cause to chain to the error.
+
+    Examples
+    --------
+    >>> SandboxFailure(("ls",), OSError()).command
+    ('ls',)
+    """
 
     command: tuple[str, ...]
     error: Exception
@@ -49,7 +115,24 @@ class SandboxFailure:
 
 @dataclasses.dataclass
 class SandboxContext:
-    """Configuration for sandboxes used in tests."""
+    """Configuration for sandboxes used in tests.
+
+    Parameters
+    ----------
+    root : Path
+        Sandbox directory.
+    calls : list
+        Shared command and timeout history.
+    failure : SandboxFailure
+        Command failure to simulate.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> failure = SandboxFailure(("ls",), OSError())
+    >>> SandboxContext(Path.cwd(), [], failure).calls
+    []
+    """
 
     root: Path
     calls: list[tuple[tuple[str, ...], int | None]]
@@ -57,7 +140,21 @@ class SandboxContext:
 
 
 class RaisingSandbox(DummySandbox):
-    """Sandbox variant that raises the configured error for specific commands."""
+    """Sandbox variant that raises the configured error for specific commands.
+
+    Parameters
+    ----------
+    context : SandboxContext
+        Session directory, shared call log and failure rule.
+
+    Examples
+    --------
+    >>> from pathlib import Path
+    >>> failure = SandboxFailure(("ls",), OSError())
+    >>> sandbox = RaisingSandbox(SandboxContext(Path.cwd(), [], failure))
+    >>> sandbox.exec("pwd")
+    ''
+    """
 
     def __init__(self, context: SandboxContext) -> None:
         """Wrap the sandbox described by ``context`` and keep its failure."""
@@ -65,7 +162,34 @@ class RaisingSandbox(DummySandbox):
         self._failure = context.failure
 
     def exec(self, *args: str, timeout: int | None = None) -> str:
-        """Raise the configured error when ``failure_command`` is executed."""
+        """Record a command and apply the configured failure rule.
+
+        Parameters
+        ----------
+        *args : str
+            Command and arguments to match.
+        timeout : int, optional
+            Requested timeout in seconds.
+
+        Returns
+        -------
+        str
+            Empty standard output on success.
+
+        Raises
+        ------
+        Exception
+            The configured error when the command matches.
+
+        Examples
+        --------
+        >>> from pathlib import Path
+        >>> failure = SandboxFailure(("ls",), OSError("failed"))
+        >>> RaisingSandbox(SandboxContext(Path.cwd(), [], failure)).exec("ls")
+        Traceback (most recent call last):
+        ...
+        OSError: failed
+        """
         if tuple(args) == self._failure.command:
             self._calls.append((tuple(args), timeout))
             if self._failure.cause is not None:

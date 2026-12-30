@@ -38,6 +38,12 @@ when `setup-rust` has long finished, and a composite action has no post step.
   run: python3 scripts/check_sccache_health.py "$STATS_FILE"
 ```
 
+Set `artifact-name: sccache` to retain `stats.json` and `stats.txt` after log
+truncation. The action appends the job ID and a random suffix to distinguish
+matrix jobs and repeated calls. On fallback or when sccache is unavailable,
+nothing is uploaded. Review the statistics before enabling upload because they
+may include local paths and cache locations.
+
 ### Measuring the test phase
 
 sccache's counters are cumulative from the server's start. Call the action
@@ -59,13 +65,14 @@ first snapshot from the last to report the test phase's hit rate.
 
 All inputs are strings and all are optional.
 
-| Name       | Type   | Required? | Description                                                                                          | Default              |
-| ---------- | ------ | --------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
-| status     | string | no        | The `sccache-status` output of setup-rust. `fallback` stands the action down; anything else reports. | `''`                 |
-| backend    | string | no        | The `cache-backend` output of setup-rust, named in the summary.                                      | `''`                 |
-| stats-file | string | no        | Path the JSON statistics are written to. Must not contain a line break.                              | `sccache-stats.json` |
-| text-file  | string | no        | Path the human-readable statistics are written to. Must not contain a line break.                    | `sccache-stats.txt`  |
-| summary    | string | no        | `true` appends the statistics to the job summary.                                                    | `true`               |
+| Name          | Type   | Required? | Description                                                                                          | Default              |
+| ------------- | ------ | --------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
+| status        | string | no        | The `sccache-status` output of setup-rust. `fallback` stands the action down; anything else reports. | `''`                 |
+| backend       | string | no        | The `cache-backend` output of setup-rust, named in the summary.                                      | `''`                 |
+| stats-file    | string | no        | Path the JSON statistics are written to. Must not contain a line break.                              | `sccache-stats.json` |
+| text-file     | string | no        | Path the human-readable statistics are written to. Must not contain a line break.                    | `sccache-stats.txt`  |
+| artifact-name | string | no        | Artefact name prefix. Empty disables upload.                                                         | `''`                 |
+| summary       | string | no        | `true` appends the statistics to the job summary.                                                    | `true`               |
 
 ## Outputs
 

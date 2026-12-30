@@ -283,3 +283,38 @@ class TestManifest:
         assert inputs["stats-file"]["default"] == "sccache-stats.json"
         assert inputs["text-file"]["default"] == "sccache-stats.txt"
         assert inputs["summary"]["default"] == "true"
+
+
+def test_archive_is_opt_in(run_report: Runner) -> None:
+    """The default creates no upload request."""
+    assert "archive" not in run_report().outputs()
+
+
+def test_archive_ignores_fallback(run_report: Runner) -> None:
+    """A missing report must never upload stale files."""
+    result = run_report(SR_ARTIFACT="cache", SR_STATUS="fallback")
+    assert result.completed.returncode == 0
+    assert "archive" not in result.outputs()
+
+
+def test_archive_stages_only_the_two_reports(
+    run_report: Runner, tmp_path: Path
+) -> None:
+    """Custom report paths are literals, even when they resemble globs."""
+    (tmp_path / "report1.json").write_text("unrelated", encoding="utf-8")
+    result = run_report(
+        SR_STATS_FILE="report[1].json",
+        SR_ARTIFACT="cache",
+        RUNNER_TEMP=str(tmp_path),
+        RUNNER_OS="Windows" if sys.platform == "win32" else "Linux",
+    )
+    assert result.completed.returncode == 0, result.completed.stderr
+    archive = Path(result.outputs()["archive"])
+    assert archive.name.endswith(result.outputs()["suffix"])
+    assert {item.name for item in archive.iterdir()} == {"stats.json", "stats.txt"}
+    assert (archive / "stats.json").read_bytes() == (
+        tmp_path / "report[1].json"
+    ).read_bytes()
+    assert (archive / "stats.txt").read_bytes() == (
+        tmp_path / "sccache-stats.txt"
+    ).read_bytes()

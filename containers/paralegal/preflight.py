@@ -3,7 +3,18 @@
 # requires-python = ">=3.13,<3.14"
 # dependencies = ["cyclopts>=3.24,<6"]
 # ///
-"""Inspect candidate runner limits without starting or approving a workload."""
+"""Inspect candidate runner limits without starting or approving a workload.
+
+Run `uv run --locked --script containers/paralegal/preflight.py` from the
+repository root. Refuse managed hosts and active compiler wrappers before
+reading cgroup limits, peak counters, the subtree kill control and dedicated
+storage capacities. The diagnostic never launches a builder or analyser.
+
+The JSON report accompanies exit 2 for an infrastructure_error or exit 3
+for an unanalysed resource snapshot. Neither outcome grants approval and
+the diagnostic never reports success. The adjacent README.md records the
+stop. The Dockerfile and probe.sh belong to a later, isolated image build.
+"""
 
 import json
 import os
@@ -34,6 +45,14 @@ def _inspect_group(group: Path) -> dict[str, str]:
     return values
 
 
+def _check_limits(group: dict[str, str]) -> None:
+    """Compare recorded limits with the fixed workload profile."""
+    for name, expected in _LIMITS.items():
+        if group[name] != expected:
+            msg = f"unexpected {name}, expected {expected}"
+            raise ValueError(msg)
+
+
 def _volume(path: Path) -> tuple[int, int]:
     """Return device and total filesystem capacity for a dedicated mount."""
     if path.is_symlink() or not path.is_mount():
@@ -57,28 +76,27 @@ def _inspect_storage(root: Path) -> dict[str, int]:
     return sizes
 
 
-def _managed() -> bool:
-    """Refuse the managed host and any active compiler wrapper."""
-    host = platform.node().split(".")[0].lower()
+def _refusal_reason() -> str | None:
+    """Identify active wrappers independently of the managed hostname."""
     wrappers = ("RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER")
-    return host == "rohga" or any(os.getenv(name) for name in wrappers)
+    if any(os.getenv(name) for name in wrappers):
+        return "active compiler wrapper"
+    if platform.node().split(".")[0].lower() == "rohga":
+        return "managed host"
+    return None
 
 
 def _inspect(evidence: dict[str, object]) -> None:
     """Collect observations in order, preserving earlier evidence on failure."""
     evidence["platform"] = [platform.system(), platform.machine()]
-    if _managed():
-        msg = "managed host or active compiler wrapper"
-        raise ValueError(msg)
+    if reason := _refusal_reason():
+        raise ValueError(reason)
     if evidence["platform"] != ["Linux", "x86_64"]:
         msg = "expected Linux amd64"
         raise ValueError(msg)
     group = _inspect_group(_GROUP)
     evidence["cgroup"] = group
-    for name, expected in _LIMITS.items():
-        if group[name] != expected:
-            msg = f"unexpected {name}, expected {expected}"
-            raise ValueError(msg)
+    _check_limits(group)
     evidence["capacity_bytes"] = _inspect_storage(_ROOT)
 
 
@@ -100,7 +118,12 @@ def _main() -> None:
     raise SystemExit(3)
 
 
-if __name__ == "__main__":
+def _cli() -> None:
+    """Expose the read-only diagnostic through Cyclopts."""
     app = cyclopts.App()
     app.default(_main)
     app()
+
+
+if __name__ == "__main__":
+    _cli()

@@ -38,6 +38,7 @@ repository-specific entries to the overlay instead.
 - [ADR 0010: Install Merman from upstream prebuilt binaries](adrs/adr-0010-merman-binary-installation-trust.md)
 - [ADR 0011: One shared mutation environment preflight](adrs/adr-0011-shared-mutation-preflight.md)
 - [ADR 0012: Scoped mutmut runs use the caller's configured source scope](adrs/adr-0012-mutmut-scope-and-baseline-isolation.md)
+- [ADR 0013: Defer Paralegal qualification](adrs/adr-0013-defer-paralegal-qualification.md)
 
 ## Python Coverage Venv Architecture
 
@@ -4823,11 +4824,38 @@ five things:
   it cares about, and so passes while a neighbouring line is renamed or
   dropped; dropping `automerge_commit_pages_read` fails four of these.
 
-## Runner placement and job ceilings
+## Paralegal runner preflight
 
-The [Paralegal qualification record](../containers/paralegal/README.md)
-describes a proposed exception for an isolated, single-job Linux VM. Approval
-is outstanding. No runner label, fallback or job ceiling has been added.
+[ADR 0013](adrs/adr-0013-defer-paralegal-qualification.md) records the stop
+before the first image build. No runner label, fallback or job ceiling has been
+added. The [qualification record](../containers/paralegal/README.md) tracks the
+outstanding evidence and the conditions for resuming.
+
+From the checkout root, run the read-only diagnostic with uv and Python 3.13.
+
+```sh
+uv run --locked --script containers/paralegal/preflight.py
+```
+
+Save stdout as JSON and preserve the exit code. Exit 2 reports an
+infrastructure error such as a managed host or missing control. Exit 3 records
+matching local observations as unanalysed. Neither authorizes work.
+
+The [Dockerfile](../containers/paralegal/Dockerfile) pins the Linux amd64
+Bookworm base by manifest digest and the fork by full revision. It checks the
+Cargo lockfile and verifies the dated Rust archives against
+[nightly.sha256](../containers/paralegal/nightly.sha256). The
+[build context](../containers/paralegal/.dockerignore) excludes everything
+except the checksums and [probe.sh](../containers/paralegal/probe.sh) from the
+files available to copy. The probe checks the compiler, Cargo, driver libraries
+and wrapper shim in the candidate image.
+
+The tests in `tests/workflows/test_paralegal_contract.py` exercise host
+refusal, missing controls and storage errors. The companion CLI and storage
+tests check process outcomes, pin consistency and resource boundaries. No test
+in ordinary CI builds the image or invokes the analyser.
+
+## Runner placement and job ceilings
 
 Two decisions sit in every job header here, and both disappear from view once
 the workflow is green: which runner the job takes, and how long it may take it.

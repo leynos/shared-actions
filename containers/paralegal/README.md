@@ -16,8 +16,8 @@ gh api repos/leynos/shared-actions/actions/runners --jq .total_count
 uv run --locked --script containers/paralegal/preflight.py
 ```
 
-The second command emitted the following JSON and exited 2 before Docker or
-Cargo started.
+With an active compiler wrapper the second command exits 2 before Docker or
+Cargo starts. The diagnostic reports the wrapper first, even on rohga.
 
 ```json
 {
@@ -25,7 +25,7 @@ Cargo started.
   "phase": "preflight",
   "status": "infrastructure_error",
   "platform": ["Linux", "x86_64"],
-  "reason": "managed host or active compiler wrapper"
+  "reason": "active compiler wrapper"
 }
 ```
 

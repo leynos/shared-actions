@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import json
+import sys
 import types
-import typing as typ
+from pathlib import Path
 
 import pytest
 
 from containers.paralegal import preflight
-
-if typ.TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -34,7 +32,7 @@ def runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(preflight.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(preflight, "_GROUP", tmp_path)
     monkeypatch.setattr(preflight, "_ROOT", tmp_path)
-    monkeypatch.setattr(preflight, "_managed", lambda: False)
+    monkeypatch.setattr(preflight, "_refusal_reason", lambda: None)
     values = {
         "cpu.max": "400000 100000",
         "memory.max": "7516192768",
@@ -66,20 +64,18 @@ def _result(capsys: pytest.CaptureFixture[str], code: int) -> dict[str, object]:
 
 
 @pytest.mark.parametrize(
-    ("host", "environment", "blocked"),
+    ("host", "environment"),
     [
-        ("ROHGA.example", {}, True),
-        ("candidate", {"RUSTC_WRAPPER": "wrapper"}, True),
-        ("candidate", {"RUSTC_WORKSPACE_WRAPPER": "wrapper"}, True),
-        ("candidate", {"RUSTC_WRAPPER": "", "RUSTC_WORKSPACE_WRAPPER": ""}, False),
+        ("ROHGA.example", {}),
+        ("candidate", {"RUSTC_WRAPPER": "wrapper"}),
+        ("candidate", {"RUSTC_WORKSPACE_WRAPPER": "wrapper"}),
     ],
 )
 def test_managed_host(
     monkeypatch: pytest.MonkeyPatch,
     host: str,
     environment: dict[str, str],
-    *,
-    blocked: bool,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Check each admission signal without changing the process environment.
 
@@ -91,12 +87,16 @@ def test_managed_host(
         Simulated runner name, optionally including a domain.
     environment : dict[str, str]
         Compiler wrapper settings visible to the diagnostic.
-    blocked : bool
-        Whether preflight must refuse this host.
+    capsys : pytest.CaptureFixture[str]
+        Capture the JSON refusal before any kernel inspection.
     """
     monkeypatch.setattr(preflight.platform, "node", lambda: host)
     monkeypatch.setattr(preflight, "os", types.SimpleNamespace(getenv=environment.get))
-    assert preflight._managed() is blocked, f"expected managed status {blocked}"
+    result = _result(capsys, 2)
+    assert result["status"] == "infrastructure_error", "host was not refused"
+    expected = "active compiler wrapper" if environment else "managed host"
+    assert result["reason"] == expected, "incorrect refusal reason"
+    assert not {"cgroup", "capacity_bytes"} & result.keys(), "unexpected inspection"
 
 
 @pytest.mark.usefixtures("runner")
@@ -187,3 +187,79 @@ def test_shared_or_oversized_storage(
     reason = str(result["reason"])
     assert f"volume: {rejected} " in reason, f"expected rejection of {rejected}"
     assert "cgroup" in result, "missing earlier cgroup observations"
+
+
+def test_empty_wrappers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Treat empty wrapper variables as inactive.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Provide isolated host and environment observations.
+    """
+    monkeypatch.setattr(preflight.platform, "node", lambda: "candidate")
+    monkeypatch.setattr(preflight, "os", types.SimpleNamespace(getenv=lambda name: ""))
+    assert preflight._refusal_reason() is None, "empty wrappers must be inactive"
+
+
+@pytest.mark.usefixtures("runner")
+def test_wrong_platform(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject a non-Linux host before reading kernel controls.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Substitute an unsupported operating system.
+    capsys : pytest.CaptureFixture[str]
+        Capture the platform failure.
+    """
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Darwin")
+    result = _result(capsys, 2)
+    assert "Linux amd64" in str(result["reason"]), "missing platform diagnostic"
+
+
+def test_incorrect_cpu_limit(runner: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Reject a finite CPU quota that differs from the agreed profile.
+
+    Parameters
+    ----------
+    runner : Path
+        Simulated controls for the candidate runner.
+    capsys : pytest.CaptureFixture[str]
+        Capture the rejected control.
+    """
+    (runner / "cpu.max").write_text("200000 100000")
+    result = _result(capsys, 2)
+    assert "cpu.max" in str(result["reason"]), "incorrect CPU budget accepted"
+
+
+def test_non_mount(tmp_path: Path) -> None:
+    """Reject an ordinary directory even on a sufficiently small filesystem.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Real directory inside the test filesystem.
+    """
+    with pytest.raises(ValueError, match="dedicated mount"):
+        preflight._volume(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux mount semantics")
+def test_symlink(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject a symlink even when its target is a real mount.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory for the disposable link.
+    monkeypatch : pytest.MonkeyPatch
+        Make the mount check succeed independently of symlink detection.
+    """
+    link = tmp_path / "builder"
+    link.symlink_to("/", target_is_directory=True)
+    monkeypatch.setattr(Path, "is_mount", lambda self: True)
+    with pytest.raises(ValueError, match="dedicated mount"):
+        preflight._volume(link)

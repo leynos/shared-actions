@@ -9,7 +9,8 @@ test "$(command -v cargo)" = "$CARGO"
 test "$(command -v rustc)" = "$RUSTC"
 test -z "${RUSTC_WRAPPER-}${RUSTC_WORKSPACE_WRAPPER-}${RUSTFLAGS-}${CARGO_ENCODED_RUSTFLAGS-}"
 grep -Fx 4f8e7587eef0a22e20fc669bc5a182d10c7e38fc /opt/revision
-cat /opt/lock.sha256 /opt/nightly.sha256
+grep -Fx 'd141c1b03dc759342e399392f203d84d63a59d7a24267ed4eeb617189193a69b  Cargo.lock' /opt/lock.sha256
+cat /opt/nightly.sha256
 sysroot=$(rustc --print sysroot)
 printf 'sysroot=%s\n' "$sysroot"
 test "$sysroot" = "$PARALEGAL_SYSROOT"

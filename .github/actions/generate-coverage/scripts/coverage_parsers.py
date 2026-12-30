@@ -30,7 +30,7 @@ if typ.TYPE_CHECKING:  # pragma: no cover - import for type hints only
 
 def _count(value: str | None, field: str) -> int:
     """Require a non-negative integer attribute."""
-    if value is None or not value.isascii() or not value.isdecimal():
+    if value is None or re.fullmatch(r"[0-9]+", value) is None:
         message = f"missing or invalid {field}"
         raise ValueError(message)
     return int(value)

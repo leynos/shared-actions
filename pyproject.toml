@@ -193,9 +193,9 @@ reason = "The live mutation runner calls these conditional package and direct-sc
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "import"
-name = ["ExecutionEvidence"]
+name = ["ExecutionEvidence", "match_uploads"]
 path = "workflow_scripts/mutation_cargo_evidence.py"
-reason = "The Cargo adapter constructs ExecutionEvidence for empty and populated shards in package and direct-script modes."
+reason = "The Cargo adapter calls match_uploads and constructs ExecutionEvidence for empty and populated shards in package and direct-script modes."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "import"
@@ -217,9 +217,9 @@ reason = "The workflow supplies INPUT_EVIDENCE_FILE so the runner reconciles met
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "import"
-name = ["reconcile_reports", "provenance"]
+name = ["reconcile_reports", "provenance", "COUNTED_SUMMARIES"]
 path = "workflow_scripts/mutation_summarize_cargo.py"
-reason = "The Post summary step supplies INPUT_EXPECTED_MATRIX, enabling provenance and shard reconciliation through these conditional imports."
+reason = "The Post summary step supplies INPUT_EXPECTED_MATRIX, enabling provenance and shard reconciliation. The summary uses COUNTED_SUMMARIES for each shard and target in either import mode."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"

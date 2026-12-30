@@ -15,7 +15,6 @@ PROVENANCE = {"source_sha": "abc", "configuration_digest": "123"}
 TARGET = {"slug": "root", "shard": 0, "shard_count": 1}
 MUTANT = {"name": "src/lib.rs:3:7: replace + with -", "package": "example"}
 VERSION = "27.1.0"
-ALLOWED = frozenset({"MissedMutant", "Unviable", "Timeout", "CaughtMutant"})
 
 
 def _write(directory: Path, name: str, data: object) -> None:
@@ -55,7 +54,6 @@ def _check(directory: Path) -> tuple[tuple[str, str], ...]:
         json.dumps({"include": [TARGET]}),
         VERSION,
         provenance=PROVENANCE,
-        allowed=ALLOWED,
     )
     return reports[directory.name].outcomes
 
@@ -109,7 +107,6 @@ def test_detection_must_declare_every_expected_leg(shard: Path) -> None:
             json.dumps({"include": [{**TARGET, "shard_count": 2}]}),
             VERSION,
             provenance=PROVENANCE,
-            allowed=ALLOWED,
         )
 
 

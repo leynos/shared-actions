@@ -572,6 +572,22 @@ def _publish_results(
     emit("mutation_mutmut_counts", count_statuses(results))
 
 
+def _record_no_source(results_file: str, summary_env: str) -> None:
+    """Record a deliberate skip when changed files select no mutable source."""
+    emit("mutation_mutmut_outcome", "skipped_no_mutable_source")
+    Path(results_file).write_text("", encoding="utf-8")
+    if path := os.environ.get("INPUT_EVIDENCE_FILE"):
+        _write_metadata(
+            Path(path),
+            {
+                "schema_version": 1,
+                "status": "skipped",
+                "reason": "no mutable source",
+            },
+        )
+    _write_no_source_summary(summary_env)
+
+
 @app.default
 def main(
     *,
@@ -625,18 +641,7 @@ def main(
 
         globs = files_to_module_globs(files, module_prefix_strip, scope)
         if not globs:
-            emit("mutation_mutmut_outcome", "skipped_no_mutable_source")
-            Path(results_file).write_text("", encoding="utf-8")
-            if path := os.environ.get("INPUT_EVIDENCE_FILE"):
-                _write_metadata(
-                    Path(path),
-                    {
-                        "schema_version": 1,
-                        "status": "skipped",
-                        "reason": "no mutable source",
-                    },
-                )
-            _write_no_source_summary(summary_env)
+            _record_no_source(results_file, summary_env)
             return
 
     _run_mutation_testing(globs, mutmut_version, extra_args)

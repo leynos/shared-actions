@@ -28,6 +28,16 @@ _TERMINAL = frozenset(
 )
 
 
+def _metadata_names(path: Path) -> tuple[str, ...]:
+    """Read the discovered mutant names from one metadata record."""
+    match json.loads(path.read_text(encoding="utf-8")):
+        case {"exit_code_by_key": dict(records)}:
+            return tuple(records)
+        case _:
+            msg = "invalid mutmut source metadata"
+            raise ValueError(msg)
+
+
 def reconcile_python(
     directory: Path, globs: list[str], outcomes: list[tuple[str, str]]
 ) -> ExecutionEvidence:
@@ -59,12 +69,7 @@ def reconcile_python(
 
     names = []
     for path in directory.rglob("*.py.meta"):
-        match json.loads(path.read_text(encoding="utf-8")):
-            case {"exit_code_by_key": dict(records)}:
-                names.extend(name for name in records if selected(name))
-            case _:
-                msg = "invalid mutmut source metadata"
-                raise ValueError(msg)
+        names.extend(filter(selected, _metadata_names(path)))
     if not names:
         msg = "no selected mutants discovered in mutmut metadata"
         raise ValueError(msg)

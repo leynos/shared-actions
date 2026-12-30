@@ -8,6 +8,7 @@ against baseline files, and each action's manifest is checked to hand the
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 import re
@@ -560,20 +561,19 @@ def test_range_rejection_preserves_file(
     tmp_path: Path,
     value: str,
     stored: str | None,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Refuse impossible percentages before rounding or touching the baseline."""
     # Keep the diagnostic filename on one line even in narrow Rich panels.
-    monkeypatch.chdir(tmp_path)
-    file = Path("corrupt-baseline")
+    file = tmp_path / "corrupt-baseline"
     current = "100" if stored == "invalid" else value
     original = value if stored == "invalid" else stored
     if original is not None:
         file.write_text(original)
-    result = CliRunner().invoke(
-        _cli(module),
-        ["--baseline-file", str(file), "--current", current, "--floor", "0"],
-    )
+    with contextlib.chdir(tmp_path):
+        result = CliRunner().invoke(
+            _cli(module),
+            ["--baseline-file", file.name, "--current", current, "--floor", "0"],
+        )
     assert result.exit_code == 2
     if stored == "invalid":
         assert file.name in result.output

@@ -80,6 +80,12 @@ jobs:
 
 ## Inputs
 
+Set `timeout-minutes` to a whole number from 1 to 300. The workflow rejects
+other budgets before installation. The 360-minute job ceiling leaves at least
+60 minutes in the budget for setup and reporting together. A step timeout still
+permits the upload of available results. A slow setup can consume that margin,
+and hard cancellation can prevent the final upload.
+
 | Input                   | Default                   | Purpose                                                                                                                                                                                                                 |
 | ----------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `paths`                 | `src/,examples/,benches/` | Path prefixes belonging to the root target.                                                                                                                                                                             |
@@ -88,7 +94,7 @@ jobs:
 | `window-hours`          | `25`                      | Detection window; keep one hour wider than the cadence.                                                                                                                                                                 |
 | `base-ref`              | `origin/main`             | Reference scanned for changes.                                                                                                                                                                                          |
 | `timeout-multiplier`    | `3`                       | Per-mutant timeout as a multiple of the baseline.                                                                                                                                                                       |
-| `timeout-minutes`       | `300`                     | Per-job ceiling.                                                                                                                                                                                                        |
+| `timeout-minutes`       | `300`                     | Mutation step budget in whole minutes (1 to 300).                                                                                                                                                                       |
 | `shard-count`           | `6`                       | Fan-out for full dispatch runs (scoped runs stay single-shard).                                                                                                                                                         |
 | `cargo-mutants-version` | pinned                    | Tool version; the summary parser is validated against it.                                                                                                                                                               |
 | `extra-args`            | (empty)                   | Extra cargo-mutants arguments (shell-lexed), e.g. `--all-features`.                                                                                                                                                     |

@@ -37,7 +37,7 @@ on:
         type: string
         default: "3"
       timeout-minutes:
-        description: Per-job timeout ceiling in minutes.
+        description: Mutation step budget in whole minutes (1 to 300).
         type: number
         default: 300
       shard-count:
@@ -163,6 +163,17 @@ jobs:
       has_changes: ${{ steps.detect.outputs.has_changes }}
       matrix: ${{ steps.detect.outputs.matrix }}
     steps:
+      - name: Validate mutation budget
+        shell: bash
+        env:
+          WORK_MINUTES: ${{ inputs.timeout-minutes }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$WORK_MINUTES" =~ ^[1-9][0-9]{0,2}$ ]] || (( WORK_MINUTES > 300 )); then
+            echo "::error::timeout-minutes must be an integer from 1 to 300 for a 360-minute job (got $WORK_MINUTES)"
+            exit 1
+          fi
+
       - name: Checkout caller repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

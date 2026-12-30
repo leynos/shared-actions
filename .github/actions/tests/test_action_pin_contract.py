@@ -233,13 +233,12 @@ def test_a_job_that_can_resolve_pins_still_runs_these_checks() -> None:
 
     depths = [
         str(step.get("with", {}).get("fetch-depth", ""))
-        for spec in workflow["jobs"].values()
-        for step in spec.get("steps", [])
+        for step in workflow["jobs"]["coverage"]["steps"]
         if str(step.get("uses", "")).startswith("actions/checkout")
     ]
 
     assert "0" in depths, (
-        "no job checks out full history, so `_require_history` skips the "
+        "coverage does not check out full history, so `_require_history` skips the "
         "inventory rebuilds everywhere and the contract enforces nothing"
     )
 

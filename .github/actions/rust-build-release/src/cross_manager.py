@@ -67,22 +67,17 @@ def _get_cross_version(path: str) -> str | None:
         UnexpectedExecutableError,
     ):
         return None
-    fields = result.stdout.split(maxsplit=2)
-    if result.returncode == 0 and len(fields) >= 2 and fields[0] == "cross":
-        return fields[1]
+    match result.returncode, result.stdout.split(maxsplit=2):
+        case 0, ["cross", version, *_]:
+            return version
     return None
 
 
 def _extract_cross(archive_path: Path, destination: Path) -> None:
     """Copy one regular root member without trusting paths or archive links."""
     with tarfile.open(archive_path, "r:gz") as archive:
-        members = archive.getmembers()
-        expected = {"cross.exe", "cross-util.exe"}
-        if (
-            len(members) != len(expected)
-            or {member.name for member in members} != expected
-            or not all(member.isfile() for member in members)
-        ):
+        members = sorted((member.name, member.isfile()) for member in archive)
+        if members != [("cross-util.exe", True), ("cross.exe", True)]:
             message = (
                 "expected only regular cross.exe and cross-util.exe at archive root"
             )

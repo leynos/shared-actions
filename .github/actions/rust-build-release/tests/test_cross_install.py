@@ -282,14 +282,14 @@ def test_install_cross_release(
 
 @pytest.mark.parametrize("status", [403, 404, 410, 503])
 def test_windows_archive_availability(
-    cross_module: ModuleType,
-    module_harness: HarnessFactory,
+    cross_install_context: CrossInstallContext,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     status: int,
 ) -> None:
     """Use locked Cargo only on archive absence or server outage."""
-    harness = module_harness(cross_module)
+    cross_module = cross_install_context.cross_module
+    harness = cross_install_context.module_harness(cross_module)
     harness.patch_shutil_which(lambda _: None)
     harness.patch_platform("win32")
     harness.monkeypatch.setattr(cross_module.Path, "home", lambda: tmp_path)

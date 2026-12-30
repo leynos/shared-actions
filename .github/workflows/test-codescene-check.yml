@@ -1,0 +1,25 @@
+name: Test offline CodeScene checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The act harness mounts an isolated workspace with local service doubles.
+      - name: Install local CLI double
+        if: ${{ env.ACT == 'true' }}
+        shell: bash
+        run: echo "$GITHUB_WORKSPACE" >> "$GITHUB_PATH"
+      - name: Check fixture coverage
+        if: ${{ env.ACT == 'true' }}
+        uses: ./.github/actions/upload-codescene-coverage
+        with:
+          mode: check
+          access-token: fixture
+          project-url: https://example.invalid/project

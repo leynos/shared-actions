@@ -75,6 +75,7 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
         "refuses-a-github-hosted-runner",
     ): "assertion",
     ("test-codescene-parser-proof.yml", "parser-proof"): "install",
+    ("test-codescene-check.yml", "offline-check"): "assertion",
     ("test-coverage-watchdog.yml", "terminates-an-overrunning-cargo"): "assertion",
     # The package's own gates: format, lint, type-check, the suite and the
     # mutation ledger, which finishes in under a minute on 32 cores.

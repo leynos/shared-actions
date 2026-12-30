@@ -1,0 +1,58 @@
+# serializer version: 1
+# name: test_python_outputs[cobertura-2]
+  tuple(
+    list([
+      'file=report',
+      'percent=75.00',
+      '',
+    ]),
+    list([
+      'Pytest workers: 2 (parallel via pytest-xdist)',
+      'Current coverage: 75.00%',
+      'Previous coverage: 74.00%',
+      '',
+    ]),
+  )
+# ---
+# name: test_python_outputs[coveragepy-]
+  tuple(
+    list([
+      'file=report',
+      'percent=75.00',
+      '',
+    ]),
+    list([
+      'Pytest workers: disabled (serial pytest run)',
+      'Current coverage: 75.00%',
+      '',
+    ]),
+  )
+# ---
+# name: test_rust_outputs[cobertura]
+  tuple(
+    list([
+      'file=report',
+      'percent=66.67',
+      '',
+    ]),
+    list([
+      'Current coverage: 66.67%',
+      'Previous coverage: 81.50%',
+      '',
+    ]),
+  )
+# ---
+# name: test_rust_outputs[lcov]
+  tuple(
+    list([
+      'file=report',
+      'percent=66.67',
+      '',
+    ]),
+    list([
+      'Current coverage: 66.67%',
+      'Previous coverage: 81.50%',
+      '',
+    ]),
+  )
+# ---

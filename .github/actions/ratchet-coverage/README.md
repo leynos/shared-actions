@@ -61,6 +61,11 @@ starts, and saved again only when the run is allowed to publish. The cargo
 cache uses the operating system and the checksum of `Cargo.lock` to avoid
 rebuilds.
 
+The action reports both outcomes in a notice and the job summary, even after
+failure. The log emits `metric ratchet-cache.restore=` followed by `hit`,
+`miss`, `skipped` or `error`, and `metric ratchet-cache.save=` followed by
+`saved`, `skipped` or `error`. Neither metric includes a cache key or path.
+
 ## When the baseline is published
 
 In the default `auto` mode the save runs only on a `push` to `refs/heads/main`.

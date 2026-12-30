@@ -338,16 +338,12 @@ runs:
         restore-keys: ratchet-baseline-${{ runner.os }}-${{ steps.interpreter.outputs.baseline-segment }}
     - name: Ensure baseline files
       if: inputs.with-ratchet == 'true' && inputs.publish-baseline != 'never' && inputs.build-only != 'true'
-      run: |
-        if [ ! -f "${{ inputs.baseline-rust-file }}" ]; then
-          mkdir -p "$(dirname '${{ inputs.baseline-rust-file }}')"
-          echo 0 > "${{ inputs.baseline-rust-file }}"
-        fi
-        if [ ! -f "${{ inputs.baseline-python-file }}" ]; then
-          mkdir -p "$(dirname '${{ inputs.baseline-python-file }}')"
-          echo 0 > "${{ inputs.baseline-python-file }}"
-        fi
       shell: bash
+      env:
+        GC_RUST_FILE: ${{ inputs.baseline-rust-file }}
+        GC_PYTHON_FILE: ${{ inputs.baseline-python-file }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/../../scripts/ensure-coverage-baselines.sh" generate-coverage
     - name: Cache cargo artefacts
       id: cargo-cache
       if: inputs.cache-provider == 'github' && (steps.detect.outputs.lang == 'rust' || steps.detect.outputs.lang == 'mixed')

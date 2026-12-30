@@ -247,16 +247,14 @@ def test_the_committed_baseline_is_read_without_a_checkout() -> None:
     assert not any(
         "checkout" in str(step.get("uses", "")) for step in _steps(PUBLISH_YML)
     )
-    run = _step(PUBLISH_YML, "Ensure baseline files")["run"]
-    assert "contents/${encoded}?ref=${GITHUB_SHA}" in run
     assert names.index("Restore baselines") < names.index("Ensure baseline files")
 
 
 def _ensure(
-    tmp_path: Path, *, committed: str, restored: bool, check: bool = True
+    tmp_path: Path, *, action: Path, committed: str, restored: bool, check: bool = True
 ) -> Path:
     """Run the Ensure step with a stub `curl`; return the working directory."""
-    step = _step(PUBLISH_YML, "Ensure baseline files")
+    step = _step(action, "Ensure baseline files")
     work = tmp_path / "work"
     work.mkdir()
     bindir = tmp_path / "bin"
@@ -277,7 +275,7 @@ def _ensure(
             else 'case "$url" in */commits/*) exit 22;; esac\nprintf 404\nexit 0\n'
             if committed == "private"
             else (
-                'case "$url" in *rust.base*) '
+                'case "$url" in */repos/o/r/contents/rust.base[?]ref=abc) '
                 f"printf '%s\\n' '{committed}' > \"$out\"; printf 200; exit 0;; esac; "
                 "printf 404; exit 0\n"
             )
@@ -289,9 +287,10 @@ def _ensure(
     env = {
         **os.environ,
         "PATH": f"{bindir}:{os.environ['PATH']}",
-        "GC_RUST_FILE": "rust.base",
+        "GC_RUST_FILE": str(work / "rust.base"),
         "GC_PYTHON_FILE": "python.base",
         "GH_TOKEN": "t",
+        "GITHUB_ACTION_PATH": str(action.parent),
         "GITHUB_API_URL": "https://api.example",
         "GITHUB_REPOSITORY": "o/r",
         "GITHUB_SHA": "abc",
@@ -307,55 +306,53 @@ def _ensure(
     return work
 
 
+@pytest.mark.parametrize("action", [ACTION_YML, PUBLISH_YML])
 def test_a_miss_starts_from_the_committed_file_and_only_then_from_zero(
     tmp_path: Path,
+    action: Path,
 ) -> None:
     """The committed figure is the floor on a miss; 0 is the last resort."""
-    work = _ensure(tmp_path, committed="77.0", restored=False)
+    work = _ensure(tmp_path, action=action, committed="77.0", restored=False)
 
     assert (work / "rust.base").read_text().strip() == "77.0"
     assert (work / "python.base").read_text().strip() == "0"
 
 
-def test_an_api_failure_is_not_a_missing_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("action", [ACTION_YML, PUBLISH_YML])
+def test_an_api_failure_is_not_a_missing_file(tmp_path: Path, action: Path) -> None:
     """A server error must fail the job, not start the baseline at 0."""
     with pytest.raises(subprocess.CalledProcessError):
-        _ensure(tmp_path, committed="error", restored=False)
+        _ensure(tmp_path, action=action, committed="error", restored=False)
 
 
 @pytest.mark.parametrize("malformed", ["", "n/a", "nan", "inf", "-3", "140"])
+@pytest.mark.parametrize("action", [ACTION_YML, PUBLISH_YML])
 def test_a_malformed_committed_baseline_fails_instead_of_reading_as_zero(
-    tmp_path: Path, malformed: str
+    tmp_path: Path, action: Path, malformed: str
 ) -> None:
     """An HTTP 200 whose body is not a percentage must not lower the baseline."""
     with pytest.raises(subprocess.CalledProcessError):
-        _ensure(tmp_path, committed=malformed, restored=False)
+        _ensure(tmp_path, action=action, committed=malformed, restored=False)
     assert not (tmp_path / "work" / "rust.base").exists()
 
 
+@pytest.mark.parametrize("action", [ACTION_YML, PUBLISH_YML])
 def test_a_404_from_an_unreadable_repository_is_not_an_absent_file(
     tmp_path: Path,
+    action: Path,
 ) -> None:
     """A 404 counts as absence only when the commit itself can be read."""
     with pytest.raises(subprocess.CalledProcessError):
-        _ensure(tmp_path, committed="private", restored=False)
+        _ensure(tmp_path, action=action, committed="private", restored=False)
 
 
-def test_an_absolute_workspace_path_is_made_repository_relative(
-    tmp_path: Path,
-) -> None:
-    """The contents API takes a repository path, not a runner path."""
-    run = _step(PUBLISH_YML, "Ensure baseline files")["run"]
-
-    assert '${file#"${GITHUB_WORKSPACE}"/}' in run
-    assert "contents/${encoded}" in run
-
-
+@pytest.mark.parametrize("action", [ACTION_YML, PUBLISH_YML])
 def test_a_restored_baseline_is_never_replaced_by_the_committed_one(
     tmp_path: Path,
+    action: Path,
 ) -> None:
     """A prefix match restores a file; the fallback must leave it alone."""
-    work = _ensure(tmp_path, committed="77.0", restored=True)
+    work = _ensure(tmp_path, action=action, committed="77.0", restored=True)
 
     assert (work / "rust.base").read_text().strip() == "91.0"
 

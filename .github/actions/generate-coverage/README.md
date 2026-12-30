@@ -392,6 +392,14 @@ and saving to its own store, and also sets `baseline-artefact-name`; a
 **Baseline** job on the other runner publishes the same figures to the second
 store.
 
+## Recovering missing baselines
+
+With the ratchet enabled, the action keeps restored or checked-out files. For a
+missing file it reads the repository contents at the workflow SHA, which
+requires `contents: read`. Only a missing file at a readable commit starts at
+zero. An API error or a committed response outside the 0 to 100 percentage
+range fails the step. The publisher uses the same fallback.
+
 ## When the baseline is published
 
 In the default `auto` mode the save runs only on a `push` to `refs/heads/main`.

@@ -39,9 +39,14 @@ disposition. It does not certify a new build.
 - SHA-2 formatting landed in
   [Whitaker #296](https://github.com/leynos/whitaker/pull/296). Completed
   reports include
-  [Netsuke #477](https://github.com/leynos/netsuke/issues/477), [Stilyagi #97](https://github.com/leynos/stilyagi/issues/97), [Ortho-config #400](https://github.com/leynos/ortho-config/issues/400), [Corbusier #165](https://github.com/leynos/corbusier/issues/165), [Zamburak #90](https://github.com/leynos/zamburak/issues/90)
+  [Netsuke #477](https://github.com/leynos/netsuke/issues/477),
+  [Stilyagi #97](https://github.com/leynos/stilyagi/issues/97),
+  [Ortho-config #400](https://github.com/leynos/ortho-config/issues/400),
+  [Corbusier #165](https://github.com/leynos/corbusier/issues/165),
+  [Zamburak #90](https://github.com/leynos/zamburak/issues/90)
   and
-  [Wildside #446](https://github.com/leynos/wildside/issues/446). [Stilyagi #107](https://github.com/leynos/stilyagi/issues/107)
+  [Wildside #446](https://github.com/leynos/wildside/issues/446).
+  [Stilyagi #107](https://github.com/leynos/stilyagi/issues/107)
   is a duplicate.
 - [Chutoro #214](https://github.com/leynos/chutoro/issues/214) describes an
   intentional older pin to avoid duplicate generations. Its current default

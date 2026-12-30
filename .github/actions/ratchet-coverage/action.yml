@@ -104,7 +104,9 @@ runs:
         path-type: inherit
     - name: Run coverage
       id: cov
-      run: uv run --script "${{ github.action_path }}/scripts/run_coverage.py" --args "${{ inputs.args }}"
+      env:
+        INPUT_ARGS: ${{ inputs.args }}
+      run: uv run --script "${{ github.action_path }}/scripts/run_coverage.py"
       shell: bash
     - name: Ratchet coverage
       env:

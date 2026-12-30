@@ -8,6 +8,7 @@ import typing as typ
 from decimal import ROUND_HALF_UP, Decimal
 
 import typer
+from _coverage_counts import format_percent
 
 try:  # runtime import for graceful fallback
     from lxml import etree
@@ -54,16 +55,6 @@ def _line_counts(xml_file: Path) -> tuple[int, int]:
     )
 
 
-def _format_percent(covered: int, total: int) -> str:
-    """Round half up to hundredths without an intermediate floating point."""
-    if not 0 <= covered <= total:
-        message = "invalid line counts"
-        raise ValueError(message)
-    hundredths = (20000 * covered + total) // (2 * total) if total else 0
-    whole, fraction = divmod(hundredths, 100)
-    return f"{whole}.{fraction:02d}"
-
-
 def get_line_coverage_percent_from_cobertura(xml_file: Path) -> str:
     """Read overall line coverage from a Cobertura XML file.
 
@@ -83,7 +74,7 @@ def get_line_coverage_percent_from_cobertura(xml_file: Path) -> str:
         If the report is unreadable, malformed or contains impossible counts.
     """
     try:
-        return _format_percent(*_line_counts(xml_file))
+        return format_percent(*_line_counts(xml_file))
     except (OSError, etree.XMLSyntaxError, ValueError) as exc:
         typer.echo(f"Invalid Cobertura file {xml_file}: {exc}", err=True)
         raise typer.Exit(1) from exc

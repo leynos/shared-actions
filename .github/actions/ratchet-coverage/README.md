@@ -12,6 +12,11 @@ coverage percentage falls below a stored baseline.
 | publish-baseline | When the baseline may be published: `auto` or `always`             | no       | `auto`               |
 | ratchet-floor    | Coverage floor, a number from 0 to 100                             | no       | `85`                 |
 
+The action measures aggregate lines from one JSON summary and rounds to two
+decimal places. The `args` input accepts Cargo selection flags such as
+`--workspace`. Report formats, summary mode and output paths belong to the
+action and conflicting options are rejected before invoking Cargo.
+
 ### Ratchet floor
 
 A baseline above the floor may fall, so long as coverage stays at or above the

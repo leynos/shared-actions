@@ -43,8 +43,8 @@ _REPORT_OPTIONS = frozenset(
 )
 
 
-def _measure(args: str, report: Path) -> str:
-    """Run one measurement, reserving the export destination and format."""
+def _extra_args(args: str) -> list[str]:
+    """Reserve report options before the test argument separator."""
     try:
         extra = shlex.split(args)
     except ValueError as exc:
@@ -55,6 +55,12 @@ def _measure(args: str, report: Path) -> str:
         if argument.partition("=")[0] in _REPORT_OPTIONS:
             message = f"report option is reserved: {argument.partition('=')[0]}"
             raise typer.BadParameter(message)
+    return extra
+
+
+def _measure(args: str, report: Path) -> str:
+    """Run one measurement, reserving the export destination and format."""
+    extra = _extra_args(args)
     cmd = cargo[
         "llvm-cov", "--json", "--summary-only", "--output-path", str(report), *extra
     ]

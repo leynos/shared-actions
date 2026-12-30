@@ -170,6 +170,23 @@ def load_workflow(
     return _as_workflow(load_strict_yaml(directory / name), name=name)
 
 
+def _valid_steps(steps: object) -> bool:
+    """Check that every declared step is a mapping."""
+    return isinstance(steps, list) and all(isinstance(step, dict) for step in steps)
+
+
+def _validate_jobs(name: str, jobs: cabc.Mapping[object, object]) -> None:
+    """Reject malformed job entries and steps at the file boundary."""
+    for job_id, body in jobs.items():
+        if not isinstance(job_id, str) or not isinstance(body, dict):
+            msg = f"{name}: job {job_id!r} is not a mapping: {body!r}"
+            raise TypeError(msg)
+        steps = body.get("steps", [])
+        if not _valid_steps(steps):
+            msg = f"{name}: job {job_id!r} steps must be a list of mappings"
+            raise TypeError(msg)
+
+
 def _as_workflow(document: object, *, name: str = "workflow") -> WorkflowDocument:
     """Reject malformed jobs and steps before narrowing a parsed document."""
     match document:
@@ -191,18 +208,7 @@ def _as_workflow(document: object, *, name: str = "workflow") -> WorkflowDocumen
             # each would pass by inspecting nothing.
             msg = f"{name}: 'jobs' is not a non-empty mapping: {jobs!r}"
             raise TypeError(msg)
-    # Every entry is checked here too, so a scalar job fails at the
-    # boundary naming the file, not later at some reader's `.get()`.
-    for job_id, body in jobs.items():
-        if not isinstance(job_id, str) or not isinstance(body, dict):
-            msg = f"{name}: job {job_id!r} is not a mapping: {body!r}"
-            raise TypeError(msg)
-        steps = body.get("steps", [])
-        if not isinstance(steps, list) or not all(
-            isinstance(step, dict) for step in steps
-        ):
-            msg = f"{name}: job {job_id!r} steps must be a list of mappings"
-            raise TypeError(msg)
+    _validate_jobs(name, jobs)
     return typ.cast("WorkflowDocument", document)
 
 

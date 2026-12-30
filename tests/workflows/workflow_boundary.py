@@ -351,6 +351,15 @@ def _dimension_values(matrix: cabc.Mapping[str, typ.Any], name: str) -> list[str
     return [str(value) for value in [*values, *included]]
 
 
+def _job_matrix(job: WorkflowJob) -> cabc.Mapping[str, typ.Any]:
+    """Narrow the optional runner matrix before resolving expressions."""
+    matrix = (job.get("strategy") or {}).get("matrix") or {}
+    if not isinstance(matrix, dict):
+        msg = f"expected a matrix mapping, got {matrix!r}"
+        raise TypeError(msg)
+    return matrix
+
+
 def _matrix_labels(job: WorkflowJob, expression: str) -> list[str]:
     """Return the values a job's matrix can substitute into ``runs-on``.
 
@@ -375,10 +384,7 @@ def _matrix_labels(job: WorkflowJob, expression: str) -> list[str]:
     >>> _matrix_labels(job, "${{ fork && 'ubuntu-latest' || matrix['os'] }}")
     ['ubuntu-latest', 'windows-latest', '3.13']
     """
-    matrix = (job.get("strategy") or {}).get("matrix") or {}
-    if not isinstance(matrix, dict):
-        msg = f"expected a matrix mapping, got {matrix!r}"
-        raise TypeError(msg)
+    matrix = _job_matrix(job)
     reference = _MATRIX_REFERENCE.fullmatch(expression.strip())
     if reference is not None:
         return _dimension_values(matrix, reference.group(1) or reference.group(3))

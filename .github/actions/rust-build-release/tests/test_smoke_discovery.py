@@ -29,6 +29,18 @@ class _DiscoveryCase:
     expected: tuple[str, ...]
 
 
+def test_linux_collection_never_probes_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Workers must collect identical targets even when Podman times out."""
+    host = "x86_64-unknown-linux-gnu"
+    cross = "aarch64-unknown-linux-gnu"
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(_smoke_support, "HOST_TARGET", host)
+    monkeypatch.setattr(_smoke_support, "runtime_available", pytest.fail)
+    assert _available_targets() == [host, cross], "defer runtime checks until execution"
+    monkeypatch.setattr(_smoke_support, "HOST_TARGET", cross)
+    assert _available_targets() == [cross], "collect the native target only once"
+
+
 @pytest.mark.parametrize(
     "case",
     [

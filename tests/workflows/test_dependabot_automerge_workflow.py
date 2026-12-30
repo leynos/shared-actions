@@ -6,8 +6,8 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 
+from . import _workflow_reading as reading
 from .conftest import (
     FIXTURES_DIR,
     ActConfig,
@@ -53,9 +53,11 @@ def test_automerge_can_reach_no_environment_or_other_secret() -> None:
     policy and could read that environment's secrets. The same run must not be
     handed any secret beyond the token it merges with.
     """
-    workflow = yaml.safe_load(AUTOMERGE_WORKFLOW.read_text(encoding="utf-8"))
-    # YAML 1.1 reads the bare key ``on`` as the boolean ``True``.
-    call = workflow[True]["workflow_call"]
+    workflow = reading.load_workflow(AUTOMERGE_WORKFLOW.name)
+    triggers = reading.workflow_document_on(workflow)
+    assert isinstance(triggers, dict)
+    call = triggers["workflow_call"]
+    assert isinstance(call, dict)
 
     assert set(call.get("secrets", {})) <= {"github-token"}, call.get("secrets")
     for name, job in workflow["jobs"].items():

@@ -30,7 +30,7 @@ from .workflow_boundary import (
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-    from .test_coverage_timeout_tiers import WorkflowDocument
+    from ._workflow_reading import WorkflowDocument
 
 #: The ``secrets:`` value that forwards every secret the caller holds.
 INHERIT: typ.Final[str] = "inherit"

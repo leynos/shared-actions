@@ -29,15 +29,17 @@ import typing as typ
 from pathlib import Path
 
 import pytest
-import yaml
 from hypothesis import given
 from hypothesis import strategies as st
+
+from ._workflow_reading import JobBody as WorkflowJob
+from ._workflow_reading import WorkflowDocument as Workflow
+from ._workflow_reading import WorkflowStep, load_workflow
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 REPOSITORY_ROOT: typ.Final[Path] = Path(__file__).resolve().parents[2]
-CI_WORKFLOW: typ.Final[Path] = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
 TOOL_MANIFEST: typ.Final[Path] = REPOSITORY_ROOT / ".github" / "tool-manifest.toml"
 
 #: The tool as the manifest names it, which is also what the workflow asks for.
@@ -70,38 +72,6 @@ PINNED_TRIPLES: typ.Final[frozenset[str]] = frozenset(
         "x86_64-pc-windows-msvc",
     }
 )
-
-# The parsed workflow, modelled rather than left as `Any`. `with` is a
-# Python keyword, so the functional form is the only way to name it. Every
-# field is optional because a step carries `uses` or `run` and not both,
-# and because these tests read a handful of fields out of a document that
-# has many more.
-WorkflowStep = typ.TypedDict(
-    "WorkflowStep",
-    {
-        "name": str,
-        "uses": str,
-        "run": str,
-        "with": "dict[str, str]",
-        "env": "dict[str, object]",
-    },
-    total=False,
-)
-
-
-class WorkflowJob(typ.TypedDict, total=False):
-    """One job of a workflow, as much of it as these tests read."""
-
-    steps: list[WorkflowStep]
-    env: dict[str, object]
-
-
-class Workflow(typ.TypedDict, total=False):
-    """A parsed workflow document."""
-
-    jobs: dict[str, WorkflowJob]
-    env: dict[str, object]
-
 
 #: A `cargo install` of this tool, as a command.
 #:
@@ -194,29 +164,10 @@ def _builds_from_source(script: str) -> bool:
     return _CARGO_INSTALL.search(_LINE_CONTINUATION.sub(" ", script)) is not None
 
 
-def _as_workflow(document: object) -> Workflow:
-    """Narrow a parsed YAML document to the shape these tests read.
-
-    The check is at the boundary and deliberate. `yaml.safe_load` returns
-    `Any`, so without it every helper below would be reading unchecked
-    fields off whatever the file happened to contain, and a workflow that
-    had lost its `jobs` mapping would surface as an empty result rather
-    than as an error.
-    """
-    if not isinstance(document, dict):
-        msg = f"{CI_WORKFLOW} is not a mapping"
-        raise TypeError(msg)
-    jobs = document.get("jobs")
-    if not isinstance(jobs, dict):
-        msg = f"{CI_WORKFLOW} has no jobs mapping"
-        raise TypeError(msg)
-    return typ.cast("Workflow", document)
-
-
 @pytest.fixture(scope="module")
 def ci_document() -> Workflow:
     """Return the parsed `ci.yml`, narrowed to the shape read here."""
-    return _as_workflow(yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8")))
+    return load_workflow("ci.yml")
 
 
 @pytest.fixture(scope="module")

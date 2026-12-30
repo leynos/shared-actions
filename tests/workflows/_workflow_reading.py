@@ -87,6 +87,23 @@ MATRIX_REFERENCE: typ.Final[re.Pattern[str]] = re.compile(
 )
 
 
+#: Functional syntax preserves the GitHub Actions keyword keys.
+WorkflowStep = typ.TypedDict(
+    "WorkflowStep",
+    {
+        "uses": str,
+        "run": str,
+        "id": str,
+        "name": str,
+        "if": str,
+        "with": dict[str, object],
+        "env": dict[str, object],
+        "timeout-minutes": int,
+    },
+    total=False,
+)
+
+
 #: The body of one GitHub Actions job. `runs-on`, `timeout-minutes` and
 #: `if` are not valid Python identifiers, so this TypedDict is written in
 #: the functional form; ruff's UP013 would otherwise rewrite it to the
@@ -100,21 +117,17 @@ JobBody = typ.TypedDict(
         "name": str,
         "timeout-minutes": int,
         "strategy": "cabc.Mapping[str, object]",
-        "steps": "list[cabc.Mapping[str, object]]",
+        "steps": list[WorkflowStep],
+        "env": dict[str, object],
     },
     total=False,
 )
 
 
 class WorkflowDocument(typ.TypedDict, total=False):
-    """The one field this module reads from a workflow document.
+    """Workflow fields shared by placement and coverage contracts."""
 
-    Every key GitHub Actions accepts at the top level, such as `on`, is
-    an identifier except this one, so the class form applies here per
-    ruff's UP013, and the rest of the document is read as untyped YAML
-    because nothing else in this module needs it.
-    """
-
+    env: dict[str, object]
     jobs: cabc.Mapping[str, JobBody]
 
 
@@ -154,7 +167,28 @@ def load_workflow(
         null, empty or not a mapping, or any job is not a mapping under a
         string id.
     """
-    document = load_strict_yaml(directory / name)
+    return _as_workflow(load_strict_yaml(directory / name), name=name)
+
+
+def _valid_steps(steps: object) -> bool:
+    """Check that every declared step is a mapping."""
+    return isinstance(steps, list) and all(isinstance(step, dict) for step in steps)
+
+
+def _validate_jobs(name: str, jobs: cabc.Mapping[object, object]) -> None:
+    """Reject malformed job entries and steps at the file boundary."""
+    for job_id, body in jobs.items():
+        if not isinstance(job_id, str) or not isinstance(body, dict):
+            msg = f"{name}: job {job_id!r} is not a mapping: {body!r}"
+            raise TypeError(msg)
+        steps = body.get("steps", [])
+        if not _valid_steps(steps):
+            msg = f"{name}: job {job_id!r} steps must be a list of mappings"
+            raise TypeError(msg)
+
+
+def _as_workflow(document: object, *, name: str = "workflow") -> WorkflowDocument:
+    """Reject malformed jobs and steps before narrowing a parsed document."""
     match document:
         case dict():
             pass
@@ -174,12 +208,7 @@ def load_workflow(
             # each would pass by inspecting nothing.
             msg = f"{name}: 'jobs' is not a non-empty mapping: {jobs!r}"
             raise TypeError(msg)
-    # Every entry is checked here too, so a scalar job fails at the
-    # boundary naming the file, not later at some reader's `.get()`.
-    for job_id, body in jobs.items():
-        if not isinstance(job_id, str) or not isinstance(body, dict):
-            msg = f"{name}: job {job_id!r} is not a mapping: {body!r}"
-            raise TypeError(msg)
+    _validate_jobs(name, jobs)
     return typ.cast("WorkflowDocument", document)
 
 

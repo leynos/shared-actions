@@ -23,13 +23,11 @@ than like an error.
 from __future__ import annotations
 
 import typing as typ
-from pathlib import Path
 
 import pytest
-import yaml
 
-REPOSITORY_ROOT: typ.Final[Path] = Path(__file__).resolve().parents[2]
-CI_WORKFLOW: typ.Final[Path] = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
+from ._workflow_reading import WorkflowDocument as Workflow
+from ._workflow_reading import WorkflowStep, _as_workflow, load_workflow
 
 #: The action whose cargo archive key is the one #483 found contended.
 SETUP_RUST: typ.Final[str] = "./.github/actions/setup-rust"
@@ -48,51 +46,11 @@ SAVES_BY_DEFAULT: typ.Final[bool] = True
 #: what every job may do, and only writing needs an owner.
 CACHE_WRITER_PREFIX: typ.Final[str] = "actions/cache@"
 
-# The parsed workflow, modelled rather than left as `Any`. `with` is a
-# Python keyword, so the functional form is the only way to name it. Every
-# field is optional because a step carries `uses` or `run` and not both,
-# and because these tests read a handful of fields out of a document that
-# has many more.
-WorkflowStep = typ.TypedDict(
-    "WorkflowStep",
-    {"name": str, "uses": str, "run": str, "with": "dict[str, str]"},
-    total=False,
-)
-
-
-class WorkflowJob(typ.TypedDict, total=False):
-    """One job of a workflow, as much of it as these tests read."""
-
-    steps: list[WorkflowStep]
-
-
-class Workflow(typ.TypedDict, total=False):
-    """A parsed workflow document."""
-
-    jobs: dict[str, WorkflowJob]
-
-
-def _as_workflow(document: object) -> Workflow:
-    """Narrow a parsed YAML document to the shape these tests read.
-
-    The check is at the boundary and deliberate. `yaml.safe_load` returns
-    `Any`, so without it a workflow that had lost its `jobs` mapping
-    would read as no jobs at all, and every rule below would pass by
-    having nothing to judge.
-    """
-    if not isinstance(document, dict):
-        msg = f"{CI_WORKFLOW} is not a mapping"
-        raise TypeError(msg)
-    if not isinstance(document.get("jobs"), dict):
-        msg = f"{CI_WORKFLOW} has no jobs mapping"
-        raise TypeError(msg)
-    return typ.cast("Workflow", document)
-
 
 @pytest.fixture(scope="module")
 def ci_document() -> Workflow:
     """Return the parsed `ci.yml`, narrowed to the shape read here."""
-    return _as_workflow(yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8")))
+    return load_workflow("ci.yml")
 
 
 #: The only two values `setup-rust` accepts for the input. Its own

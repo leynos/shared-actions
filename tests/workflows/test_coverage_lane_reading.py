@@ -28,9 +28,6 @@ from .test_coverage_timeout_tiers import (
     WATCHDOG_DEFAULT_SECONDS,
     WATCHDOG_INPUT,
     WATCHDOG_VARIABLE,
-    WorkflowDocument,
-    WorkflowJob,
-    WorkflowStep,
     _coverage_lane,
     _coverage_lanes,
     _manifest_inputs,
@@ -41,6 +38,9 @@ from .test_coverage_timeout_tiers import (
 
 if typ.TYPE_CHECKING:
     import random
+
+    from ._workflow_reading import JobBody as WorkflowJob
+    from ._workflow_reading import WorkflowDocument, WorkflowStep
 
 
 class TestTheWatchdogIsResolvedAsTheActionResolvesIt:
@@ -131,9 +131,9 @@ class TestTheWatchdogIsResolvedAsTheActionResolvesIt:
         which loses the lane's name along with the reason.
         """
         resolved = _watchdog_of(
-            typ.cast("WorkflowDocument", {"env": {WATCHDOG_VARIABLE: "1200"}}),
-            typ.cast("WorkflowJob", {}),
-            typ.cast("WorkflowStep", {"env": {WATCHDOG_VARIABLE: blank}}),
+            {"env": {WATCHDOG_VARIABLE: "1200"}},
+            {},
+            {"env": {WATCHDOG_VARIABLE: blank}},
         )
 
         assert resolved == 1200, (
@@ -153,9 +153,9 @@ class TestTheWatchdogIsResolvedAsTheActionResolvesIt:
         """
         with pytest.raises(ValueError, match="positive number of seconds"):
             _watchdog_of(
-                typ.cast("WorkflowDocument", {}),
-                typ.cast("WorkflowJob", {}),
-                typ.cast("WorkflowStep", {"env": {WATCHDOG_VARIABLE: value}}),
+                {},
+                {},
+                {"env": {WATCHDOG_VARIABLE: value}},
             )
 
     def test_every_coverage_step_in_a_job_is_read(self) -> None:

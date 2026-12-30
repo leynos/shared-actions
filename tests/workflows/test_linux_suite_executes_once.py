@@ -128,7 +128,7 @@ def ci_jobs() -> cabc.Mapping[str, reading.JobBody]:
     return reading.load_workflow(CI_WORKFLOW.name)["jobs"]
 
 
-def _suite_steps(job: reading.JobBody) -> list[cabc.Mapping[str, object]]:
+def _suite_steps(job: reading.JobBody) -> list[reading.WorkflowStep]:
     """Return the steps of *job* that run the suite.
 
     Directly, through `pytest`, or through a make target that wraps it.

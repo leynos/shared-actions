@@ -30,7 +30,8 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
 
-    from .test_coverage_timeout_tiers import WorkflowDocument, WorkflowJob
+    from ._workflow_reading import JobBody as WorkflowJob
+    from ._workflow_reading import WorkflowDocument, WorkflowStep
 
 #: Prefixes a `uses:` may carry before a path in this repository. They are
 #: stripped, not enumerated as the only spellings: a reference is local when
@@ -141,7 +142,7 @@ def _called_workflow(job: WorkflowJob) -> str | None:
 def _callees(documents: cabc.Mapping[str, WorkflowDocument], name: str) -> set[str]:
     """Return the local workflows one workflow's jobs delegate to."""
     called = (_called_workflow(job) for job in _jobs(documents.get(name, {})).values())
-    return {callee for callee in called if callee in documents}
+    return {callee for callee in called if callee is not None and callee in documents}
 
 
 def pull_request_reachable(
@@ -287,7 +288,7 @@ def names_the_codescene_host(document: cabc.Mapping[typ.Any, typ.Any]) -> bool:
     return CODESCENE_HOST in effective_text(document).lower()
 
 
-def _steps(job: WorkflowJob) -> list[dict[str, typ.Any]]:
+def _steps(job: WorkflowJob) -> list[WorkflowStep]:
     """Return a job's steps, ignoring anything that is not a mapping."""
     steps = job.get("steps")
     if not isinstance(steps, list):
@@ -305,7 +306,7 @@ def _jobs(document: cabc.Mapping[typ.Any, typ.Any]) -> dict[str, WorkflowJob]:
 
 def coverage_steps(
     document: cabc.Mapping[typ.Any, typ.Any],
-) -> list[tuple[str, dict[str, typ.Any]]]:
+) -> list[tuple[str, WorkflowStep]]:
     """Return every ``generate-coverage`` step, with its job identifier."""
     return [
         (name, step)
@@ -317,7 +318,7 @@ def coverage_steps(
 
 def codescene_steps(
     document: cabc.Mapping[typ.Any, typ.Any],
-) -> list[dict[str, typ.Any]]:
+) -> list[WorkflowStep]:
     """Return every step invoking the CodeScene action."""
     return [
         step
@@ -329,7 +330,7 @@ def codescene_steps(
 
 def upload_steps(
     document: cabc.Mapping[typ.Any, typ.Any],
-) -> list[dict[str, typ.Any]]:
+) -> list[WorkflowStep]:
     """Return every CodeScene step running in ``upload`` mode."""
     return [
         step
@@ -348,6 +349,15 @@ def _dimension_values(matrix: cabc.Mapping[str, typ.Any], name: str) -> list[str
         if isinstance(entry, dict) and name in entry
     ]
     return [str(value) for value in [*values, *included]]
+
+
+def _job_matrix(job: WorkflowJob) -> cabc.Mapping[str, typ.Any]:
+    """Narrow the optional runner matrix before resolving expressions."""
+    matrix = (job.get("strategy") or {}).get("matrix") or {}
+    if not isinstance(matrix, dict):
+        msg = f"expected a matrix mapping, got {matrix!r}"
+        raise TypeError(msg)
+    return matrix
 
 
 def _matrix_labels(job: WorkflowJob, expression: str) -> list[str]:
@@ -374,7 +384,7 @@ def _matrix_labels(job: WorkflowJob, expression: str) -> list[str]:
     >>> _matrix_labels(job, "${{ fork && 'ubuntu-latest' || matrix['os'] }}")
     ['ubuntu-latest', 'windows-latest', '3.13']
     """
-    matrix = (job.get("strategy") or {}).get("matrix") or {}
+    matrix = _job_matrix(job)
     reference = _MATRIX_REFERENCE.fullmatch(expression.strip())
     if reference is not None:
         return _dimension_values(matrix, reference.group(1) or reference.group(3))

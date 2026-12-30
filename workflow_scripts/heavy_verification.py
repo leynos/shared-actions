@@ -28,7 +28,8 @@ class Budget:
 
     def __post_init__(self) -> None:
         """Reject impossible limits before provisioning a runner workload."""
-        if any(type(n) is not int or n <= 0 for n in dc.astuple(self)):
+        seconds = dc.astuple(self)
+        if set(map(type, seconds)) != {int} or min(seconds) <= 0:
             msg = "budgets must use positive whole seconds"
             raise ValueError(msg)
         if not self.case + self.shrink <= self.process < self.step:
@@ -74,6 +75,11 @@ def verify(observation: Observation) -> None:
         msg = "require positive work and known controls"
         raise ValueError(msg)
     observation.inventory.validate(allowed={"passed", "rejected"})
+    _verify_polarity(observation)
+
+
+def _verify_polarity(observation: Observation) -> None:
+    """Only deliberate controls may be rejected."""
     for identifier, result in observation.inventory.outcomes:
         if (identifier in observation.controls) != (result == "rejected"):
             msg = f"unexpected verification result for {identifier}"
@@ -101,6 +107,11 @@ class FuzzProgress:
     iterations: int
     crashes: tuple[str, ...]
 
+    @property
+    def started(self) -> bool:
+        """Return whether the engine ran inside a probed image."""
+        return all((self.image_id, self.probe_passed, self.iterations > 0))
+
     def harvest(self) -> tuple[str, ...]:
         """Select confirmed crashes only after the engine started.
 
@@ -109,7 +120,7 @@ class FuzzProgress:
         tuple[str, ...]
             Crash identifiers eligible for local image triage.
         """
-        if self.image_id and self.probe_passed and self.iterations > 0:
+        if self.started:
             return self.crashes
         return ()
 

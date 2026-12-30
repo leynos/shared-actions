@@ -14,11 +14,14 @@ from workflow_scripts.heavy_verification import (
 )
 
 
+def _identifier(value: object) -> bool:
+    """Reject missing or blank names."""
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _names(value: object) -> tuple[str, ...]:
     """Accept an array of non-empty identifiers without deduplication."""
-    if not isinstance(value, list) or not all(
-        isinstance(name, str) and name.strip() for name in value
-    ):
+    if not isinstance(value, list) or not all(map(_identifier, value)):
         msg = "expected an array of identifiers"
         raise ValueError(msg)
     return tuple(value)
@@ -54,7 +57,7 @@ def _fuzz(value: object) -> FuzzProgress:
             raise ValueError(msg)
 
 
-def _report(value: object) -> dict[str, object]:
+def _checkpoint(value: object) -> Checkpoint:
     """Normalize provenance and validate the observation before reporting."""
     match value:
         case {
@@ -77,7 +80,7 @@ def _report(value: object) -> dict[str, object]:
             inventory = ExecutionEvidence(
                 _names(expected), tuple(_outcome(row) for row in results)
             )
-            record = Checkpoint(
+            return Checkpoint(
                 source,
                 digest,
                 tool,
@@ -88,19 +91,25 @@ def _report(value: object) -> dict[str, object]:
                 elapsed,
                 replay,
                 reason,
-            ).record()
+            )
         case _:
             msg = "invalid execution report"
             raise ValueError(msg)
+
+
+def _report(value: object) -> dict[str, object]:
+    """Add harvest evidence when a fuzz engine was requested."""
+    checkpoint = _checkpoint(value)
+    record = Checkpoint.record(checkpoint)
     match value:
         case {"fuzz": fuzz}:
             progress = _fuzz(fuzz)
         case _:
             return record
     record["harvest"] = progress.harvest()
-    if not (progress.image_id and progress.probe_passed and progress.iterations):
+    if not progress.started:
         record["status"] = "partial"
-    elif set(progress.crashes) != set(_names(controls)):
+    elif set(progress.crashes) != checkpoint.observation.controls:
         record["status"] = "failed"
     return record
 

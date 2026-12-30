@@ -101,7 +101,7 @@ def test_checkpoint_retains_partial_inventory() -> None:
 
 
 @pytest.mark.parametrize(
-    ("image", "crashes", "status"),
+    "scenario",
     [
         (None, [], "partial"),
         ("local", ["negative"], "complete"),
@@ -111,11 +111,10 @@ def test_checkpoint_retains_partial_inventory() -> None:
 def test_fuzz_report(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    image: str | None,
-    crashes: list[str],
-    status: str,
+    scenario: tuple[str | None, list[str], str],
 ) -> None:
     """Replay the documented control, requiring a real harvest after preflight."""
+    image, crashes, status = scenario
     guide = Path(__file__).resolve().parents[2] / "docs/heavy-verification.md"
     report = json.loads(load_examples(guide)["control"].body)
     report["fuzz"] = {

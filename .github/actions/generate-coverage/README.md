@@ -227,12 +227,11 @@ throughout, including the doc-test run.
 
 ### Caching
 
-With the default `cache-provider: github`, setup-uv retains its historical
-automatic policy: its GitHub cache is enabled on GitHub-hosted runners and
-disabled on self-hosted runners. The action also caches Cargo artefacts and
-Python dependencies with `actions/cache`. The Cargo cache covers the
-`cargo-llvm-cov` and `cargo-nextest` binaries, the Cargo registry, and the
-Cargo Git index. It no longer archives the `target` tree.
+With the default `cache-provider: github`, setup-uv enables its cache only on
+GitHub-hosted runners with a matching `pyproject.toml` or `uv.lock`. The action
+also caches Cargo artefacts and Python dependencies with `actions/cache`. The
+Cargo cache covers the `cargo-llvm-cov` and `cargo-nextest` binaries, the Cargo
+registry, and the Cargo Git index. It no longer archives the `target` tree.
 
 Coverage builds an instrumented `target/llvm-cov-target` tree, whereas lint and
 test builds use a debug or dev-fast tree built with Cranelift and linked with

@@ -73,6 +73,8 @@ runs:
         # find executable" before the first script runs. `prune-cache` also
         # moves the key lineage, so an archive saved before this input
         # existed is not restored at all.
+        # No Python dependency files are required in a Rust-only checkout.
+        enable-cache: false
         prune-cache: true
     - name: Prune restored uv cache
       # `prune-cache` governs the save. A cache restored by an earlier step

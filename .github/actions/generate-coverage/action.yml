@@ -279,7 +279,7 @@ runs:
         # so pull requests and main measured coverage on different Pythons.
         # Dependabot does not bump this value; change it deliberately.
         version: '0.12.19'
-        enable-cache: ${{ inputs.cache-provider == 'github' && runner.environment == 'github-hosted' }}
+        enable-cache: ${{ inputs.cache-provider == 'github' && runner.environment == 'github-hosted' && hashFiles('**/pyproject.toml', '**/uv.lock') != '' }}
         # Never save an interpreter-bound script environment. The action's
         # scripts run through `uv run --script`, and a restored
         # `environments-v2` entry built on another runner's Python fails to

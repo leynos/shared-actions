@@ -255,9 +255,8 @@ def runtime_available(name: str, *, cwd: str | Path | None = None) -> bool:
 
         if "CAP_SYS_ADMIN" not in caps:
             typer.echo(
-                "::warning:: podman missing CAP_SYS_ADMIN; treating runtime as "
+                "::notice:: podman missing CAP_SYS_ADMIN; treating runtime as "
                 "unavailable",
-                err=True,
             )
             return False
 

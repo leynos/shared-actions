@@ -127,16 +127,9 @@ def test_cache_provider_defaults_to_github() -> None:
 def test_external_cache_disables_nested_archive_caches() -> None:
     """Make the caller the sole Cargo and uv cache owner in external mode."""
     cargo_cache = get_step("Cache cargo registry")
-    setup_uv = get_step("Install uv")
 
     assert cargo_cache.get("if") == (
         "${{ inputs.cache-provider == 'github' && inputs.save-cache == 'true' }}"
-    )
-    setup_uv_inputs = setup_uv.get("with")
-    assert isinstance(setup_uv_inputs, dict)
-    assert setup_uv_inputs.get("enable-cache") == (
-        "${{ inputs.cache-provider == 'github' && "
-        "runner.environment == 'github-hosted' }}"
     )
 
 

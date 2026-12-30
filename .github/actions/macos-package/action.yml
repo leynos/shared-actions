@@ -64,6 +64,8 @@ runs:
         # `environments-v2` entry would arrive bound to whichever interpreter
         # built it. Pruning stops one being saved and moves the key lineage
         # away from archives written before this input existed.
+        # No Python dependency files are required in a Rust-only checkout.
+        enable-cache: false
         prune-cache: true
     - name: Prune restored uv cache
       # A cache restored by the calling workflow shares this directory, so

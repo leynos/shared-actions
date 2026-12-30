@@ -324,14 +324,14 @@ def test_script_utils_imports_cmd_utils(tmp_path: Path) -> None:
 
     existing_cmd_utils = sys.modules.get("cmd_utils")
     result_globals = runpy.run_path(module_path.as_posix(), run_name=module_name)
-    module_obj = sys.modules.get(module_name)
+    # runpy returns a dictionary. Restore module attribute lookup so the
+    # fallback exercises the same lazy resolution as a script importer.
+    module_obj = types.ModuleType(module_name)
+    module_obj.__dict__.update(result_globals)
 
     import cmd_utils as repo_cmd_utils
 
-    run_cmd_fn = (
-        module_obj.run_cmd if module_obj is not None else result_globals["run_cmd"]
-    )
-    assert run_cmd_fn is repo_cmd_utils.run_cmd
+    assert module_obj.run_cmd is repo_cmd_utils.run_cmd
 
     if existing_cmd_utils is not None:
         sys.modules["cmd_utils"] = existing_cmd_utils

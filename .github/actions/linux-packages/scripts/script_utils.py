@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import importlib
 import importlib.machinery
 import importlib.util
@@ -49,6 +50,7 @@ def _ensure_repo_root_on_sys_path() -> Path | None:
     return repo_root
 
 
+@functools.cache
 def _resolve_import_cmd_utils() -> CmdUtilsImporter:
     """Return the ``import_cmd_utils`` callable with ``sys.path`` primed."""
     if not __package__:
@@ -58,15 +60,31 @@ def _resolve_import_cmd_utils() -> CmdUtilsImporter:
     return typ.cast("CmdUtilsImporter", importer)
 
 
-import_cmd_utils = _resolve_import_cmd_utils()
-
 if typ.TYPE_CHECKING:
     from plumbum.commands.base import BaseCommand
 
-try:  # pragma: no cover - exercised during script execution
-    from .cmd_utils import run_cmd
-except ImportError:  # pragma: no cover - fallback when run as a script
-    run_cmd = import_cmd_utils().run_cmd
+    import_cmd_utils: CmdUtilsImporter
+    run_cmd: typ.Callable[..., typ.Any]
+
+
+@functools.cache
+def _resolve_run_cmd() -> typ.Callable[..., typ.Any]:
+    """Resolve the command runner only when a consumer requests it."""
+    try:
+        from .cmd_utils import run_cmd
+    except ImportError:
+        return _resolve_import_cmd_utils()().run_cmd
+    return run_cmd
+
+
+def __getattr__(name: str) -> object:
+    """Load command helpers lazily so other imports leave sys.path untouched."""
+    if name == "import_cmd_utils":
+        return _resolve_import_cmd_utils()
+    if name == "run_cmd":
+        return _resolve_run_cmd()
+    raise AttributeError(name)
+
 
 __all__ = [
     "PKG_DIR",

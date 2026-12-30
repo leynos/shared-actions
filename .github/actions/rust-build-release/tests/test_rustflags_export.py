@@ -15,7 +15,8 @@ import typing as typ
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from rust_build_release_test_helpers import export_rustflags_run_script
+
+from test_support.rust_build_release import export_rustflags_run_script
 
 if typ.TYPE_CHECKING:  # pragma: no cover - imported for annotations only
     from pathlib import Path

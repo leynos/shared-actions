@@ -505,3 +505,22 @@ def test_parse_bool_truthy_values(module: ModuleType, value: str) -> None:
 def test_parse_bool_falsey_values(module: ModuleType, value: str | None) -> None:
     """Treat recognized falsey values as ``False`` for configuration flags."""
     assert module._parse_bool(value) is False
+
+
+@pytest.mark.parametrize("flag", ["fail_on_empty", "fail_on_dynamic"])
+@pytest.mark.parametrize("value", [None, "", " Y ", "false", "unknown"])
+def test_failure_switches(
+    project_root: Path, module: ModuleType, flag: str, value: str | None
+) -> None:
+    """Only explicit opt-in fails the corresponding validation."""
+    if flag == "fail_on_dynamic":
+        _write_pyproject(
+            project_root, '[project]\nname = "demo"\ndynamic = ["version"]'
+        )
+    options = {} if value is None else {flag: value}
+    if value == " Y ":
+        with pytest.raises(module.typer.Exit) as error:
+            _invoke_main(module, version="1", **options)
+        assert error.value.exit_code == 1
+    else:
+        _invoke_main(module, version="1", **options)

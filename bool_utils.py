@@ -88,13 +88,10 @@ def coerce_bool_strict(value: bool | str, *, parameter: str) -> bool:  # noqa: F
     >>> coerce_bool_strict("", parameter="dry-run")
     False
     """
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        normalized = value.strip().lower()
-        if normalized in _TRUTHY:
-            return True
-        if normalized in {*_FALSY, ""}:
-            return False
     msg = f"Invalid value for {parameter}: {value!r}. Expected a boolean-like string."
+    if isinstance(value, bool | str):
+        try:
+            return coerce_bool(value, default=False)
+        except ValueError as exc:
+            raise ValueError(msg) from exc
     raise ValueError(msg)

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["plumbum", "typer", "lxml"]
+# dependencies = ["syspath-hack>=0.4.0,<0.5.0", "plumbum", "typer", "lxml"]
 # ///
 """Run Python coverage analysis using slipcover and pytest."""
 

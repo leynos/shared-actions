@@ -10,11 +10,11 @@ visible to a later step.
 from __future__ import annotations
 
 import re
-from pathlib import Path
+import typing as typ
 
 import pytest
-import yaml
 
+from . import _workflow_reading as reading
 from .conftest import (
     FIXTURES_DIR,
     ActConfig,
@@ -23,8 +23,10 @@ from .conftest import (
     skip_unless_workflow_tests,
 )
 
+if typ.TYPE_CHECKING:
+    from pathlib import Path
+
 WORKFLOW = "test-rustflags-export.yml"
-WORKFLOW_PATH = Path(__file__).resolve().parents[2] / ".github" / "workflows" / WORKFLOW
 # The workflow runs on the release event because the nested setup-rust skips
 # sccache for releases, whose post-step is unreliable under act.
 EVENT = "release"
@@ -50,10 +52,7 @@ def _run(job: str, artefact_dir: Path) -> str:
 
 def test_setup_rust_toolchain_workflow_shape() -> None:
     """The runner job exercises the intended local setup-rust path."""
-    workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
-    assert isinstance(workflow, dict), f"{WORKFLOW_PATH} must contain a YAML mapping"
-    jobs = workflow.get("jobs")
-    assert isinstance(jobs, dict), f"{WORKFLOW_PATH} must define a jobs mapping"
+    jobs = reading.load_workflow(WORKFLOW)["jobs"]
     job = jobs.get("setup-rust-toolchain-available")
     assert isinstance(job, dict), (
         "workflow must define the setup-rust-toolchain-available job"

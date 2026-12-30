@@ -23,6 +23,7 @@ Run via ``make test``.
 
 from __future__ import annotations
 
+import typing as typ
 from pathlib import Path
 
 import pytest
@@ -37,7 +38,6 @@ from .pull_request_boundary import (
 )
 from .test_coverage_timeout_tiers import (
     WORKFLOWS_DIRECTORY,
-    WorkflowDocument,
     workflow_documents,
 )
 from .workflow_boundary import (
@@ -57,6 +57,9 @@ from .workflow_boundary import (
     upload_steps,
 )
 from .workflow_triggers import declares_both_trigger_keys, pushes_to_main
+
+if typ.TYPE_CHECKING:
+    from ._workflow_reading import WorkflowDocument
 
 
 @pytest.fixture(name="documents", scope="module")

@@ -29,7 +29,7 @@ from .pull_request_boundary import (
 from .workflow_boundary import CODESCENE_CREDENTIAL, LOCAL_WORKFLOW_PATH
 
 if typ.TYPE_CHECKING:
-    from .test_coverage_timeout_tiers import WorkflowDocument
+    from ._workflow_reading import WorkflowDocument
 
 #: A job that curls the project API with the credential in a ``run:`` body.
 CURLING_JOB: typ.Final[dict[str, typ.Any]] = {

@@ -47,7 +47,7 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
 
-    from .test_coverage_timeout_tiers import WorkflowDocument
+    from ._workflow_reading import WorkflowDocument
 
 
 class TestTheTriggerReaderSeesBothKeys:
@@ -124,7 +124,7 @@ class TestTheTriggerReaderSeesBothKeys:
     ) -> None:
         """Both readers see every spelling, under the string key and ``True``."""
         assert reader(document) is expected, (
-            f"{reader.__name__}({document!r}) should be {expected}"
+            f"{reader!r}({document!r}) should be {expected}"
         )
 
     @pytest.mark.parametrize(

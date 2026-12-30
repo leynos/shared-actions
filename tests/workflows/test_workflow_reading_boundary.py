@@ -35,6 +35,8 @@ class TestTheSharedReader:
                 id="duplicate-timeout",
             ),
             pytest.param("- a list\n", TypeError, id="not-a-mapping"),
+            pytest.param("jobs: {a: {steps: {}}}", TypeError, id="steps-mapping"),
+            pytest.param("jobs: {a: {steps: [run]}}", TypeError, id="scalar-step"),
             pytest.param("jobs: [a]\n", TypeError, id="jobs-not-a-mapping"),
             pytest.param("on: push\n", TypeError, id="jobs-absent"),
             pytest.param("jobs:\n", TypeError, id="jobs-null"),

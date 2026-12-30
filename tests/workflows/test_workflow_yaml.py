@@ -55,6 +55,17 @@ def test_the_repository_reader_refuses_it_too(tmp_path: Path) -> None:
         workflow_documents(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "text", ["on: push", "jobs: [build]", "jobs: {build: {steps: [run]}}"]
+)
+def test_coverage_refuses_malformed_workflows(tmp_path: Path, text: str) -> None:
+    """A broken workflow must fail before it can look like zero coverage jobs."""
+    (tmp_path / "ci.yml").write_text(text, encoding="utf-8")
+
+    with pytest.raises(TypeError, match=r"ci\.yml"):
+        workflow_documents(tmp_path)
+
+
 def test_invalid_yaml_names_the_file(tmp_path: Path) -> None:
     """The parser's own error names a stream, not the workflow at fault."""
     path = tmp_path / "broken.yaml"

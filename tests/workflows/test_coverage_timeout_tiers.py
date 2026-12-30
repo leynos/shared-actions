@@ -44,7 +44,9 @@ from pathlib import Path
 
 import pytest
 
-from .workflow_yaml import load_workflow, workflow_paths
+from ._workflow_reading import JobBody as WorkflowJob
+from ._workflow_reading import WorkflowDocument, WorkflowStep, load_workflow
+from .workflow_yaml import workflow_paths
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -338,56 +340,6 @@ def ceiling_is_sufficient(
     return ceiling_minutes * 60 > required_ceiling_seconds(budgets)
 
 
-class WorkflowStep(typ.TypedDict, total=False):
-    """One step of a job, declaring only the keys these tests read.
-
-    Attributes
-    ----------
-    uses : str
-        The action the step invokes, when it invokes one.
-    env : dict[str, object]
-        The step-level environment, the innermost watchdog scope.
-    with_ : dict[str, object]
-        The action's inputs. Spelled ``with`` in YAML, which is a Python
-        keyword, so the mapping is read by key rather than by attribute.
-    """
-
-    uses: str
-    env: dict[str, object]
-
-
-class WorkflowJob(typ.TypedDict, total=False):
-    """One job of a workflow, declaring only the keys these tests read.
-
-    Attributes
-    ----------
-    timeout-minutes : int
-        The job's ceiling, the outermost tier.
-    env : dict[str, object]
-        The job-level environment, consulted when the step sets nothing.
-    steps : list[WorkflowStep]
-        The job's steps, in the order it runs them.
-    """
-
-    env: dict[str, object]
-    steps: list[WorkflowStep]
-
-
-class WorkflowDocument(typ.TypedDict, total=False):
-    """One workflow file, declaring only the keys these tests read.
-
-    Attributes
-    ----------
-    env : dict[str, object]
-        The workflow-level environment, the outermost watchdog scope.
-    jobs : dict[str, WorkflowJob]
-        The workflow's jobs, keyed by identifier.
-    """
-
-    env: dict[str, object]
-    jobs: dict[str, WorkflowJob]
-
-
 class CoverageLane(typ.NamedTuple):
     """One job invoking the coverage action, with its budgets.
 
@@ -545,12 +497,10 @@ def workflow_documents(
     dict[str, WorkflowDocument]
         File name to parsed document.
     """
-    documents: dict[str, WorkflowDocument] = {}
-    for path in workflow_paths(directory):
-        document = load_workflow(path)
-        if isinstance(document, dict):
-            documents[path.name] = document
-    return documents
+    return {
+        path.name: load_workflow(path.name, directory=directory)
+        for path in workflow_paths(directory)
+    }
 
 
 #: This repository's own workflows, parsed once. The filesystem read
@@ -921,7 +871,7 @@ class TestOneStepCanArmTheWatchdogMoreThanOnce:
     """
 
     @staticmethod
-    def _document(*, ceiling: int | None = None, **inputs: str) -> WorkflowDocument:
+    def _document(ceiling: int | None = None, /, **inputs: str) -> WorkflowDocument:
         """Return a synthetic workflow with one coverage step.
 
         Parameters
@@ -1125,7 +1075,7 @@ class TestOneStepCanArmTheWatchdogMoreThanOnce:
         budget, which is the same defect as counting one per step.
         """
         three = self._document(
-            ceiling=120,
+            120,
             doctests="true",
             **{
                 WITH_CUCUMBER_RS_INPUT: "true",
@@ -1133,7 +1083,7 @@ class TestOneStepCanArmTheWatchdogMoreThanOnce:
             },
         )
         two = self._document(
-            ceiling=120,
+            120,
             **{
                 WITH_CUCUMBER_RS_INPUT: "true",
                 CUCUMBER_RS_FEATURES_INPUT: "tests/features",
@@ -1172,9 +1122,7 @@ class TestOneStepCanArmTheWatchdogMoreThanOnce:
         requirement, so the strict comparison must reject it while the
         one-window reading, needing only 3,300 s, clears it.
         """
-        (lane,) = _coverage_lanes(
-            {"ci.yml": self._document(ceiling=85, doctests="true")}
-        )
+        (lane,) = _coverage_lanes({"ci.yml": self._document(85, doctests="true")})
         budgets = [
             watchdog if watchdog is not None else WATCHDOG_DEFAULT_SECONDS
             for watchdog in lane.watchdogs

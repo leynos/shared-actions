@@ -20,7 +20,9 @@ import pytest
 from workflow_scripts import (
     dependabot_automerge,
     dependabot_commit_audit,
+    dependabot_commit_page,
     dependabot_decision,
+    dependabot_github,
     dependabot_report,
 )
 
@@ -49,7 +51,7 @@ class PullRequestOverrides(typ.TypedDict, total=False):
 
 def _pr(
     **overrides: typ.Unpack[PullRequestOverrides],
-) -> dependabot_decision.PullRequestContext:
+) -> dependabot_github.GitHubSnapshot:
     """Build a PullRequestContext with eligible defaults."""
     values: PullRequestOverrides = {
         "number": 1,
@@ -60,7 +62,7 @@ def _pr(
         "labels": (),
     }
     values.update(overrides)
-    return dependabot_decision.PullRequestContext(**values)
+    return dependabot_github.GitHubSnapshot(**values)
 
 
 def _commit_node(oid: str, *logins: str) -> dict[str, object]:
@@ -97,7 +99,7 @@ class TestForeignCommitExtraction:
         }
         if oid is not None:
             commit["oid"] = oid
-        page = dependabot_commit_audit.commit_page(
+        page = dependabot_commit_page.commit_page(
             {"commits": {"nodes": [{"commit": commit}]}}
         )
 
@@ -121,7 +123,7 @@ class TestForeignCommitExtraction:
         is not a Dependabot login and fails the rule either way, so it is
         asserted on the reading rather than through the verdict.
         """
-        _, complete = dependabot_commit_audit.commit_authors(
+        _, complete = dependabot_commit_page.commit_authors(
             {"authors": {"totalCount": 0, "nodes": []}}
         )
 
@@ -155,7 +157,7 @@ class TestForeignCommitExtraction:
             }
         }
 
-        page = dependabot_commit_audit.commit_page(payload)
+        page = dependabot_commit_page.commit_page(payload)
         assert page is not None, "the commit connection should be readable"
         (foreign,) = dependabot_commit_audit.foreign_commits(page.records)
 
@@ -217,7 +219,7 @@ class TestForeignCommitExtraction:
             }
         }
 
-        page = dependabot_commit_audit.commit_page(payload)
+        page = dependabot_commit_page.commit_page(payload)
         assert page is not None, "the commit connection should be readable"
         foreign = dependabot_commit_audit.foreign_commits(page.records)
 
@@ -236,7 +238,7 @@ class TestForeignCommitExtraction:
             }
         }
 
-        page = dependabot_commit_audit.commit_page(payload)
+        page = dependabot_commit_page.commit_page(payload)
         assert page is not None, "the commit connection should be readable"
         assert dependabot_commit_audit.foreign_commits(page.records) == (), (
             "both logins are Dependabot's, so nothing is foreign"
@@ -253,7 +255,7 @@ class TestForeignCommitExtraction:
             }
         }
 
-        page = dependabot_commit_audit.commit_page(payload)
+        page = dependabot_commit_page.commit_page(payload)
         assert page is not None, "the commit connection should be readable"
         found = dependabot_commit_audit.foreign_commits(page.records)
 
@@ -272,7 +274,7 @@ class TestForeignCommitExtraction:
             }
         }
 
-        page = dependabot_commit_audit.commit_page(payload)
+        page = dependabot_commit_page.commit_page(payload)
         assert page is not None, "the commit connection should be readable"
         found = dependabot_commit_audit.foreign_commits(page.records)
 
@@ -286,7 +288,7 @@ class TestForeignCommitExtraction:
             }
         }
 
-        page = dependabot_commit_audit.commit_page(payload)
+        page = dependabot_commit_page.commit_page(payload)
         assert page is not None, "the commit connection should be readable"
         found = dependabot_commit_audit.foreign_commits(page.records)
 
@@ -308,7 +310,7 @@ class TestForeignCommitExtraction:
         halt every consumer's automerge at once, which is a worse
         failure than the one this check prevents.
         """
-        assert dependabot_commit_audit.commit_page(payload) is None, (
+        assert dependabot_commit_page.commit_page(payload) is None, (
             "an unreadable list must be distinguishable from a clean branch"
         )
 
@@ -316,7 +318,7 @@ class TestForeignCommitExtraction:
         """The ordinary case must not look like a failure to read."""
         payload = {"commits": {"nodes": [_commit_node("aaaa1111", "dependabot[bot]")]}}
 
-        assert dependabot_commit_audit.commit_page(payload) is not None, payload
+        assert dependabot_commit_page.commit_page(payload) is not None, payload
 
 
 class TestForeignCommitsBlockAutomerge:

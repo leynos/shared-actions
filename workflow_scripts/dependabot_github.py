@@ -19,40 +19,41 @@ workflow's own orchestration are read apart.
 from __future__ import annotations
 
 import collections.abc as cabc
+import dataclasses
+import enum
 import typing as typ
 
 if __package__:
-    from .dependabot_commit_audit import (
+    from .dependabot_commit_audit import CommitAudit, foreign_commits
+    from .dependabot_commit_page import (
         AUTHOR_PAGE_SIZE,
         COMMIT_PAGE_SIZE,
         MAX_COMMIT_PAGES,
-        CommitAudit,
         commit_page,
-        foreign_commits,
     )
-    from .dependabot_decision import PullRequestContext
+    from .dependabot_decision import MergeMethod, PullRequestContext
     from .dependabot_merge_state import (
-        MergeableState,
-        MergeStateStatus,
+        MergeReadiness,
+        Rejection,
     )
     from .dependabot_queries import COMMITS_PAGE_QUERY, PULL_REQUEST_QUERY
     from .graphql_client import JsonValue
     from .output import fail
 else:
-    from dependabot_commit_audit import (  # type: ignore[import-not-found,no-redef]
+    from dependabot_commit_audit import CommitAudit, foreign_commits
+    from dependabot_commit_page import (  # type: ignore[import-not-found,no-redef]
         AUTHOR_PAGE_SIZE,
         COMMIT_PAGE_SIZE,
         MAX_COMMIT_PAGES,
-        CommitAudit,
         commit_page,
-        foreign_commits,
     )
     from dependabot_decision import (  # type: ignore[import-not-found,no-redef]
+        MergeMethod,
         PullRequestContext,
     )
     from dependabot_merge_state import (  # type: ignore[import-not-found,no-redef]
-        MergeableState,
-        MergeStateStatus,
+        MergeReadiness,
+        Rejection,
     )
     from dependabot_queries import (  # type: ignore[import-not-found,no-redef]
         COMMITS_PAGE_QUERY,
@@ -66,6 +67,64 @@ else:
 type GraphQLQuery = cabc.Callable[
     [str, str, dict[str, JsonValue]], dict[str, JsonValue]
 ]
+
+
+class MergeStateStatus(enum.StrEnum):
+    """Supported merge state statuses from GitHub GraphQL."""
+
+    BEHIND = "BEHIND"
+    BLOCKED = "BLOCKED"
+    CLEAN = "CLEAN"
+    DIRTY = "DIRTY"
+    DRAFT = "DRAFT"
+    HAS_HOOKS = "HAS_HOOKS"
+    MERGED = "MERGED"
+    UNKNOWN = "UNKNOWN"
+    UNSTABLE = "UNSTABLE"
+
+
+class MergeableState(enum.StrEnum):
+    """Supported mergeable states from GitHub GraphQL."""
+
+    CONFLICTING = "CONFLICTING"
+    MERGEABLE = "MERGEABLE"
+    UNKNOWN = "UNKNOWN"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class GitHubSnapshot(PullRequestContext):
+    """Keep mutation bindings and reporting fields outside eligibility policy."""
+
+    node_id: str | None = None
+    head_oid: str | None = None
+    merge_state_status: MergeStateStatus = MergeStateStatus.UNKNOWN
+    mergeable_state: MergeableState = MergeableState.UNKNOWN
+
+    def readiness(self) -> MergeReadiness:
+        """Map the two independently reported GitHub states into policy inputs.
+
+        Returns
+        -------
+        MergeReadiness
+            Conflict, branch condition and whether the checks are conclusive.
+        """
+        state = self.merge_state_status
+        return MergeReadiness(
+            conflict=self.mergeable_state is MergeableState.CONFLICTING,
+            rejection={
+                MergeStateStatus.DIRTY: Rejection.UNMERGEABLE,
+                MergeStateStatus.BEHIND: Rejection.OUTDATED,
+                MergeStateStatus.MERGED: Rejection.INTEGRATED,
+            }.get(state),
+            ready=state
+            in {
+                MergeStateStatus.CLEAN,
+                MergeStateStatus.HAS_HOOKS,
+                MergeStateStatus.UNSTABLE,
+            },
+            pending=state is MergeStateStatus.UNKNOWN
+            or self.mergeable_state is MergeableState.UNKNOWN,
+        )
 
 
 def extract_author_login(pull_request: dict[str, JsonValue]) -> str:
@@ -310,7 +369,7 @@ def fetch_pull_request(
     ref: PullRequestRef,
     *,
     query: GraphQLQuery,
-) -> PullRequestContext:
+) -> GitHubSnapshot:
     """Fetch PR metadata from the GitHub GraphQL API.
 
     Parameters
@@ -337,7 +396,7 @@ def fetch_pull_request(
     auto_merge_enabled = pull_request.get("autoMergeRequest") is not None
     node_id = pull_request.get("id")
     head_oid = pull_request.get("headRefOid")
-    return PullRequestContext(
+    return GitHubSnapshot(
         number=ref.number,
         owner=ref.owner,
         repo=ref.repo,
@@ -364,3 +423,33 @@ def fetch_pull_request(
         commit_pages_read=audit.pages,
         commits_audited=audit.commits,
     )
+
+
+def merge_variables(pr: GitHubSnapshot, method: MergeMethod) -> dict[str, JsonValue]:
+    """Bind a merge or arming operation to the head that passed the audit.
+
+    Parameters
+    ----------
+    pr : GitHubSnapshot
+        The audited branch and its mutation identifiers.
+    method : MergeMethod
+        The selected integration strategy.
+
+    Returns
+    -------
+    dict
+        GraphQL variables for a merge or an auto-merge request.
+    """
+    if not pr.node_id:
+        fail("Pull request node ID missing from GitHub response.")
+    if not pr.head_oid:
+        fail(
+            f"Pull request {pr.owner}/{pr.repo}#{pr.number} reported no head "
+            f"commit, so the merge cannot be bound to the head the commit "
+            f"audit read. Refusing to act on an unaudited head."
+        )
+    return {
+        "pullRequestId": pr.node_id,
+        "mergeMethod": method.name,
+        "expectedHeadOid": pr.head_oid,
+    }

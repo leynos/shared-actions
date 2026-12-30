@@ -23,9 +23,12 @@ from workflow_scripts.dependabot_decision import (
     Decision,
     DecisionStatus,
     MergeMethod,
-    PullRequestContext,
 )
-from workflow_scripts.dependabot_merge_state import MergeableState, MergeStateStatus
+from workflow_scripts.dependabot_github import (
+    GitHubSnapshot,
+    MergeableState,
+    MergeStateStatus,
+)
 from workflow_scripts.dependabot_report import emit_decision, emit_withdrawal_notice
 from workflow_scripts.output import fail
 
@@ -52,7 +55,7 @@ def _context(
     commits_readable: bool = True,
     commit_pages_read: int = 1,
     commits_audited: int = 3,
-) -> PullRequestContext:
+) -> GitHubSnapshot:
     """Return a pull request snapshot with the fields a test varies.
 
     The four the snapshots vary are named parameters rather than
@@ -74,10 +77,10 @@ def _context(
 
     Returns
     -------
-    PullRequestContext
+    GitHubSnapshot
         The snapshot.
     """
-    return PullRequestContext(
+    return GitHubSnapshot(
         node_id="PR_node",
         number=NUMBER,
         owner=OWNER,
@@ -197,8 +200,8 @@ class TestTheFailurePath:
     ) -> None:
         """`fail` emits exactly the text `DecisionStatus.ERROR` carries.
 
-        `output.fail` sits below the decision module and cannot import
-        the enum without closing a cycle, so it writes the literal. That
+        The shared output helper does not import Dependabot policy
+        and therefore emits the status as a literal. That
         makes the two free to drift, and a caller's workflow branching on
         `automerge_status` would be the first to notice. This holds them
         equal: the assertion is on what `fail` actually writes to stderr,

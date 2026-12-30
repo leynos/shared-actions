@@ -191,6 +191,30 @@ name = ["CargoContext", "MutantsInvocation", "build_arguments", "default_working
 path = "workflow_scripts/mutation_run_cargo.py"
 reason = "The live mutation runner calls these conditional package and direct-script imports to capture execution context, prepare and execute the injected command, acquire inventory, render boundary events and construct its registered CLI facade."
 
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["GitHubSnapshot", "merge_variables"]
+path = "workflow_scripts/dependabot_automerge.py"
+reason = "The event adapter constructs snapshots and _mutate binds the audited head via merge_variables in package and direct-script modes."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["UNKNOWN_AUTHOR", "UNKNOWN_OID"]
+path = "workflow_scripts/dependabot_commit_page.py"
+reason = "The GraphQL commit decoder substitutes these policy constants for absent author and commit identifiers in both import modes."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["MergeReadiness", "Rejection"]
+path = "workflow_scripts/dependabot_github.py"
+reason = "GitHubSnapshot.readiness maps vendor status pairs to these policy values in both import modes."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "import"
+name = ["GitHubSnapshot"]
+path = "workflow_scripts/dependabot_report.py"
+reason = "The reporting functions annotate their snapshot argument with the conditional type-only GitHubSnapshot import."
+
 [tool.skylos.whitelist]
 names = [
     "JsonValue",

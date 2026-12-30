@@ -27,7 +27,7 @@ from workflow_scripts.dependabot_decision import (
 )
 from workflow_scripts.dependabot_merge_state import MergeableState, MergeStateStatus
 from workflow_scripts.dependabot_report import emit_decision, emit_withdrawal_notice
-from workflow_scripts.output import fail
+from workflow_scripts.output import emit, fail
 
 if typ.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
@@ -135,6 +135,38 @@ class TestTheDecisionBlock:
 
         assert capsys.readouterr().out == snapshot
 
+    def test_absent_label_preserves_the_empty_field(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Disabling label checks keeps the output schema intact."""
+        emit_decision(
+            _context(),
+            Decision(status=DecisionStatus.ENABLED, reason="enabled"),
+            config=AutomergeConfig(
+                merge_method=MergeMethod.SQUASH,
+                required_label=None,
+                dry_run=False,
+            ),
+        )
+
+        assert "automerge_required_label=" in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, ""),
+        (("one", "two"), '["one", "two"]'),
+        ({"z": 1, "a": 2}, '{"a": 2, "z": 1}'),
+    ],
+)
+def test_structured_values_have_stable_log_representations(
+    value: object, expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The public emitter preserves empty fields and deterministic JSON."""
+    emit("field", value)
+    assert capsys.readouterr().out == f"field={expected}\n"
+
 
 class TestTheNotices:
     """What a maintainer reads when a branch does not merge."""
@@ -204,10 +236,12 @@ class TestTheFailurePath:
         equal: the assertion is on what `fail` actually writes to stderr,
         so deleting or misspelling the literal fails it.
         """
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit) as error:
             fail("anything")
 
-        assert (
-            f"automerge_status={DecisionStatus.ERROR.value}\n"
-            in capsys.readouterr().err
-        ), "output.fail must emit the status DecisionStatus.ERROR names"
+        assert error.value.code == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err == (
+            f"automerge_status={DecisionStatus.ERROR.value}\nautomerge_error=anything\n"
+        )

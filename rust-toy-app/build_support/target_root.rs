@@ -19,14 +19,23 @@ use std::path::{Path, PathBuf};
 ///
 /// Returns an error when no `build` directory under a `profile` directory is
 /// found among the ancestors of `out_dir`.
-pub fn derive_target_root(out_dir: &Path, target: &str, profile: &str) -> std::io::Result<PathBuf> {
+pub fn derive_target_root(
+    out_dir: &Path,
+    target: &str,
+    profile: &str,
+    build_script: &Path,
+) -> std::io::Result<PathBuf> {
     let profile_dir = find_profile_dir(out_dir, profile).ok_or_else(|| {
         std::io::Error::other(format!("unexpected OUT_DIR profile: {}", out_dir.display()))
     })?;
     let profile_parent = profile_dir
         .parent()
         .ok_or_else(|| structure_error(out_dir))?;
-    if name_is(profile_parent, target) {
+    // Cargo compiles build scripts for the host. Without --target the
+    // executable shares the profile's build directory with OUT_DIR, even
+    // when the user named the target root after the host triple. An explicit
+    // --target (including the host triple) puts OUT_DIR in a separate tree.
+    if name_is(profile_parent, target) && !build_script.starts_with(profile_dir.join("build")) {
         let root = profile_parent
             .parent()
             .ok_or_else(|| structure_error(out_dir))?;

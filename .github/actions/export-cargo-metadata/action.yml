@@ -7,7 +7,7 @@ inputs:
     required: false
     default: "Cargo.toml"
   fields:
-    description: Comma-separated list of fields to extract (name, version, description)
+    description: Comma-separated list of fields to extract (name, version, bin-name, description)
     required: false
     default: "name,version"
   export-to-env:

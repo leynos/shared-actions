@@ -32,7 +32,6 @@ Validate artefacts without uploading (dry-run)::
 from __future__ import annotations
 
 import dataclasses as dc
-import os
 import sys
 import typing as typ
 from pathlib import Path
@@ -51,6 +50,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 # Add project root for bool_utils import
 prepend_project_root(start=_SCRIPT_DIR)
 
+from actions_common import append_output as _write_output
 from actions_common import normalize_input_env
 from bool_utils import coerce_bool
 
@@ -229,17 +229,6 @@ def upload_assets(
         count += 1
 
     return count
-
-
-def _write_output(name: str, value: str) -> None:
-    """Append an output variable for downstream steps."""
-    output_path = os.environ.get("GITHUB_OUTPUT")
-    if not output_path:
-        return
-    path = Path(output_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(f"{name}={value}\n")
 
 
 def main(

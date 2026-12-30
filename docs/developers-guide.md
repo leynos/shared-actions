@@ -514,7 +514,7 @@ that the action works, but cannot prove that a pin is the intended revision.
 
 ## The action pin inventory
 
-A full commit SHA pin fixes a composite action's *own* revision. It says
+A full commit SHA pin fixes a composite action's _own_ revision. It says
 nothing about the `uses:` references nested inside that composite, and those
 run too. GitHub can retire a release of a nested dependency — `actions/cache`
 v4.1.2, `6849a6489940f00c2f30c0fb92c6274307ccb58a`, was retired this way — and
@@ -533,8 +533,8 @@ asked of it:
 stands, following first-party references transitively. This is the consumer's
 lookup: their pin resolves to a tree, and this is that tree.
 
-`revisions`: Keyed by `<action>@<revision>`. What a specific revision *this
-repository* references reaches. This audits our own pins, and it covers
+`revisions`: Keyed by `<action>@<revision>`. What a specific revision _this
+repository_ references reaches. This audits our own pins, and it covers
 revisions that do not resolve in a normal clone: a branch head merged with a
 squash stays out of reach of the default branch even though the commit is real.
 Those are recorded as `unresolved` gaps rather than treated as passes. A gap
@@ -569,7 +569,7 @@ Two properties of the file are deliberate and should not be "fixed":
   fail forever after the first commit.
 - **A shallow checkout refuses to build.** `build_inventory` raises rather
   than recording every unresolvable reference as a gap, because a shallow clone
-  cannot read *arbitrary* revisions and the result would describe the clone's
+  cannot read _arbitrary_ revisions and the result would describe the clone's
   depth rather than the repository. The rebuilding contract tests skip on a
   shallow checkout for the same reason. That skip is only honest while some job
   still checks out full history; `ci.yml`'s `coverage` job uses

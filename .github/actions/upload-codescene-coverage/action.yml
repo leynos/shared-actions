@@ -163,7 +163,8 @@ runs:
           printf '%s\n' "$1"
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; fi
         }
-        if python3 "$ACTION_PATH/scripts/install_cs_coverage.py" install \
+        if bash "$ACTION_PATH/../../scripts/run_with_retries.sh" --temporary-errors-only \
+          python3 "$ACTION_PATH/scripts/install_cs_coverage.py" install \
           --manifest "$ACTION_PATH/cli-manifest.json" \
           --version "$CLI_VERSION" \
           --runner-os "$RUNNER_OS" --runner-arch "$RUNNER_ARCH" \

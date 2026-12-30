@@ -6,11 +6,13 @@ it shows what a caller sees rather than which options are written.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import dataclasses as dc
 import hashlib
 import http.server
 import io
+import json
 import os
 import shutil
 import socket
@@ -74,6 +76,13 @@ class _Server:
 
     def body(self, path: str) -> bytes:
         """Return the content for *path*, with checksums that match the archive."""
+        if path.startswith("/issuer/"):
+            claims = {
+                "job_workflow_ref": "example/actions/.github/workflows/test.yml@main",
+                "job_workflow_sha": "1" * 40,
+            }
+            payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode()
+            return json.dumps({"value": f"header.{payload}.signature"}).encode()
         if path.endswith("checksums.txt"):
             digest = hashlib.sha256(self.archive).hexdigest()
             names = {
@@ -159,6 +168,7 @@ def _step(action: str, name: str) -> str:
 #: How to obtain each step's shell command line.
 _STEPS = {
     "binstall": lambda: f"bash {_GITHUB / 'scripts' / 'install_binstall.sh'}",
+    "oidc": lambda: _step("resolve-workflow-source", "Resolve workflow source"),
     "nfpm": lambda: _step("install-nfpm", "Install nfpm"),
     "nightly": lambda: _step(
         "setup-rust",
@@ -193,6 +203,10 @@ def _run(
             "REAL_CURL": curl,
             "TEST_SERVER": server.url,
             "RUNNER_TEMP": tmp_path.as_posix(),
+            "GITHUB_ACTION_PATH": (_ACTIONS / "resolve-workflow-source").as_posix(),
+            "GITHUB_OUTPUT": (tmp_path / "output").as_posix(),
+            "ACTIONS_ID_TOKEN_REQUEST_URL": "https://issuer/request?test=1",
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "fixture",
             "GITHUB_ENV": (tmp_path / "env").as_posix(),
             "GITHUB_PATH": (tmp_path / "path").as_posix(),
         },
@@ -210,6 +224,8 @@ def _run(
         ("binstall", "partial"),
         ("nfpm", "reset"),
         ("nfpm", "partial"),
+        ("oidc", "partial"),
+        ("oidc", "reset"),
         # This step asks for headers only, so it has no body to cut short.
         ("nightly", "reset"),
     ],
@@ -228,6 +244,8 @@ def test_a_broken_connection_is_retried(tmp_path: Path, name: str, fault: str) -
         assert result.returncode != 0, "a retry must not weaken the digest check"
         return
     assert result.returncode == 0, result.stderr
+    if name == "oidc":
+        assert "repo=example/actions" in (tmp_path / "output").read_text("utf-8")
     if name == "nfpm":
         assert (tmp_path / "nfpm").read_bytes() == _NFPM, "nfpm must be installed"
 
@@ -275,3 +293,71 @@ echo attempt >> "{tmp_path}/attempts"
     assert result.returncode == status, result.stderr
     attempts = (tmp_path / "attempts").read_text(encoding="utf-8").splitlines()
     assert len(attempts) == 3, "every attempt must be made"
+
+
+def test_codescene_retries_reset_but_refuses_bad_digest(tmp_path: Path) -> None:
+    """Retry a partial transfer once, then refuse bad bytes without retrying."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is required")
+    # Use the shipped CLI and its actual opener. Simulate a reset at the
+    # network boundary without accepting an untrusted URL in the manifest.
+    (tmp_path / "sitecustomize.py").write_text(
+        """
+import io
+import urllib.request
+from pathlib import Path
+
+
+class Body(io.BytesIO):
+    def geturl(self):
+        return self.url
+
+    def read(self, size):
+        if self.tell() and Path("attempts").read_text() == "x":
+            raise ConnectionResetError("reset during transfer")
+        return super().read(size)
+
+
+def respond(self, request, **kwargs):
+    with open("attempts", "a") as log:
+        log.write("x")
+    body = Body(b"bad digest")
+    body.url = request.full_url
+    return body
+
+
+urllib.request.OpenerDirector.open = respond
+""",
+        encoding="utf-8",
+    )
+    result = subprocess.run(  # noqa: S603,TID251 - exercise the shipped step.
+        [
+            bash,
+            "-e",
+            "-c",
+            _step("upload-codescene-coverage", "Install CodeScene Coverage CLI"),
+        ],
+        cwd=tmp_path,
+        env={
+            "PATH": os.pathsep.join(
+                [str(Path(sys.executable).parent), "/usr/bin", "/bin"]
+            ),
+            "PYTHONPATH": str(tmp_path),
+            "HOME": str(tmp_path),
+            "ACTION_PATH": str(_ACTIONS / "upload-codescene-coverage"),
+            "CLI_VERSION": "1.0.101",
+            "ARCHIVE_CHECKSUM": "",
+            "RUNNER_OS": "Linux",
+            "RUNNER_ARCH": "X64",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert (tmp_path / "attempts").read_text(encoding="utf-8") == "xx"
+    assert "reset during transfer" in result.stderr
+    assert "digest does not match" in result.stderr
+    assert not (tmp_path / ".local/bin/cs-coverage").exists()

@@ -5279,3 +5279,12 @@ in-memory repository instead, so a test reads as a series of nightly results.
 - **Concurrency.** The caller's `concurrency` group stops two runs from both
   opening an issue. GitHub keeps one waiting job in a group and cancels an
   older one, so the documented caller lets only failed runs join.
+
+## Retrying standalone Python downloads from shell steps
+
+For a standard-library installer that must run before dependencies are
+available, use `run_with_retries.sh --temporary-errors-only COMMAND`. This
+retries only exit code 75 (temporary failure). The CodeScene installer returns
+75 for interrupted downloads and transient HTTP responses. The next invocation
+starts with a fresh temporary archive. Manifest, redirect, digest, extraction
+and binary verification failures remain permanent.

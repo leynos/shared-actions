@@ -9,20 +9,39 @@ import pytest
 from script_loader import load_script_module
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
     from syrupy.assertion import SnapshotAssertion
+
+
+@pytest.fixture
+def check_outputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    snapshot: SnapshotAssertion,
+) -> cabc.Callable[[Path], None]:
+    """Capture console and output file records in an isolated directory."""
+    monkeypatch.chdir(tmp_path)
+
+    def check(output: Path) -> None:
+        """Compare both streams with the snapshot for this invocation."""
+        assert (
+            output.read_text().split("\n"),
+            capsys.readouterr().out.split("\n"),
+        ) == snapshot
+
+    return check
 
 
 @pytest.mark.parametrize("fmt", ["lcov", "cobertura"])
 def test_rust_outputs(
     fmt: str,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    snapshot: SnapshotAssertion,
+    check_outputs: cabc.Callable[[Path], None],
 ) -> None:
     """Capture the Rust report with previous coverage and actual line counts."""
     runner = load_script_module(monkeypatch, "run_rust")
-    monkeypatch.chdir(tmp_path)
     out = Path("report")
     output = Path("outputs")
     baseline = Path("baseline")
@@ -40,24 +59,18 @@ def test_rust_outputs(
         github_output=output,
         baseline_file=baseline,
     )
-    assert (
-        output.read_text().split("\n"),
-        capsys.readouterr().out.split("\n"),
-    ) == snapshot
+    check_outputs(output)
 
 
 @pytest.mark.parametrize(("fmt", "workers"), [("coveragepy", ""), ("cobertura", "2")])
 def test_python_outputs(
     fmt: str,
     workers: str,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    snapshot: SnapshotAssertion,
+    check_outputs: cabc.Callable[[Path], None],
 ) -> None:
     """Capture serial and parallel output, including an optional baseline."""
     runner = load_script_module(monkeypatch, "run_python")
-    monkeypatch.chdir(tmp_path)
     output = Path("outputs")
     baseline = Path("baseline")
     if workers:
@@ -71,7 +84,4 @@ def test_python_outputs(
         baseline,
         pytest_workers=workers,
     )
-    assert (
-        output.read_text().split("\n"),
-        capsys.readouterr().out.split("\n"),
-    ) == snapshot
+    check_outputs(output)

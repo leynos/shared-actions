@@ -83,6 +83,17 @@ class TestChangedFiles:
         found = detect.changed_files(_config(), repo_root=git_repo)
         assert found == ("src/lib.rs",)
 
+    def test_recent_merge_includes_old_feature_delta(self, git_repo: Path) -> None:
+        """A merge lands the feature now without reviving old mainline edits."""
+        _git(git_repo, "switch", "-c", "feature")
+        _commit_file(git_repo, "src/feature.rs", commit_date=OLD_COMMIT_DATE)
+        _git(git_repo, "switch", "main")
+        _commit_file(git_repo, "src/old.rs", commit_date=OLD_COMMIT_DATE)
+        _git(git_repo, "merge", "--no-ff", "-m", "land feature", "feature")
+        assert detect.changed_files(_config(), repo_root=git_repo) == (
+            "src/feature.rs",
+        )
+
     def test_old_commit_is_outside_window(self, git_repo: Path) -> None:
         """A commit with an old commit timestamp is ignored."""
         _commit_file(git_repo, "src/lib.rs", commit_date=OLD_COMMIT_DATE)

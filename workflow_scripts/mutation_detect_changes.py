@@ -209,6 +209,8 @@ def changed_files(
     raw = git(
         "log",
         f"--since={config.window_hours} hours ago",
+        # A merge may land old branch commits inside the current window.
+        "--diff-merges=first-parent",
         "--name-only",
         "--format=",
         config.base_ref,

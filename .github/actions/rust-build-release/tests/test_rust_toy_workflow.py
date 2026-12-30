@@ -54,3 +54,25 @@ def test_verify_artefacts_uses_stable_manpage_path() -> None:
     assert 'echo "manpage=rust-toy-app/$manpage_path" >> "$GITHUB_OUTPUT"' in script
     assert 'echo "manpage-relative=${manpage_path}" >> "$GITHUB_OUTPUT"' in script
     assert "release/build/rust-toy-app-*/out/rust-toy-app.1" not in script
+
+
+def test_freebsd_build_uses_sysroot_before_shared_verification() -> None:
+    """Cross-compile the FreeBSD fixture without a container or target execution."""
+    steps = _load_workflow()["jobs"]["build-release"]["steps"]
+    freebsd = "matrix.target == 'x86_64-unknown-freebsd'"
+    setup, build = [step for step in steps if step.get("if") == freebsd]
+    assert setup["uses"].startswith("taiki-e/setup-cross-toolchain-action@")
+    assert setup["with"]["target"] == "${{ matrix.target }}"
+    assert build["working-directory"] == "rust-toy-app"
+    assert (
+        build["run"] == 'cargo build --locked --release --target "${{ matrix.target }}"'
+    )
+    verify = next(step for step in steps if step.get("id") == "verify-artefacts")
+    assert "if" not in verify
+    assert steps.index(build) < steps.index(verify)
+    regular = next(
+        step
+        for step in steps
+        if step.get("uses") == "./.github/actions/rust-build-release"
+    )
+    assert regular["if"] == "matrix.target != 'x86_64-unknown-freebsd'"

@@ -7,7 +7,7 @@ recurring, and each is asserted on its own so that removing one cannot hide
 behind the other:
 
 - the cache never carries ``environments-v2``, the directory of interpreter
-  bound script environments, while still caching the rest of ``~/.cache/uv``;
+  bound script environments, while still caching the rest of the active cache;
 - the key, and every restore key, names the runner environment and the
   resolved interpreter, so a restore cannot cross either boundary.
 
@@ -17,6 +17,9 @@ shorter than the key would restore across exactly the boundary the key draws.
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 import typing as typ
 from pathlib import Path
 
@@ -31,8 +34,8 @@ ACTION = (
     / "action.yml"
 )
 CACHE_STEP = "Cache Python deps"
-UV_CACHE = "~/.cache/uv"
-EXCLUDED = "!~/.cache/uv/environments-v2"
+UV_CACHE = "${{ steps.uv-cache-dir.outputs.path }}"
+EXCLUDED = f"!{UV_CACHE}/environments-v2"
 #: What a key must interpolate so a restore cannot cross the boundary it names.
 BOUNDARY_TOKENS = (
     "runner.environment",
@@ -89,3 +92,29 @@ def test_every_restore_key_repeats_the_boundaries(token: str) -> None:
         assert token in restore_key, (
             f"restore key must interpolate {token}, got {restore_key!r}"
         )
+
+
+def test_cache_follows_setup_uv(tmp_path: Path) -> None:
+    """Resolve the actual cache and apply the exclusion to that same tree."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("Bash is unavailable")
+    steps = yaml.safe_load(ACTION.read_text())["runs"]["steps"]
+    (locate,) = (step for step in steps if step.get("id") == "uv-cache-dir")
+    (cache,) = (step for step in steps if step.get("name") == CACHE_STEP)
+    assert steps.index(locate) < steps.index(cache)
+    assert locate["if"] == cache["if"]
+    output = tmp_path / "outputs"
+    directory = tmp_path / "runner cache"
+    subprocess.run(  # noqa: S603,TID251 - exercise the shipped step.
+        [bash, "-c", locate["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "UV_CACHE_DIR": str(directory),
+            "GITHUB_OUTPUT": str(output),
+        },
+        check=True,
+        timeout=15,
+    )
+    assert output.read_text().splitlines() == [f"path={directory}"]

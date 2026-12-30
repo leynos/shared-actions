@@ -246,8 +246,9 @@ Coverage keeps the LLVM codegen backend because `-C instrument-coverage` has no
 Cranelift equivalent, so an instrumented build cannot use the Cranelift
 backend. mold remains usable as the linker for coverage builds.
 
-The Python dependency cache stores `~/.cache/uv` except `environments-v2`, and
-its key is
+The Python dependency cache stores the active directory reported by
+`uv cache dir`, excluding `environments-v2`. This follows `UV_CACHE_DIR` when
+setup-uv selects a runner-specific directory. Its key is
 `<os>-<arch>-<runner environment>-py<major.minor>-py-deps-<hash of pyproject.toml>`.
 `environments-v2` holds the script environments `uv run --script` builds, each
 bound to the interpreter and runner that built it; warm runs that restored them

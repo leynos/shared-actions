@@ -200,7 +200,14 @@ jobs:
 ## Secrets
 
 - `github-token` (optional): token with the required permissions. If omitted,
-  the workflow uses `github.token`.
+  the workflow uses `github.token` and warns on live runs. Pushes made with
+  that token do not trigger other workflows. The next ordinary push can refresh
+  coverage and build caches, but jobs that depend on each push will miss the
+  merge. If every merge must trigger those jobs, pass a repository-scoped
+  GitHub App installation token with the required permissions through
+  `github-token`. Passing the default token explicitly suppresses the warning
+  without changing push behaviour. Keep the existing baseline writer and its
+  branch protection in place.
 
 ## Local validation
 

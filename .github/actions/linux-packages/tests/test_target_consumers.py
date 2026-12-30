@@ -135,8 +135,6 @@ class _ConsumerTools:
         assert directory is not None, "Tools must run inside the project directory"
         environment = dict(self.local.env if env is None else env)
         self.calls.append(_Invocation(command.argv, environment, directory))
-        if command.argv[0] == "rustup":
-            return ""
         if command.argv[0] == sys.executable:
             self._write_man_page(environment)
             return ""
@@ -310,9 +308,7 @@ def test_build_consumer_routes_cargo_and_man_page_to_frozen_external_root(
     root = consumer_project.target_root
     assert root is not None, "Consumer fixture must provide a frozen target"
     _assert_build_child_routing(child, consumer_project, environment_before)
-    assert consumer_tools.calls[0].environment == environment_before, (
-        "Rustup must receive the captured environment"
-    )
+    assert consumer_tools.calls == [child], "The build action owns rustup provisioning"
     assert environment == environment_before, "Build must not mutate injected controls"
     assert build.man_page == root / man_directory / (
         pkg_utils.DEFAULT_CONFIG.bin_name + ".1"

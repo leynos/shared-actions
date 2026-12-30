@@ -165,19 +165,8 @@ def build_release_artefacts(
     """
     target_root = _project_target_root(project)
     with local.cwd(project.project_dir):
-        # Keep install and build together to avoid concurrent ~/.rustup races.
+        # The build action checks and installs the requested toolchain under this lock.
         with _toolchain_install_lock():
-            run_cmd(
-                local["rustup"][
-                    "toolchain",
-                    "install",
-                    "1.89.0",
-                    "--profile",
-                    "minimal",
-                    "--no-self-update",
-                ],
-                env=dict(environment),
-            )
             run_cmd(
                 local[sys.executable][project.build_script.as_posix(), target],
                 env=_build_child_environment(

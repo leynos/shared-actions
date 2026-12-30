@@ -11,6 +11,7 @@ import typing as typ
 from pathlib import Path
 
 import pytest
+from _smoke_toolchain_scope import TOOLCHAIN_VERSION as TOOLCHAIN_VERSION
 from plumbum import local
 from syspath_hack import prepend_to_syspath
 
@@ -227,11 +228,6 @@ def run_script(
 
 _packaging_utils = _import_packaging_utils()
 BASE_PROJECT = _packaging_utils.packaging_project(process_environment=dict(os.environ))
-TOOLCHAIN_VERSION = (
-    (Path(__file__).resolve().parents[1] / "TOOLCHAIN_VERSION")
-    .read_text(encoding="utf-8")
-    .strip()
-)
 HOST_TARGET = runtime_module.DEFAULT_HOST_TARGET
 
 _targets = _available_targets()

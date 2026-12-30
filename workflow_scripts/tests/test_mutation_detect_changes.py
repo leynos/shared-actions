@@ -77,6 +77,17 @@ def _config(**overrides: object) -> detect.DetectionConfig:
 class TestChangedFiles:
     """Behaviour of the git-log window scan."""
 
+    def test_base_ref_disambiguates_a_directory_of_the_same_name(
+        self, git_repo: Path
+    ) -> None:
+        """The explicit revision and path separator exclude branch-only files."""
+        _commit_file(git_repo, "release/lib.rs")
+        _git(git_repo, "commit", "--allow-empty", "-m", "src/branch_only.rs")
+        _git(git_repo, "branch", "release")
+        _commit_file(git_repo, "src/branch_only.rs")
+        found = detect.changed_files(_config(base_ref="release"), repo_root=git_repo)
+        assert found == ("release/lib.rs",)
+
     def test_recent_commit_is_detected(self, git_repo: Path) -> None:
         """A file committed now falls inside the window."""
         _commit_file(git_repo, "src/lib.rs")
@@ -221,9 +232,13 @@ class TestMainEntry:
         assert outputs["has_changes"] == "false"
         assert json.loads(outputs["matrix"]) == {"include": []}
         summary = (tmp_path / "github_summary").read_text(encoding="utf-8")
-        assert "Mutation testing skipped" in summary
-        assert "`HEAD`" in summary, "the skip message should name the base ref"
-        assert "25 hours" in summary, "the skip message should name the window"
+        assert summary == (
+            "## Mutation testing skipped\n\n"
+            "No matching source changes on `HEAD` in the last 25 hours.\n"
+        )
+        assert (tmp_path / "github_output").read_text(encoding="utf-8") == (
+            'has_changes=false\nmatrix={"include": []}\nroot_files=\n'
+        )
 
     def test_schedule_with_changes_scopes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git_repo: Path
@@ -401,3 +416,9 @@ class TestNothingToMutate:
             key, _, value = line.partition("=")
             outputs[key] = value
         return outputs
+
+
+def test_nested_crate_slug_is_safe_for_artefact_names() -> None:
+    """The matrix must flatten every directory separator for upload."""
+    entries = detect.scoped_run_matrix({"crates/a/b": ["crates/a/b/src/lib.rs"]})
+    assert [entry.slug for entry in entries] == ["crates-a-b"]

@@ -31,7 +31,7 @@ import os
 import typing as typ
 from pathlib import Path
 
-from cmd_mox.ipc import Invocation, Response
+from cmd_mox import Invocation, Response
 
 if typ.TYPE_CHECKING:
     from cmd_mox import CmdMox

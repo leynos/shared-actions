@@ -385,6 +385,11 @@ def test_patch_python_dependency(mocker):
 
 ### Mocking external executables with cmd-mox (record → replay → verify)
 
+See the [CmdMox migration guide](cmd-mox-v0-3-0-migration-guide.md) for the
+public API and
+[adoption evidence](postmortems/cmd-mox-v0-3-0-beta1-adoption.md) for the
+commands that need real processes.
+
 Enable the plugin in `conftest.py`:
 
 ```python

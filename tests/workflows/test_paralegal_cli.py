@@ -20,6 +20,8 @@ from test_support.plumbum_helpers import run_plumbum_command
 
 _IMAGE = Path(preflight.__file__).parent
 _SCRIPT = _IMAGE / "preflight.py"
+_REVISION = "4f8e7587eef0a22e20fc669bc5a182d10c7e38fc"
+_BASE = "d58d31e7fb9803d0479ba69caa3e077e2653152ab179caa7f8dce7405d60a1d6"
 _LOCK = "d141c1b03dc759342e399392f203d84d63a59d7a24267ed4eeb617189193a69b"
 
 
@@ -40,17 +42,15 @@ def test_wrapper_refusal() -> None:
 _SNAPSHOT = """
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 import preflight
 
-preflight._GROUP = preflight._ROOT = Path(sys.argv.pop())
-preflight.platform = SimpleNamespace(
-    system=lambda: "Linux", machine=lambda: "x86_64", node=lambda: "fixture"
-)
-preflight.os = SimpleNamespace(getenv=lambda name: None)
+root = Path(sys.argv.pop())
 devices = {"builder": -1, "work": -2, "reports": -3}
-preflight._volume = lambda path: (devices[path.name], 1)
-preflight._cli()
+runner = preflight._Runner(
+    host="fixture", system=("Linux", "x86_64"), wrappers=("", ""),
+    group=root, root=root, volume=lambda path: (devices[path.name], 1)
+)
+preflight._cli(runner)
 """
 
 
@@ -98,24 +98,50 @@ def test_snapshot_process(
 
 
 @pytest.mark.parametrize(
-    ("filename", "pin"),
+    ("filename", "instruction"),
     [
-        ("Dockerfile", "4f8e7587eef0a22e20fc669bc5a182d10c7e38fc"),
-        ("probe.sh", "4f8e7587eef0a22e20fc669bc5a182d10c7e38fc"),
-        ("Dockerfile", _LOCK),
-        ("probe.sh", _LOCK),
-        ("probe.sh", "cargo 0.98.0-nightly (7ecf0285e 2026-04-18)"),
-        ("probe.sh", "commit-hash: e22c616e4e87914135c1db261a03e0437255335e"),
+        ("Dockerfile", f"FROM docker.io/library/buildpack-deps@sha256:{_BASE} AS base"),
+        (
+            "Dockerfile",
+            (
+                "git fetch --depth=1 https://github.com/leynos/paralegal.git "
+                f"{_REVISION} &&"
+            ),
+        ),
+        ("Dockerfile", "git checkout --detach FETCH_HEAD &&"),
+        ("Dockerfile", f"grep -Fx {_REVISION} /opt/revision &&"),
+        ("Dockerfile", f"echo '{_LOCK}  Cargo.lock' > /opt/lock.sha256 &&"),
+        ("Dockerfile", "sha256sum -c /opt/lock.sha256 && cargo fetch --locked"),
+        ("Dockerfile", "done < /opt/nightly.sha256"),
+        ("Dockerfile", 'echo "$hash  $archive" | sha256sum -c -;'),
+        ("probe.sh", f"grep -Fx {_REVISION} /opt/revision"),
+        ("probe.sh", f"grep -Fx '{_LOCK}  Cargo.lock' /opt/lock.sha256"),
+        (
+            "probe.sh",
+            (
+                r"""printf '%s\n' "$cargo_version" | """
+                """grep -Fx 'cargo 0.98.0-nightly (7ecf0285e 2026-04-18)'"""
+            ),
+        ),
+        (
+            "probe.sh",
+            (
+                r"""printf '%s\n' "$compiler" | """
+                """grep -Fx 'commit-hash: e22c616e4e87914135c1db261a03e0437255335e'"""
+            ),
+        ),
     ],
 )
-def test_candidate_pins(filename: str, pin: str) -> None:
-    """Detect drift from the reviewed fork, lock and compiler inventory.
+def test_candidate_pins(filename: str, instruction: str) -> None:
+    """Require the reviewed identity at the point where it is used.
 
     Parameters
     ----------
     filename : str
         Build recipe or runtime verification script.
-    pin : str
-        Reviewed input identity or expected tool version.
+    instruction : str
+        Complete instruction after stripping indentation and continuation.
     """
-    assert pin in (_IMAGE / filename).read_text(), f"unexpected pin in {filename}"
+    lines = (_IMAGE / filename).read_text().splitlines()
+    commands = {line.strip().removesuffix(" \\") for line in lines}
+    assert instruction in commands, f"missing pin check in {filename}: {instruction}"

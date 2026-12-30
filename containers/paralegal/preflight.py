@@ -16,6 +16,8 @@ the diagnostic never reports success. The adjacent README.md records the
 stop. The Dockerfile and probe.sh belong to a later, isolated image build.
 """
 
+import collections.abc as cabc
+import dataclasses as dc
 import json
 import os
 import platform
@@ -31,8 +33,18 @@ _LIMITS = {
     "pids.max": "512",
 }
 _STORAGE = {"builder": 36, "work": 16, "reports": 2}
-_GROUP = Path("/sys/fs/cgroup/paralegal.slice")
-_ROOT = Path("/srv/paralegal")
+
+
+@dc.dataclass(frozen=True, slots=True)
+class _Runner:
+    """Immutable observation inputs, with no workload or write capability."""
+
+    host: str
+    system: tuple[str, str]
+    wrappers: tuple[str, str] = dc.field(repr=False)
+    group: Path
+    root: Path
+    volume: cabc.Callable[[Path], tuple[int, int]]
 
 
 def _inspect_group(group: Path) -> dict[str, str]:
@@ -62,12 +74,14 @@ def _volume(path: Path) -> tuple[int, int]:
     return path.stat().st_dev, stats.f_blocks * stats.f_frsize
 
 
-def _inspect_storage(root: Path) -> dict[str, int]:
+def _inspect_storage(
+    root: Path, volume: cabc.Callable[[Path], tuple[int, int]]
+) -> dict[str, int]:
     """Reject shared devices and filesystems exceeding the individual budgets."""
     devices = {root.stat().st_dev}
     sizes = {}
     for name, limit in _STORAGE.items():
-        device, size = _volume(root / name)
+        device, size = volume(root / name)
         if device in devices or not 0 < size <= limit * _GIB:
             msg = f"shared or out-of-budget volume: {name} ({size} bytes)"
             raise ValueError(msg)
@@ -76,54 +90,70 @@ def _inspect_storage(root: Path) -> dict[str, int]:
     return sizes
 
 
-def _refusal_reason() -> str | None:
+def _refusal_reason(runner: _Runner) -> str | None:
     """Identify active wrappers independently of the managed hostname."""
-    wrappers = ("RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER")
-    if any(os.getenv(name) for name in wrappers):
+    if any(runner.wrappers):
         return "active compiler wrapper"
-    if platform.node().split(".")[0].lower() == "rohga":
+    if runner.host.split(".")[0].lower() == "rohga":
         return "managed host"
+    if runner.system != ("Linux", "x86_64"):
+        return "expected Linux amd64"
     return None
 
 
-def _inspect(evidence: dict[str, object]) -> None:
+def _inspect(runner: _Runner) -> dict[str, object]:
     """Collect observations in order, preserving earlier evidence on failure."""
-    evidence["platform"] = [platform.system(), platform.machine()]
-    if reason := _refusal_reason():
-        raise ValueError(reason)
-    if evidence["platform"] != ["Linux", "x86_64"]:
-        msg = "expected Linux amd64"
-        raise ValueError(msg)
-    group = _inspect_group(_GROUP)
-    evidence["cgroup"] = group
-    _check_limits(group)
-    evidence["capacity_bytes"] = _inspect_storage(_ROOT)
-
-
-def _main() -> None:
-    """Print a JSON resource observation. Never launch a builder or analyser."""
     evidence: dict[str, object] = {
         "schema": 1,
         "phase": "preflight",
-        "status": "unanalysed",
+        "platform": list(runner.system),
     }
+    if reason := _refusal_reason(runner):
+        return {**evidence, "status": "infrastructure_error", "reason": reason}
     try:
-        _inspect(evidence)
+        group = _inspect_group(runner.group)
+        evidence["cgroup"] = group
+        _check_limits(group)
+        evidence["capacity_bytes"] = _inspect_storage(runner.root, runner.volume)
     except (OSError, ValueError) as error:
-        evidence.update(status="infrastructure_error", reason=str(error))
-        print(json.dumps(evidence))
-        raise SystemExit(2) from error
-    evidence["reason"] = "resource snapshot only; runner approval outstanding"
+        return {**evidence, "status": "infrastructure_error", "reason": str(error)}
+    return {
+        **evidence,
+        "status": "unanalysed",
+        "reason": "resource snapshot only; runner approval outstanding",
+    }
+
+
+def _main(runner: _Runner) -> None:
+    """Print a JSON resource observation. Never launch a builder or analyser."""
+    evidence = _inspect(runner)
     print(json.dumps(evidence))
-    raise SystemExit(3)
+    raise SystemExit(3 if evidence["status"] == "unanalysed" else 2)
 
 
-def _cli() -> None:
-    """Expose the read-only diagnostic through Cyclopts."""
+def _cli(runner: _Runner) -> None:
+    """Keep resource inputs private to the launcher, outside CLI arguments."""
     app = cyclopts.App()
-    app.default(_main)
+
+    @app.default
+    def _report() -> None:
+        """Inspect the runner without authorizing a workload."""
+        _main(runner)
+
     app()
 
 
 if __name__ == "__main__":
-    _cli()
+    _cli(
+        _Runner(
+            host=platform.node(),
+            system=(platform.system(), platform.machine()),
+            wrappers=(
+                os.getenv("RUSTC_WRAPPER", ""),
+                os.getenv("RUSTC_WORKSPACE_WRAPPER", ""),
+            ),
+            group=Path("/sys/fs/cgroup/paralegal.slice"),
+            root=Path("/srv/paralegal"),
+            volume=_volume,
+        )
+    )

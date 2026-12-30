@@ -6,7 +6,6 @@ observations. Explicit boundary examples cover each budget on its own.
 
 from __future__ import annotations
 
-import unittest.mock as mock
 from pathlib import Path
 
 import pytest
@@ -28,12 +27,17 @@ def _check_layout(devices: tuple[int, ...], sizes: dict[str, int]) -> None:
     }
     distinct = len({_DEVICES[0], *devices}) == 4
     bounded = all(1 <= sizes[name] <= limit for name, limit in _BUDGETS.items())
-    with mock.patch.object(preflight, "_volume", lambda path: observations[path.name]):
-        if bounded and distinct:
-            assert preflight._inspect_storage(_ROOT) == sizes, "valid layout rejected"
-        else:
-            with pytest.raises(ValueError, match="volume"):
-                preflight._inspect_storage(_ROOT)
+
+    def volume(path: Path) -> tuple[int, int]:
+        """Look up one synthetic device observation."""
+        return observations[path.name]
+
+    if bounded and distinct:
+        actual = preflight._inspect_storage(_ROOT, volume)
+        assert actual == sizes, "valid layout rejected"
+    else:
+        with pytest.raises(ValueError, match="volume"):
+            preflight._inspect_storage(_ROOT, volume)
 
 
 @pytest.mark.parametrize("name", list(_BUDGETS))

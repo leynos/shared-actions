@@ -35,7 +35,12 @@ fn main() -> std::io::Result<()> {
     // Fall back to deriving the root from OUT_DIR's ancestor structure.
     let target_root: PathBuf = match env::var_os("CARGO_TARGET_DIR") {
         Some(cargo_target_dir) => PathBuf::from(cargo_target_dir),
-        None => derive_target_root(&out_dir, &target, &profile)?,
+        None => derive_target_root(
+            &out_dir.canonicalize()?,
+            &target,
+            &profile,
+            &env::current_exe()?.canonicalize()?,
+        )?,
     };
 
     let man_dir = target_root

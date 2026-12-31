@@ -1,0 +1,78 @@
+name: Build wheels with cibuildwheel
+description: Build wheels from the current checkout and upload them as one workflow artifact.
+inputs:
+  python-version:
+    description: Host Python version for cibuildwheel.
+    required: true
+  cibw-arch:
+    description: Architecture selection for CIBW_ARCHS on this runner.
+    required: true
+  cibw-skip:
+    description: Space-separated CIBW_SKIP patterns.
+    required: false
+    default: 'pp*'
+  artifact-name:
+    description: Unique workflow artifact name for this matrix job.
+    required: true
+  output-dir:
+    description: New output directory directly under the workspace.
+    required: false
+    default: wheelhouse
+  cibw-version:
+    description: Numeric cibuildwheel version constraint, including the comparison operator.
+    required: false
+    default: '==4.4.0'
+runs:
+  using: composite
+  steps:
+    - name: Set up host Python
+      id: host
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Set up uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+
+    - name: Prune restored uv cache
+      shell: bash
+      run: bash "${{ github.action_path }}/../../scripts/prune_uv_cache.sh"
+
+    - name: Build wheels
+      id: build
+      shell: bash
+      env:
+        HOST_PYTHON: ${{ steps.host.outputs.python-path }}
+        CIBW_ARCHS: ${{ inputs.cibw-arch }}
+        CIBW_SKIP: ${{ inputs.cibw-skip }}
+        ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+        VERSION_SPEC: ${{ inputs.cibw-version }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$CIBW_ARCHS" =~ [^[:space:]] || ! "$ARTIFACT_NAME" =~ [^[:space:]] ]]; then
+          echo "::error::cibw-arch and artifact-name must be non-empty" >&2
+          exit 1
+        fi
+        if [[ ! "$OUTPUT_DIR" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]; then
+          echo "::error::output-dir must be a single directory name" >&2
+          exit 1
+        fi
+        comparison='(==|!=|>=|<=|~=|>|<)[0-9]+([.][0-9]+)*'
+        if [[ ! "$VERSION_SPEC" =~ ^$comparison(,$comparison)*$ ]]; then
+          echo "::error::cibw-version requires numeric version comparisons" >&2
+          exit 1
+        fi
+        # A previous build must never contribute wheels to this upload.
+        mkdir "$OUTPUT_DIR"
+        uvx --python "$HOST_PYTHON" --from "cibuildwheel$VERSION_SPEC" \
+          cibuildwheel --output-dir "$OUTPUT_DIR"
+
+    - name: Upload wheels
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.output-dir }}/*.whl
+        if-no-files-found: error

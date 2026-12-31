@@ -9,6 +9,7 @@ GitHub Actions
 
 | Name                              | Path                                                                               | Latest major |
 | --------------------------------- | ---------------------------------------------------------------------------------- | ------------ |
+| Build wheels with cibuildwheel    | `.github/actions/build-wheels-cibw`                                                | unreleased   |
 | df12 duplication gate             | `.github/actions/df12-duplication`                                                 | unreleased   |
 | df12 Skylos dead-code gate        | `.github/actions/df12-skylos`                                                      | unreleased   |
 | Config-only changes               | `.github/actions/config-only-changes`                                              | unreleased   |

@@ -178,12 +178,9 @@ runs:
       # caller's restored cache directory; without that prune the mold and
       # OpenBSD scripts would consume an interpreter-bound environment this
       # runner cannot execute, which is the Windows exit 103 failure.
-      # tests/test_setup_rust_reference.py pins the expected SHA and asserts
-      # both controls; update it in the same change.
-      # This revision is the merge commit of the pull request that adds the
-      # `unzip` shim to install_binstall.sh, which the Windows gnullvm job
-      # needs to install cargo-binstall.
-      uses: leynos/shared-actions/.github/actions/setup-rust@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
+      # tests/test_setup_rust_reference.py reads the pinned revision and checks
+      # the forwarded inputs and both controls against it.
+      uses: leynos/shared-actions/.github/actions/setup-rust@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
       with:
         toolchain: ${{ env.RBR_TOOLCHAIN }}
         cache-provider: ${{ inputs.cache-provider }}

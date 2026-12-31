@@ -1,8 +1,8 @@
 """Contracts for the Setup Rust pin used by the mutation workflows.
 
 Setup Rust is referenced remotely by full SHA so its cache-save post hook
-survives workflow-source relocation. These tests pin the exact revision,
-prove it declares every input the workflows forward, and keep the previous
+survives workflow-source relocation. These tests require one full-SHA pin,
+prove that revision declares every input the workflows forward, and keep the previous
 revision's missing inputs recorded as a fixture.
 """
 
@@ -31,12 +31,6 @@ from _mutation_workflow_test_support import (
 POST_HOOK_SMOKE_WORKFLOW = "test-mutation-cargo-post-hook.yml"
 REMOTE_SETUP_RUST_PREFIX = "leynos/shared-actions/.github/actions/setup-rust@"
 SETUP_RUST_MANIFEST = ".github/actions/setup-rust/action.yml"
-
-#: Revision of this repository that Setup Rust must reference. Keep it in sync
-#: with the ``uses`` value in both mutation workflows; all three change
-#: together. It is the last commit on the default branch that changed the
-#: action, so its ``action.yml`` is the input contract the workflows must meet.
-EXPECTED_SETUP_RUST_SHA = "0724d40faefa28df83bb1228408b744d910ffe0a"
 
 #: Input surface of the 2026-07-05 revision the workflows previously reused
 #: from ``resolve-workflow-source``. Squash merges keep that revision off the
@@ -200,8 +194,8 @@ def _missing_forwarded_inputs(declared: set[str]) -> set[str]:
     return _forwarded_setup_rust_inputs() - declared
 
 
-def test_setup_rust_pins_match_expected_revision() -> None:
-    """Both workflows pin the revision these contracts were written against."""
+def _pinned_revision() -> str:
+    """Return the one full SHA both workflows pin Setup Rust to."""
     pins = set()
     for step in _setup_rust_steps():
         uses = step.get("uses")
@@ -211,11 +205,8 @@ def test_setup_rust_pins_match_expected_revision() -> None:
         )
         assert match is not None, f"Setup Rust must pin by SHA, got {uses!r}"
         pins.add(match.group(1))
-    assert pins == {EXPECTED_SETUP_RUST_SHA}, (
-        "both workflows must pin the expected setup-rust revision; a pin that "
-        f"drifts from {EXPECTED_SETUP_RUST_SHA} needs this contract updated "
-        f"too, got {sorted(pins)}"
-    )
+    assert len(pins) == 1, f"both workflows must pin one revision, got {sorted(pins)}"
+    return pins.pop()
 
 
 def test_pinned_revision_declares_every_forwarded_input() -> None:
@@ -227,13 +218,14 @@ def test_pinned_revision_declares_every_forwarded_input() -> None:
     CI fetches the pinned revision when the checkout lacks it, so this contract
     runs there rather than skipping.
     """
+    revision = _pinned_revision()
     document = typ.cast(
         "dict[str, object]",
-        yaml.safe_load(_git_show(SETUP_RUST_MANIFEST, EXPECTED_SETUP_RUST_SHA)),
+        yaml.safe_load(_git_show(SETUP_RUST_MANIFEST, revision)),
     )
     missing = sorted(_missing_forwarded_inputs(_declared_inputs(document)))
     assert not missing, (
-        f"setup-rust at {EXPECTED_SETUP_RUST_SHA} does not declare {missing}; "
+        f"setup-rust at {revision} does not declare {missing}; "
         f"the action ignores those inputs at runtime, so advance the pin to a "
         f"revision that declares them"
     )
@@ -291,7 +283,7 @@ def test_an_unreadable_pin_fails_the_contract_in_ci(
     module = sys.modules[__name__]
     monkeypatch.setattr(module, "_git", _failed_git)
     with pytest.raises(AssertionError, match="could not be read in CI"):
-        _git_show(SETUP_RUST_MANIFEST, EXPECTED_SETUP_RUST_SHA)
+        _git_show(SETUP_RUST_MANIFEST, "0" * 40)
 
 
 def test_an_unreadable_pin_skips_locally_in_a_shallow_checkout(
@@ -303,4 +295,4 @@ def test_an_unreadable_pin_skips_locally_in_a_shallow_checkout(
     monkeypatch.setattr(module, "_git", _failed_git)
     monkeypatch.setattr(module, "_is_shallow_checkout", lambda: True)
     with pytest.raises(pytest.skip.Exception):
-        _git_show(SETUP_RUST_MANIFEST, EXPECTED_SETUP_RUST_SHA)
+        _git_show(SETUP_RUST_MANIFEST, "0" * 40)

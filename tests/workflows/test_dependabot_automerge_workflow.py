@@ -54,8 +54,9 @@ def test_automerge_can_reach_no_environment_or_other_secret() -> None:
     handed any secret beyond the token it merges with.
     """
     workflow = yaml.safe_load(AUTOMERGE_WORKFLOW.read_text(encoding="utf-8"))
-    # YAML 1.1 reads the bare key ``on`` as the boolean ``True``.
-    call = workflow[True]["workflow_call"]
+    # YAML 1.1 reads a bare ``on`` key as ``True``; a quoted one stays "on".
+    triggers = workflow[True] if True in workflow else workflow["on"]
+    call = triggers["workflow_call"]
 
     assert set(call.get("secrets", {})) <= {"github-token"}, call.get("secrets")
     for name, job in workflow["jobs"].items():

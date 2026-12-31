@@ -1323,8 +1323,8 @@ guard, and forwards both verbatim to its pinned nested `setup-rust` step, so a
 caller three layers up can still name the cache owner. Its pin must therefore
 stay on a revision that declares both inputs; the contract test in
 [`test_setup_rust_reference.py`](../.github/actions/rust-build-release/tests/test_setup_rust_reference.py)
-holds the expected SHA, the referenced revision's input surface, and the
-forwarding together, so a bump that drops either input fails there.
+reads the pinned revision's input surface and checks the forwarding, so a bump
+that drops either input fails there.
 
 Both actions validate the provider before cache use and report bounded provider
 and archive-cache outcomes. Keep the allowed states closed to `hit`, `miss`,
@@ -4535,16 +4535,10 @@ their guards together.
 
 The nested pin is a `main` revision rather than the `setup-rust-v1` tag,
 because that tag predates the cache inputs. When bumping it, confirm the target
-revision still declares `cache-provider` and `use-sccache`, update
-`EXPECTED_SETUP_RUST_SHA` in
+revision still declares `cache-provider` and `use-sccache`;
 [`test_setup_rust_reference.py`](../.github/actions/rust-build-release/tests/test_setup_rust_reference.py)
-in the same change, and prefer the tagged commit once `setup-rust-v1` moves
-past the current pin.
-
-The current pin is a bootstrap: it names the head of the pull request that adds
-the shared `unzip` fallback to `install_binstall.sh`, because the Windows
-gnullvm job installs cargo-binstall through this reference and fails without
-it. A follow-up repins to that pull request's merge commit once it lands.
+reads whichever revision is pinned, so it needs no edit. Prefer the tagged
+commit once `setup-rust-v1` moves past the current pin.
 
 The current `rust-build-release` pin also carries two uv-cache prune controls:
 its `setup-uv` step sets `prune-cache: true`, and it runs restore-time

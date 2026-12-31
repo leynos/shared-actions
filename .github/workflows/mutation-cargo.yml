@@ -302,7 +302,7 @@ jobs:
         # SHA, so its cache-save post hook survives workflow-src relocation.
         # Pin a revision whose action.yml declares every input forwarded
         # below; advance it when this step starts using a newer action input.
-        uses: leynos/shared-actions/.github/actions/setup-rust@0724d40faefa28df83bb1228408b744d910ffe0a
+        uses: leynos/shared-actions/.github/actions/setup-rust@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
         with:
           install-mold: ${{ inputs.install-mold }}
           install-clang-lld: ${{ inputs.install-clang-lld }}

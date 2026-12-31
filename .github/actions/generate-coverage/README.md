@@ -365,6 +365,11 @@ drop in coverage would silently lower the baseline. Three jobs avoid that:
    are the ones the lane reads. Set `output-path` to any value; it is required
    but unused.
 
+A lane with no saved baseline reads 0% and passes at any coverage, and the
+floor applies only once a baseline above it has been saved. GitHub-hosted and
+Ubicloud runners keep separate stores, so each kind of lane needs its own
+publisher.
+
 `build-only` compiles with `cargo nextest run --no-run` (or
 `cargo test --no-run` without nextest) under the environment
 `cargo llvm-cov show-env` prints and in the target directory `cargo llvm-cov`

@@ -14,11 +14,7 @@ from cyclopts import App, Parameter
 from cyclopts import config as cyclopts_config
 from plumbum import local
 from plumbum.commands.processes import ProcessExecutionError
-from validate_architecture import (
-    UnsupportedTargetError,
-    deb_arch_for_target,
-    nfpm_arch_for_target,
-)
+from syspath_hack import prepend_project_root
 from validate_exceptions import ValidationError
 from validate_helpers import ensure_directory, ensure_exists, get_command
 from validate_normalize import normalize_command, normalize_formats, normalize_paths
@@ -35,6 +31,14 @@ from validate_polythene import (
     PolytheneSession,
     default_polythene_command,
     polythene_rootfs,
+)
+
+prepend_project_root(start=Path(__file__).resolve().parent)
+
+from linux_architectures import (
+    UnsupportedTargetError,
+    deb_arch_for_target,
+    nfpm_arch_for_target,
 )
 
 if typ.TYPE_CHECKING:  # pragma: no cover - typing helper import

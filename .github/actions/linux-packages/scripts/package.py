@@ -37,6 +37,11 @@ import cyclopts
 import yaml
 from cyclopts import App, Parameter
 from plumbum.commands.processes import ProcessExecutionError
+from syspath_hack import prepend_project_root
+
+prepend_project_root(start=Path(__file__).resolve().parent)
+
+from linux_architectures import UnsupportedTargetError, nfpm_arch_for_target
 
 if typ.TYPE_CHECKING:
     from .additional_files import (
@@ -44,7 +49,6 @@ if typ.TYPE_CHECKING:
         coerce_additional_files,
         resolve_additional_sources,
     )
-    from .architectures import UnsupportedTargetError, nfpm_arch_for_target
     from .package_contents import (
         PackageContentsSpec,
         plan_package_contents,
@@ -63,7 +67,6 @@ else:  # pragma: no cover - runtime fallback when executed as a script
             coerce_additional_files,
             resolve_additional_sources,
         )
-        from .architectures import UnsupportedTargetError, nfpm_arch_for_target
         from .package_contents import (
             PackageContentsSpec,
             plan_package_contents,
@@ -91,9 +94,6 @@ else:  # pragma: no cover - runtime fallback when executed as a script
         ensure_exists = helpers.ensure_exists
         get_command = helpers.get_command
         run_cmd = helpers.run_cmd
-        arch_helpers = typ.cast("typ.Any", __import__("architectures"))
-        nfpm_arch_for_target = arch_helpers.nfpm_arch_for_target
-        UnsupportedTargetError = arch_helpers.UnsupportedTargetError
 
 
 app = App()

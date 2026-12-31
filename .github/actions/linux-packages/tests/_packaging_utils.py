@@ -18,6 +18,7 @@ from plumbum import local
 from syspath_hack import add_to_syspath
 
 from cmd_utils_importer import import_cmd_utils
+from linux_architectures import deb_arch_for_target as deb_arch_for_target
 
 add_to_syspath(Path(__file__).resolve().parents[4])
 
@@ -74,12 +75,10 @@ SCRIPTS_DIR = TESTS_ROOT.parent / "scripts"
 
 add_to_syspath(SCRIPTS_DIR)
 
-import architectures
 import package
 
 packaging_script = package
 
-deb_arch_for_target = architectures.deb_arch_for_target
 
 DEFAULT_POLYTHENE_COMMAND: Command = ("polythene",)
 

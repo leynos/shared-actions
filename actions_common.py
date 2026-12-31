@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 
 def _is_dashed_input_key(key: str, prefix: str, alt_prefix: str) -> bool:
@@ -72,3 +73,59 @@ def normalize_input_env(prefix: str = "INPUT_", *, prefer_dashed: bool = False) 
         prefix, alt_prefix, prefer_dashed=prefer_dashed
     )
     _apply_normalization_updates(updates, removals)
+
+
+def file_record(name: str, value: str, *, delimiter: str | None = None) -> str:
+    """Encode one GitHub environment or output file record.
+
+    Parameters
+    ----------
+    name : str
+        Trusted field name supplied by the action.
+    value : str
+        Literal data. CRLF and bare CR are normalised to LF.
+
+    delimiter : str, optional
+        Preferred marker for consumers that always require a delimited record.
+        The writer extends the marker until it cannot terminate the payload.
+
+    Returns
+    -------
+    str
+        A newline-terminated assignment or a delimited multiline record.
+
+    Examples
+    --------
+    >>> print(file_record("name", "a=b"), end="")
+    name=a=b
+    """
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    if delimiter is None and "\n" not in value:
+        return f"{name}={value}\n"
+    lines = set(value.split("\n"))
+    marker = delimiter or "EOF"
+    while marker in lines:
+        marker += "_"
+    return f"{name}<<{marker}\n{value}\n{marker}\n"
+
+
+def append_output(name: str, value: str, *, destination: str = "GITHUB_OUTPUT") -> None:
+    """Append one record if the runner supplied a destination.
+
+    Parameters
+    ----------
+    name : str
+        Action-defined output or environment variable name.
+    value : str
+        Value to encode using :func:`file_record`.
+    destination : str, optional
+        Environment variable naming the runner file, normally
+        ``GITHUB_OUTPUT`` or ``GITHUB_ENV``.
+    """
+    target = os.environ.get(destination)
+    if not target:
+        return
+    path = Path(target)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(file_record(name, value))

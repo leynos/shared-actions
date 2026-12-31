@@ -41,7 +41,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 # Add repository root to path for cargo_utils and bool_utils imports
 prepend_project_root(start=_SCRIPT_DIR)
 
-from actions_common import normalize_input_env
+from actions_common import append_output, normalize_input_env
 from bool_utils import coerce_bool_strict
 from cargo_utils import (
     ManifestError,
@@ -52,28 +52,6 @@ from cargo_utils import (
 )
 
 app = App(config=cyclopts.config.Env("INPUT_", command=False))
-
-
-def _write_output(name: str, value: str) -> None:
-    """Append an output variable for downstream steps."""
-    output_path = os.environ.get("GITHUB_OUTPUT")
-    if not output_path:
-        return
-    path = Path(output_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(f"{name}={value}\n")
-
-
-def _write_env(name: str, value: str) -> None:
-    """Append an environment variable for subsequent steps."""
-    env_path = os.environ.get("GITHUB_ENV")
-    if not env_path:
-        return
-    path = Path(env_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(f"{name}={value}\n")
 
 
 def _emit_error(title: str, message: str, *, path: Path | None = None) -> None:
@@ -154,7 +132,7 @@ def _process_fields(
     should_export_env: bool,
 ) -> list[str]:
     """Process all fields and return the list of exported values."""
-    exported: list[str] = []
+    validated: list[tuple[str, str]] = []
 
     for field in field_list:
         if field not in _SUPPORTED_FIELDS:
@@ -168,17 +146,19 @@ def _process_fields(
             _emit_error("Field extraction failed", str(exc), path=exc.path)
             raise SystemExit(1) from exc
 
-        if value is None:
-            continue
+        if value is not None:
+            validated.append((field, value))
 
+    exported: list[str] = []
+    for field, value in validated:
         # Normalize to kebab-case for GitHub Actions output names.
         # Current fields use hyphens already; this handles future underscore fields.
         output_name = field.replace("_", "-")
-        _write_output(output_name, value)
+        append_output(output_name, value)
 
         if should_export_env:
             env_name = field.upper().replace("-", "_")
-            _write_env(env_name, value)
+            append_output(env_name, value, destination="GITHUB_ENV")
 
         exported.append(f"{output_name}={value}")
 

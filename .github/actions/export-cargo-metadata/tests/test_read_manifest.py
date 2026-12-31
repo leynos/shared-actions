@@ -313,3 +313,52 @@ def test_main_warns_for_unknown_field(
     # Verify known field was still exported
     contents = output_file.read_text(encoding="utf-8")
     assert "name=test-pkg" in contents
+
+
+@pytest.mark.parametrize("export", ["true", "false"])
+def test_multiline_records(
+    tmp_path: PathType, monkeypatch: pytest.MonkeyPatch, export: str
+) -> None:
+    """Round-trip marker collisions, literal equals and adjacent records."""
+    from composite_fragments import parse_outputs
+
+    manifest = tmp_path / "Cargo.toml"
+    description = "first=one\nEOF\nEOF_\nlast"
+    _write_manifest(
+        manifest, f'[package]\nname="demo"\ndescription="""{description}"""'
+    )
+    for key in ("GITHUB_OUTPUT", "GITHUB_ENV"):
+        monkeypatch.setenv(key, str(tmp_path / key))
+        (tmp_path / key).write_text("prior=kept\n", encoding="utf-8")
+
+    read_manifest_mod.main(
+        manifest_path=str(manifest), fields="description,name", export_to_env=export
+    )
+    output = (tmp_path / "GITHUB_OUTPUT").read_text(encoding="utf-8")
+    assert parse_outputs(output.splitlines()) == {
+        "prior": "kept",
+        "description": description,
+        "name": "demo",
+    }
+    env = (tmp_path / "GITHUB_ENV").read_text(encoding="utf-8")
+    expected = {"prior": "kept"}
+    if export == "true":
+        expected.update(DESCRIPTION=description, NAME="demo")
+    assert parse_outputs(env.splitlines()) == expected
+
+
+def test_late_error_leaves_runner_files_untouched(
+    tmp_path: PathType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Validate all requested fields before appending the first record."""
+    manifest = tmp_path / "Cargo.toml"
+    _write_manifest(manifest, '[package]\nname="demo"\nversion=123')
+    files = [tmp_path / key for key in ("GITHUB_ENV", "GITHUB_OUTPUT")]
+    for path in files:
+        monkeypatch.setenv(path.name, str(path))
+        path.write_text("prior=kept\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as error:
+        read_manifest_mod.main(manifest_path=str(manifest), fields="name,version")
+    assert error.value.code == 1
+    for path in files:
+        assert path.read_text(encoding="utf-8") == "prior=kept\n"

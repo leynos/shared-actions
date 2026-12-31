@@ -347,6 +347,8 @@ jobs:
         if: ${{ inputs.setup-commands != '' }}
         shell: bash
         env:
+          # Authenticate release lookups with the existing contents: read grant.
+          GITHUB_TOKEN: ${{ github.token }}
           SETUP_COMMANDS: ${{ inputs.setup-commands }}
         run: |
           set -euo pipefail
@@ -444,6 +446,8 @@ jobs:
         shell: bash
         timeout-minutes: ${{ fromJSON(inputs.timeout-minutes) }}
         env:
+          # Authenticate release lookups with the existing contents: read grant.
+          GITHUB_TOKEN: ${{ github.token }}
           CARGO_TERM_COLOR: always
           INPUT_DIR: ${{ matrix.dir }}
           INPUT_FILES: ${{ matrix.files }}

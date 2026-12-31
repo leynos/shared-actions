@@ -45,8 +45,10 @@ The `Install cargo-mutants` step passes the workflow token (`github.token`) to
 `api.github.com` are rate limited by runner IP; a 403 makes it wait 120 seconds
 and then compile the crate from source. A warm cache hides that, so
 `workflow_scripts/tests/test_mutation_cargo_binstall_token.py` asserts the
-token on every `cargo binstall` step of the workflow. The same gap exists in
-callers' own steps and is tracked separately.
+token on every `cargo binstall` step of the workflow. Caller setup commands and
+mutation tests also receive `GITHUB_TOKEN` for release lookups. Run only
+trusted code in those steps and keep the token out of command arguments and
+logs. No caller-supplied token is needed.
 
 ## Usage
 

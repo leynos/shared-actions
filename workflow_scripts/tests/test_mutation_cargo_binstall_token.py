@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from _mutation_workflow_test_support import jobs, steps
 
 WORKFLOW = (
     Path(__file__).resolve().parents[2] / ".github" / "workflows" / "mutation-cargo.yml"
@@ -70,3 +71,17 @@ def test_every_binstall_step_carries_the_workflow_token() -> None:
             f"GITHUB_TOKEN={token!r}; it must be one of {TOKEN_EXPRESSIONS}, or "
             "an unlucky run waits 120 s on a 403 and compiles from source"
         )
+
+
+def test_caller_release_lookups_use_step_scoped_workflow_token() -> None:
+    """Setup and mutation tests inherit authenticated API access without writes."""
+    job = jobs(WORKFLOW.name)["mutants"]
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    environment = job.get("env", {})
+    assert isinstance(environment, dict)
+    assert "GITHUB_TOKEN" not in environment
+    by_name = {step["name"]: step for step in steps(job)}
+    for name in ("Run setup commands", "Run mutation testing"):
+        step_env = by_name[name]["env"]
+        assert isinstance(step_env, dict)
+        assert step_env["GITHUB_TOKEN"] in TOKEN_EXPRESSIONS

@@ -115,10 +115,11 @@ def test_load_script_helpers_uses_loader_fallback(
     monkeypatch.setattr(sys, "path", [str(script_dir)])
 
     module = importlib.import_module("script_utils")
+    assert sys.path == [str(script_dir)]
+    assert module.import_cmd_utils.__module__ == "cmd_utils_importer"
     assert sys.path[0] == str(repo_root)
     assert sys.path[1] == str(script_dir)
     assert sys.path.count(str(repo_root)) == 1
-    assert module.import_cmd_utils.__module__ == "cmd_utils_importer"
 
     attempted: list[str] = []
 
@@ -247,8 +248,9 @@ def test_ensure_repo_root_on_sys_path_missing_importer(
     sys.modules.pop("cmd_utils_importer", None)
 
     try:
+        module = importlib.import_module("script_utils")
         with pytest.raises(ModuleNotFoundError):
-            importlib.import_module("script_utils")
+            module.load_script_helpers()
     finally:
         sys.modules["script_utils"] = script_utils
         sys.modules["cmd_utils_importer"] = original_cmd_utils_importer
@@ -267,7 +269,9 @@ def test_script_utils_bootstraps_repo_root_in_subprocess(tmp_path: Path) -> None
         import os
         import sys
 
+        original_path = sys.path.copy()
         module = importlib.import_module("script_utils")
+        assert sys.path == original_path
         helpers = module.load_script_helpers()
 
         payload = {

@@ -121,7 +121,7 @@ jobs:
 | `window-hours`        | `25`          | Detection window; keep one hour wider than the cadence.                                                                                                                                                        |
 | `base-ref`            | `origin/main` | Reference scanned for changes.                                                                                                                                                                                 |
 | `timeout-minutes`     | `90`          | Step timeout for the mutation run; the job ceiling is fixed at 360 minutes.                                                                                                                                    |
-| `mutmut-version`      | pinned        | Tool version; the results parser is validated against it.                                                                                                                                                      |
+| `mutmut-version`      | `3.8.1`       | Tool version; the results parser is validated against it.                                                                                                                                                      |
 | `module-prefix-strip` | `src/`        | Prefix removed before module-glob translation.                                                                                                                                                                 |
 | `extra-args`          | (empty)       | Extra `mutmut run` arguments (shell-lexed).                                                                                                                                                                    |
 | `python-version`      | `3.13`        | Python for uv; must be **3.13 or newer** (the workflow's helper scripts require it — the job fails fast otherwise) and must satisfy the project's `requires-python` (e.g. set `"3.14"` for `>=3.14` projects). |
@@ -214,8 +214,13 @@ jobs:
   configuration surface change between releases (3.6 renamed `paths_to_mutate`
   to `source_paths` and dropped file-path run arguments). Override only
   alongside a parser check.
+- The default changed from mutmut 3.6.0 to 3.8.1 because the older statistics
+  hook fails on pytest 9.2 before collecting a baseline. Callers with an
+  explicit 3.6.0 pin should remove it when upgrading pytest. Check the
+  configured source paths and the working copy before comparing results. Since
+  3.7 mutmut also copies lockfiles into that directory.
 - mutmut runs the suite inside a `mutants/` working copy that contains
-  only `tests/`, `test/`, `pyproject.toml`, `setup.cfg`, root `test*.py`, and
+  `tests/`, `test/`, `pyproject.toml`, `setup.cfg`, root `test*.py`, and
   whatever `[tool.mutmut] also_copy` lists. Tests that read other repo-root
   paths fail the baseline there — notably a workflow contract test reading
   `.github/workflows/`. Guard such tests with a module-level

@@ -11,7 +11,7 @@ the caller's uv-managed project, optionally scoped to recently changed
 files, then parses ``mutmut results --all true`` into outcome counts and
 a survivors table appended to ``GITHUB_STEP_SUMMARY``.
 
-Behavioural notes (validated empirically against mutmut 3.6.0)
+Behavioural notes (validated empirically against mutmut 3.8.1)
 ---------------------------------------------------------------
 - ``mutmut run`` exits 0 even when mutants survive, so no exit-code
   masking is needed; a failing baseline exits non-zero and fails the
@@ -38,7 +38,7 @@ Environment Variables
 INPUT_FILES : str, optional
     Space-separated changed Python files; empty means a full run.
 INPUT_MUTMUT_VERSION : str, optional
-    mutmut version to inject via ``uv run --with``. Default: ``3.6.0``.
+    mutmut version to inject via ``uv run --with``. Default: ``3.8.1``.
 INPUT_MODULE_PREFIX_STRIP : str, optional
     Path prefix stripped before module translation. Default: ``src/``.
 INPUT_EXTRA_ARGS : str, optional
@@ -554,7 +554,7 @@ def main(
     files: typ.Annotated[str, Parameter(env_var="INPUT_FILES")] = "",
     mutmut_version: typ.Annotated[
         str, Parameter(env_var="INPUT_MUTMUT_VERSION")
-    ] = "3.6.0",
+    ] = "3.8.1",
     module_prefix_strip: typ.Annotated[
         str, Parameter(env_var="INPUT_MODULE_PREFIX_STRIP")
     ] = "src/",

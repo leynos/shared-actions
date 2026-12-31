@@ -417,6 +417,15 @@ runs:
         INPUT_CARGO_WAIT_TIMEOUT: ${{ inputs.cargo-wait-timeout }}
       shell: bash
 
+    - name: Locate Python dependency cache
+      id: uv-cache-dir
+      if: inputs.cache-provider == 'github' && (steps.detect.outputs.lang == 'python' || steps.detect.outputs.lang == 'mixed')
+      shell: bash
+      run: |
+        set -euo pipefail
+        directory="$(uv cache dir)"
+        [[ -n "$directory" && "$directory" != *$'\n'* && "$directory" != *$'\r'* ]]
+        printf 'path=%s\n' "$directory" >> "$GITHUB_OUTPUT"
     - name: Cache Python deps
       id: python-cache
       if: inputs.cache-provider == 'github' && (steps.detect.outputs.lang == 'python' || steps.detect.outputs.lang == 'mixed')
@@ -432,8 +441,8 @@ runs:
         # whereas the wheel and archive caches it leaves in place are the part
         # worth restoring.
         path: |
-          ~/.cache/uv
-          !~/.cache/uv/environments-v2
+          ${{ steps.uv-cache-dir.outputs.path }}
+          !${{ steps.uv-cache-dir.outputs.path }}/environments-v2
         # The key names the runner environment, architecture and resolved
         # interpreter so a restore never crosses them: a hosted runner's
         # entries are not an Ubicloud runner's, and a Python 3.12 lane's are

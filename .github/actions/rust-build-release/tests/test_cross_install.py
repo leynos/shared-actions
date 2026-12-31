@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import io
 import subprocess
+import tarfile
 import typing as typ
-import zipfile
+import urllib.error
+from email.message import Message
 
 import pytest
 from shared_actions_conftest import (
@@ -185,210 +187,129 @@ def test_installs_prebuilt_cross_on_windows(
     assert all(cmd[:2] != ["cargo", "install"] for cmd in harness.calls)
 
 
-def test_install_cross_release_validates_binary(
+def _windows_archive(case: str) -> bytes:
+    """Model the two root executables shipped by cross 0.2.5."""
+    payload = io.BytesIO()
+    with tarfile.open(fileobj=payload, mode="w:gz") as archive:
+        member = "../cross.exe" if case == "nested" else "cross.exe"
+        names = ["cross-util.exe", member]
+        if case == "extra":
+            names.append("unexpected.exe")
+        if case == "duplicate":
+            names.append(member)
+        for name in names:
+            info = tarfile.TarInfo(name)
+            data = name.encode()
+            if case == "link" and name == member:
+                info.type = tarfile.SYMTYPE
+                info.linkname = "cross-util.exe"
+                data = b""
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return payload.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("case", "success"),
+    [
+        ("valid", True),
+        ("mismatch", False),
+        ("wrong-version", False),
+        ("probe-failure", False),
+        ("nested", False),
+        ("duplicate", False),
+        ("extra", False),
+        ("link", False),
+        ("corrupt", False),
+        ("unknown", False),
+    ],
+)
+def test_install_cross_release(
     cross_module: ModuleType,
-    module_harness: HarnessFactory,
-    echo_recorder: typ.Callable[[ModuleType], list[tuple[str, bool]]],
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    case: str,
+    *,
+    success: bool,
 ) -> None:
-    """Cross release installer verifies the downloaded binary executes."""
-    harness = module_harness(cross_module)
-    module = cross_module
+    """Only a matching digest, root executable and version permit replacement."""
+    payload = _windows_archive(case)
+    if case == "corrupt":
+        payload = b"invalid archive"
+    calls: list[str] = []
+    probes: list[str] = []
 
-    archive_bytes = io.BytesIO()
-    with zipfile.ZipFile(archive_bytes, "w") as archive:
-        archive.writestr("cross.exe", b"stub")
-    payload = archive_bytes.getvalue()
-    payload_hash = hashlib.sha256(payload).hexdigest()
+    def download(url: str, destination: Path) -> None:
+        """Supply the synthetic archive at the official URL boundary."""
+        calls.append(url)
+        destination.write_bytes(payload)
 
-    class FakeBinaryResponse:
-        """Stand-in for a download response that yields the archive bytes."""
-
-        def __enter__(self) -> FakeBinaryResponse:
-            """Enter the context and return this response."""
-            return self
-
-        def __exit__(
-            self,
-            exc_type: object,
-            exc: object,
-            traceback: object,
-        ) -> bool:
-            """Leave the context without suppressing exceptions."""
-            return False
-
-        def read(self) -> bytes:
-            """Return the archive payload."""
-            return payload
-
-    class FakeTextResponse:
-        """Stand-in for a download response that yields the checksum line."""
-
-        def __enter__(self) -> FakeTextResponse:
-            """Enter the context and return this response."""
-            return self
-
-        def __exit__(
-            self,
-            exc_type: object,
-            exc: object,
-            traceback: object,
-        ) -> bool:
-            """Leave the context without suppressing exceptions."""
-            return False
-
-        def read(self) -> bytes:
-            """Return the checksum line for the archive payload."""
-            return f"{payload_hash}  cross-x86_64-pc-windows-msvc.zip".encode()
-
-    def fake_urlopen(url: str) -> FakeBinaryResponse | FakeTextResponse:
-        """Return the checksum response for ``.sha256`` URLs, else the archive."""
-        assert url.startswith("https://github.com/cross-rs/cross/releases/download/")
-        return FakeTextResponse() if url.endswith(".sha256") else FakeBinaryResponse()
-
-    temp_dir = tmp_path / "tmp"
-
-    class FakeTempDir:
-        """Stand-in for ``tempfile.TemporaryDirectory`` yielding a fixed path."""
-
-        def __enter__(self) -> str:
-            """Create the fixed temporary directory and return its path."""
-            temp_dir.mkdir(parents=True, exist_ok=True)
-            return str(temp_dir)
-
-        def __exit__(
-            self,
-            exc_type: object,
-            exc: object,
-            traceback: object,
-        ) -> bool:
-            """Leave the context without suppressing exceptions."""
-            return False
-
-    run_calls: list[list[str]] = []
-
-    def fake_run(
-        executable: str,
-        args: list[str],
-        *,
-        allowed_names: tuple[str, ...],
-        capture_output: bool = False,
-        check: bool = False,
-        text: bool = False,
-        **_: object,
+    def probe(
+        executable: str, args: list[str], **_kwargs: object
     ) -> subprocess.CompletedProcess[str]:
-        """Record the command and return a successful ``cross 0.2.5`` result."""
-        _ = allowed_names
-        cmd = [executable, *args]
-        run_calls.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, stdout="cross 0.2.5\n")
+        """Simulate the Windows version command on every host."""
+        assert args == ["--version"]
+        probes.append(executable)
+        version = "0.2.4" if case == "wrong-version" else "0.2.5"
+        return subprocess.CompletedProcess(
+            [executable, *args],
+            int(case == "probe-failure"),
+            stdout=f"cross {version}\n",
+        )
 
-    messages = echo_recorder(module)
+    monkeypatch.setattr(cross_module.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(cross_module, "_download_https", download)
+    monkeypatch.setattr(cross_module, "run_validated", probe)
+    if case != "mismatch":
+        monkeypatch.setitem(
+            cross_module._WINDOWS_SHA256, "0.2.5", hashlib.sha256(payload).hexdigest()
+        )
+    installed = tmp_path / ".cargo" / "bin" / "cross.exe"
+    installed.parent.mkdir(parents=True)
+    installed.write_bytes(b"old")
+    version = "0.2.6" if case == "unknown" else "0.2.5"
+    if success:
+        assert cross_module.install_cross_release(version)
+    else:
+        with pytest.raises(cross_module.typer.Exit) as error:
+            cross_module.install_cross_release(version)
+        assert error.value.exit_code == 1
+    assert installed.read_bytes() == (b"cross.exe" if success else b"old")
+    assert len(probes) == int(case in {"valid", "wrong-version", "probe-failure"})
+    expected = "https://github.com/cross-rs/cross/releases/download/v0.2.5/cross-x86_64-pc-windows-msvc.tar.gz"
+    assert calls == ([] if case == "unknown" else [expected])
 
-    home_dir = tmp_path / "home"
 
-    harness.monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
-    harness.monkeypatch.setattr(
-        module.tempfile, "TemporaryDirectory", lambda: FakeTempDir()
-    )
-    harness.monkeypatch.setattr(module, "run_validated", fake_run)
-    harness.monkeypatch.setattr(module.Path, "home", lambda: home_dir)
-
-    assert module.install_cross_release("0.2.5") is True
-
-    installed_path = home_dir / ".cargo" / "bin" / "cross.exe"
-    assert installed_path.exists()
-    assert run_calls
-    last_cmd = run_calls[-1]
-    assert last_cmd[0].endswith("cross.exe")
-    assert last_cmd[1:] == ["--version"]
-    assert any("Installed cross binary reports" in msg for msg, _ in messages)
-
-
-def test_install_cross_release_rejects_hash_mismatch(
-    cross_module: ModuleType, module_harness: HarnessFactory, tmp_path: Path
+@pytest.mark.parametrize("status", [403, 404, 410, 503])
+def test_windows_archive_availability(
+    cross_install_context: CrossInstallContext,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    status: int,
 ) -> None:
-    """Release installer aborts when the downloaded hash mismatches."""
-    harness = module_harness(cross_module)
+    """Use locked Cargo only on archive absence or server outage."""
+    cross_module = cross_install_context.cross_module
+    harness = cross_install_context.module_harness(cross_module)
+    harness.patch_shutil_which(lambda _: None)
+    harness.patch_platform("win32")
+    harness.monkeypatch.setattr(cross_module.Path, "home", lambda: tmp_path)
 
-    archive_bytes = io.BytesIO()
-    with zipfile.ZipFile(archive_bytes, "w") as archive:
-        archive.writestr("cross.exe", b"stub")
-    payload = archive_bytes.getvalue()
-    good_hash = hashlib.sha256(payload).hexdigest()
-    bad_hash = (int(good_hash, 16) ^ 1).to_bytes(32, "big").hex()
+    def unavailable(url: str, _destination: Path) -> None:
+        """Simulate the provider rejecting an archive request."""
+        raise urllib.error.HTTPError(url, status, "unavailable", Message(), None)
 
-    class FakeBinaryResponse:
-        """Stand-in for a download response that yields the archive bytes."""
-
-        def __enter__(self) -> FakeBinaryResponse:
-            """Enter the context and return this response."""
-            return self
-
-        def __exit__(self, exc_type: object, exc: object, traceback: object) -> bool:
-            """Leave the context without suppressing exceptions."""
-            return False
-
-        def read(self) -> bytes:
-            """Return the archive payload."""
-            return payload
-
-    class FakeTextResponse:
-        """Stand-in for a download response that yields the checksum line."""
-
-        def __init__(self, hash_value: str) -> None:
-            """Store the checksum value to report."""
-            self.hash_value = hash_value
-
-        def __enter__(self) -> FakeTextResponse:
-            """Enter the context and return this response."""
-            return self
-
-        def __exit__(self, exc_type: object, exc: object, traceback: object) -> bool:
-            """Leave the context without suppressing exceptions."""
-            return False
-
-        def read(self) -> bytes:
-            """Return a checksum line for the stored value."""
-            return f"{self.hash_value}  cross-x86_64-pc-windows-msvc.zip".encode()
-
-    responses = {
-        "archive": FakeBinaryResponse(),
-        "hash": FakeTextResponse(bad_hash),
-    }
-
-    temp_dir = tmp_path / "tmp"
-    home_dir = tmp_path / "home"
-
-    class FakeTempDir:
-        """Stand-in for ``tempfile.TemporaryDirectory`` yielding a fixed path."""
-
-        def __enter__(self) -> str:
-            """Create the fixed temporary directory and return its path."""
-            temp_dir.mkdir(parents=True, exist_ok=True)
-            return str(temp_dir)
-
-        def __exit__(
-            self,
-            exc_type: object,
-            exc: object,
-            traceback: object,
-        ) -> bool:
-            """Leave the context without suppressing exceptions."""
-            return False
-
-    def fake_urlopen(url: str) -> FakeBinaryResponse | FakeTextResponse:
-        """Return the hash response for ``.sha256`` URLs, else the archive."""
-        assert url.startswith("https://github.com/cross-rs/cross/releases/download/")
-        return responses["hash" if url.endswith(".sha256") else "archive"]
-
-    harness.monkeypatch.setattr(cross_module.urllib.request, "urlopen", fake_urlopen)
-    harness.monkeypatch.setattr(
-        cross_module.tempfile, "TemporaryDirectory", lambda: FakeTempDir()
-    )
-    harness.monkeypatch.setattr(cross_module.Path, "home", lambda: home_dir)
-
-    assert cross_module.install_cross_release("0.2.5") is False
+    harness.patch_attr("_download_https", unavailable)
+    harness.patch_run_cmd()
+    if status == 403:
+        with pytest.raises(cross_module.typer.Exit):
+            cross_module.ensure_cross("0.2.5")
+        assert not harness.calls
+    else:
+        cross_module.ensure_cross("0.2.5")
+        (install,) = harness.calls
+        assert install[0] in {"cargo", "cargo.exe"}
+        assert install[1:] == ["install", "cross", "--locked", "--version", "0.2.5"]
+        assert "Falling back to locked Cargo installation" in capsys.readouterr().err
 
 
 @CMD_MOX_UNSUPPORTED

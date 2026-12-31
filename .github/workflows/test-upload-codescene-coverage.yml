@@ -50,11 +50,7 @@ jobs:
           persist-credentials: false
       - name: Confirm the runner has no preinstalled CodeScene CLI
         shell: bash
-        run: |
-          if command -v cs-coverage >/dev/null 2>&1; then
-            echo 'cs-coverage was unexpectedly preinstalled on this runner' >&2
-            exit 1
-          fi
+        run: python3 .github/actions/upload-codescene-coverage/scripts/check_cold_runner.py cli
       - name: Install pinned CodeScene CLI without a preinstalled dependency
         uses: ./.github/actions/upload-codescene-coverage
         with:
@@ -71,21 +67,7 @@ jobs:
           grep -F 'cs-coverage version 1.0.101 (ca2b95180eff32b5072e81f20d718d7b747650be)' /tmp/cs-coverage-version.log
       - name: Confirm the Slipcover fixtures the parser proof reads are present
         shell: bash
-        run: |
-          set -euo pipefail
-          # The parser proof itself is dispatch-only because it calls the
-          # service. What a pull request can still catch is a fixture deleted
-          # or renamed out from under it, which would otherwise make that
-          # proof pass over an empty loop.
-          shopt -s nullglob
-          fixtures=(.github/actions/upload-codescene-coverage/tests/fixtures/slipcover-*-cobertura.xml)
-          if [ "${#fixtures[@]}" -eq 0 ]; then
-            echo 'no Slipcover cobertura fixtures remain for the parser proof' >&2
-            exit 1
-          fi
-          for fixture in "${fixtures[@]}"; do
-            python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$fixture"
-          done
+        run: python3 .github/actions/upload-codescene-coverage/scripts/check_cold_runner.py fixtures
       - name: Reject unpinned version and checksum conflict
         shell: bash
         run: |

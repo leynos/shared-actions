@@ -433,38 +433,6 @@ COLD_RUNNER_JOB_GUARD = (
     "github.event.pull_request.head.repo.full_name == github.repository && "
     "github.actor != 'dependabot[bot]'"
 )
-#: The commands that prove the runner starts without the CLI.
-COLD_CHECK_SCRIPT = (
-    "if command -v cs-coverage >/dev/null 2>&1; then",
-    "echo 'cs-coverage was unexpectedly preinstalled on this runner' >&2",
-    "exit 1",
-    "fi",
-)
-#: The commands that fail the lane when the parser proof's fixtures vanish.
-FIXTURE_CHECK_SCRIPT = (
-    "set -euo pipefail",
-    "shopt -s nullglob",
-    (
-        "fixtures=(.github/actions/upload-codescene-coverage/tests/fixtures/"
-        "slipcover-*-cobertura.xml)"
-    ),
-    'if [ "${#fixtures[@]}" -eq 0 ]; then',
-    "echo 'no Slipcover cobertura fixtures remain for the parser proof' >&2",
-    "exit 1",
-    "fi",
-    'for fixture in "${fixtures[@]}"; do',
-    (
-        "python3 -c 'import sys, xml.etree.ElementTree as ET; "
-        'ET.parse(sys.argv[1])\' "$fixture"'
-    ),
-    "done",
-)
-
-
-def _script(run: object) -> tuple[str, ...]:
-    """Return a ``run:`` body's command lines, without blanks or comments."""
-    lines = (line.strip() for line in str(run).splitlines())
-    return tuple(line for line in lines if line and not line.startswith("#"))
 
 
 def _cold_runner_steps() -> list[dict[str, object]]:
@@ -472,20 +440,22 @@ def _cold_runner_steps() -> list[dict[str, object]]:
     return _workflow(COLD_RUNNER_YML)["jobs"]["cold-runner-contract"]["steps"]
 
 
-def _sole_script_steps(
-    steps: list[dict[str, object]], script: tuple[str, ...]
-) -> list[int]:
-    """Return the indices of unguarded steps whose whole body is *script*.
-
-    ``false && <command>`` contains the command's text and runs nothing, and
-    so does a step whose ``if:`` is never true, so a substring cannot say a
-    command runs.
-    """
-    return [
-        index
-        for index, step in enumerate(steps)
-        if "if" not in step and _script(step.get("run", "")) == script
-    ]
+def _exercise_check(step: dict[str, object], root: Path) -> int:
+    """Run the shipped check with an isolated PATH and no service credentials."""
+    if sys.platform == "win32" or not (bash := shutil.which("bash")):
+        pytest.skip("requires a POSIX runner with bash")
+    assert "if" not in step
+    assert "continue-on-error" not in step
+    scripts = root / ".github/actions/upload-codescene-coverage/scripts"
+    if not scripts.exists():
+        shutil.copytree(ACTION_YML.parent / "scripts", scripts)
+        (root / "python3").symlink_to(sys.executable)
+    return subprocess.run(  # noqa: S603,TID251 - exercise the workflow's bash.
+        [bash, "-eo", "pipefail", "-c", str(step["run"])],
+        cwd=root,
+        env={"PATH": str(root)},
+        check=False,
+    ).returncode
 
 
 def _triggers(path: Path) -> dict[str, object]:
@@ -523,7 +493,7 @@ class TestTheColdRunnerProofRunsOnPullRequests:
             f"{COLD_RUNNER_YML.name} changed when its job runs: {guard!r}"
         )
 
-    def test_it_installs_the_pinned_cli_on_a_cold_runner(self) -> None:
+    def test_it_installs_the_pinned_cli_on_a_cold_runner(self, tmp_path: Path) -> None:
         """The install path is what a pull request is here to exercise.
 
         The cold check must be a whole unguarded step, and it must run before
@@ -537,7 +507,11 @@ class TestTheColdRunnerProofRunsOnPullRequests:
             and (step.get("with") or {}).get("mode") == "install"
             and "if" not in step
         ]
-        cold_checks = _sole_script_steps(steps, COLD_CHECK_SCRIPT)
+        cold_checks = [
+            index
+            for index, step in enumerate(steps)
+            if step["name"] == "Confirm the runner has no preinstalled CodeScene CLI"
+        ]
 
         assert len(installs) == 1, (
             f"{COLD_RUNNER_YML.name} must install the pinned CLI exactly once, "
@@ -549,6 +523,12 @@ class TestTheColdRunnerProofRunsOnPullRequests:
         assert cold_checks[0] < installs[0], (
             f"{COLD_RUNNER_YML.name} checks for a preinstalled CLI after installing one"
         )
+
+        check = steps[cold_checks[0]]
+        assert _exercise_check(check, tmp_path) == 0
+        cli = tmp_path / "cs-coverage"
+        cli.touch(mode=0o755)
+        assert _exercise_check(check, tmp_path) != 0
 
     def test_it_holds_no_credential_and_calls_no_service_command(self) -> None:
         """Its whole reason for staying on the lane is that it contacts nothing.
@@ -575,17 +555,21 @@ class TestTheColdRunnerProofRunsOnPullRequests:
             f"carry {offences}"
         )
 
-    def test_it_keeps_the_parser_proof_fixtures_honest(self) -> None:
-        """A deleted fixture would make the parser proof loop over nothing.
-
-        The script is required whole, on a step with no ``if:``, so neither
-        dropping its ``exit 1`` nor guarding the step off passes.
-        """
-        steps = _cold_runner_steps()
-
-        assert len(_sole_script_steps(steps, FIXTURE_CHECK_SCRIPT)) == 1, (
-            f"{COLD_RUNNER_YML.name} no longer fails when the fixtures vanish"
-        )
+    def test_it_keeps_the_parser_proof_fixtures_honest(self, tmp_path: Path) -> None:
+        """Reject missing reports and malformed XML even after a valid report."""
+        (check,) = [
+            step
+            for step in _cold_runner_steps()
+            if step["name"]
+            == "Confirm the Slipcover fixtures the parser proof reads are present"
+        ]
+        assert _exercise_check(check, tmp_path) != 0
+        fixtures = tmp_path / ".github/actions/upload-codescene-coverage/tests/fixtures"
+        fixtures.mkdir(parents=True)
+        (fixtures / "slipcover-a-cobertura.xml").write_text("<coverage/>")
+        assert _exercise_check(check, tmp_path) == 0
+        (fixtures / "slipcover-b-cobertura.xml").write_text("<broken>")
+        assert _exercise_check(check, tmp_path) != 0
 
 
 class TestTheParserProofIsDispatchAndTrunkOnly:

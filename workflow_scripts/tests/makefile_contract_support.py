@@ -65,6 +65,7 @@ _TYPECHECK_FIRST_EXTRA_PATHS: typ.Final = (
     "uv_gate/tests",
 )
 _TYPECHECK_FIRST_SOURCE_PATHS: typ.Final = (
+    "action_pins.py",
     "cmd_utils.py",
     "composite_fragments.py",
     ".github/actions/generate-coverage/scripts",

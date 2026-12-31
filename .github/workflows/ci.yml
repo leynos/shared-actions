@@ -196,6 +196,8 @@ jobs:
         # v4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          # The action inventory tests resolve historical composite pins.
+          fetch-depth: 0
           # This job runs third-party tooling (uv, nfpm, the Rust toolchain)
           # and never pushes back to the repository, so drop the checkout
           # credential rather than persisting GITHUB_TOKEN in .git/config.

@@ -220,6 +220,7 @@ typecheck: .venv ## Run static type checking with Ty
 		--extra-search-path .github/actions/install-makeutil/tests \
 		--extra-search-path uv_gate \
 		--extra-search-path uv_gate/tests \
+		action_pins.py \
 		cmd_utils.py \
 		composite_fragments.py \
 		.github/actions/generate-coverage/scripts \
@@ -255,6 +256,12 @@ spelling: ## Enforce en-GB-oxendict spelling
 
 nixie: ## Validate Mermaid diagrams
 	$(NIXIE) --no-sandbox
+
+action-inventory: ## Regenerate the checked-in action pin inventory
+	$(UV) run --with pyyaml --with plumbum python action_pins.py
+
+check-action-inventory: ## Fail if the action pin inventory is stale
+	$(UV) run --with pyyaml --with plumbum python action_pins.py --check
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \

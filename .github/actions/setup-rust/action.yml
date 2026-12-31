@@ -419,6 +419,7 @@ runs:
       if: ${{ always() }}
       shell: bash
       env:
+        SR_RUNNER_OS: ${{ runner.os }}
         SR_CACHE_PROVIDER: ${{ inputs.cache-provider }}
         SR_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         SR_UV_STEP_OUTCOME: ${{ steps.setup-uv.outcome }}
@@ -430,6 +431,15 @@ runs:
         SR_CARGO_RESTORE_CACHE_HIT: ${{ steps.cargo-cache-restore.outputs.cache-hit }}
       run: |
         set -euo pipefail
+        # This step runs even if input validation failed.
+        case "${SR_RUNNER_OS:-}" in
+          Linux|Windows|macOS) os="$SR_RUNNER_OS" ;;
+          *) os=unknown ;;
+        esac
+        case "$SR_CACHE_PROVIDER" in
+          github|external) provider="$SR_CACHE_PROVIDER" ;;
+          *) provider=unknown ;;
+        esac
         cache_outcome() {
           local step_outcome="$1"
           local cache_hit="$2"
@@ -437,7 +447,8 @@ runs:
             success)
               case "$cache_hit" in
                 true) printf 'hit' ;;
-                false|'') printf 'miss' ;;
+                false) printf 'miss' ;;
+                '') printf '%s' "$3" ;;
                 *) printf 'error' ;;
               esac
               ;;
@@ -446,7 +457,10 @@ runs:
           esac
         }
 
-        if [[ "$SR_CACHE_PROVIDER" == 'external' ]]; then
+        if [[ "$provider" == unknown ]]; then
+          cargo_outcome=error
+          uv_outcome=error
+        elif [[ "$provider" == external ]]; then
           cargo_outcome='disabled'
           uv_outcome='disabled'
         else
@@ -465,20 +479,21 @@ runs:
             cargo_step_outcome="$SR_CARGO_STEP_OUTCOME"
             cargo_cache_hit="$SR_CARGO_CACHE_HIT"
           fi
-          cargo_outcome="$(cache_outcome "$cargo_step_outcome" "$cargo_cache_hit")"
+          cargo_outcome="$(cache_outcome "$cargo_step_outcome" "$cargo_cache_hit" miss)"
           if [[ "$SR_RUNNER_ENVIRONMENT" == 'github-hosted' ]]; then
-            uv_outcome="$(cache_outcome "$SR_UV_STEP_OUTCOME" "$SR_UV_CACHE_HIT")"
+            uv_outcome="$(cache_outcome "$SR_UV_STEP_OUTCOME" "$SR_UV_CACHE_HIT" unavailable)"
           else
             uv_outcome='disabled'
           fi
         fi
 
-        printf '::notice title=setup-rust cache::provider=%s cargo=%s uv=%s\n' \
-          "$SR_CACHE_PROVIDER" "$cargo_outcome" "$uv_outcome"
+        printf '::notice title=setup-rust cache::os=%s provider=%s cargo=%s uv=%s\n' \
+          "$os" "$provider" "$cargo_outcome" "$uv_outcome"
         if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
           printf '%s\n' \
             '### setup-rust cache' \
-            "- provider: $SR_CACHE_PROVIDER" \
+            "- OS: $os" \
+            "- provider: $provider" \
             "- cargo archive: $cargo_outcome" \
             "- uv archive: $uv_outcome" >> "$GITHUB_STEP_SUMMARY"
         fi

@@ -10,6 +10,8 @@
   with LLVM's MinGW toolchain.
 - [CmdMox user's guide](cmd-mox-users-guide.md): mock and inspect external
   commands in Python tests.
+- [CmdMox migration guide](cmd-mox-v0-3-0-migration-guide.md) and
+  [adoption evidence](postmortems/cmd-mox-v0-3-0-beta1-adoption.md).
 - [Python import-path helpers](syspath-hack-users-guide.md): configure module
   search paths and discover repository roots.
 

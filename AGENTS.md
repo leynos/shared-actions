@@ -277,6 +277,9 @@ directory:
 
 Additional docs:
 
+* [CmdMox migration guide](docs/cmd-mox-v0-3-0-migration-guide.md) — use the
+  public fixture and controller APIs for command doubles.
+
 * [Scripting Standards](docs/scripting-standards.md) - Guidance for writing
   robust scripts used by actions
 

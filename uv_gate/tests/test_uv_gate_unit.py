@@ -686,7 +686,7 @@ def test_clean_environment_drops_lody_spelt_another_way(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("script", "said"),
+    "case",
     [
         ("exec /bin/sleep 30", "did not answer"),
         ("exit 128", "exited with status 128"),
@@ -697,10 +697,10 @@ def test_an_unreadable_git_setting_is_reported_and_passed_over(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    script: str,
-    said: str,
+    case: tuple[str, str],
 ) -> None:
     """A query that hangs or fails is stopped and named, and stops nothing else."""
+    script, said = case
     fake = tmp_path / "git"
     fake.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
     fake.chmod(0o755)

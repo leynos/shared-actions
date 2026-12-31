@@ -13,6 +13,8 @@ from stage_common.output import (
     write_github_output,
 )
 
+from composite_fragments import parse_outputs
+
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
@@ -91,13 +93,20 @@ class TestWriteGithubOutput:
         contents = output_file.read_text(encoding="utf-8")
         assert "key=value" in contents
 
-    def test_escapes_special_characters(self, tmp_path: Path) -> None:
-        """Special characters are escaped."""
+    def test_round_trips_special_characters(self, tmp_path: Path) -> None:
+        """Keep literal percentages and embedded delimiters in adjacent records."""
         output_file = tmp_path / "output"
-        write_github_output(output_file, {"key": "line1\nline2"})
-
-        contents = output_file.read_text(encoding="utf-8")
-        assert "key=line1%0Aline2" in contents
+        values = {
+            "key": "line1%0A\r\nline2",
+            "files": ["file", "gh_FILES", "last"],
+            "next": "100%",
+        }
+        write_github_output(output_file, values)
+        assert parse_outputs(output_file.read_text(encoding="utf-8").splitlines()) == {
+            "key": "line1%0A\nline2",
+            "files": "file\ngh_FILES\nlast",
+            "next": "100%",
+        }
 
     def test_normalizes_windows_paths(self, tmp_path: Path) -> None:
         """Windows paths are normalized when flag is set."""

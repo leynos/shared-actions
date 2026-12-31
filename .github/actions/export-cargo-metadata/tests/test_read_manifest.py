@@ -362,3 +362,13 @@ def test_late_error_leaves_runner_files_untouched(
     assert error.value.code == 1
     for path in files:
         assert path.read_text(encoding="utf-8") == "prior=kept\n"
+
+
+def test_annotation_components(capsys: pytest.CaptureFixture[str]) -> None:
+    """Escape properties independently from the message and command syntax."""
+    path = Path(r"C:\source,a%0A")
+    read_manifest_mod._emit_error("field,a:b", "a,b:c%0A\r\nnext", path=path)
+    assert capsys.readouterr().out == (
+        r"::error file=C%3A\source%2Ca%250A,line=1,title=field%2Ca%3Ab"
+        "::a,b:c%250A%0D%0Anext\n"
+    )

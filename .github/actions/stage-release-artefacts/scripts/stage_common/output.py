@@ -9,7 +9,7 @@ write the prepared mapping with :func:`write_github_output`.
 Key behaviours:
 - Reserved output names are guarded by :func:`validate_no_reserved_key_collisions`.
 - Paths are serialized with ``Path.as_posix()`` for cross-platform stability.
-- Scalar values are escaped according to GitHub Actions output-file rules.
+- Scalar values preserve literal text and normalise line endings to LF.
 - List values are emitted with heredoc syntax so staged file lists remain
   readable and unambiguous.
 
@@ -30,6 +30,8 @@ from __future__ import annotations
 import dataclasses
 import json
 import typing as typ
+
+from actions_common import file_record
 
 from .errors import StageError
 
@@ -138,19 +140,16 @@ def validate_no_reserved_key_collisions(outputs: dict[str, Path]) -> None:
 
 def _format_list_output(key: str, values: list[str]) -> str:
     """Format a list value for GitHub Actions output using heredoc syntax."""
-    delimiter = f"gh_{key.upper()}"
-    content = "\n".join(values)
-    return f"{key}<<{delimiter}\n{content}\n{delimiter}\n"
+    return file_record(key, "\n".join(values), delimiter=f"gh_{key.upper()}")
 
 
 def _format_scalar_output(
     key: str, value: str, *, normalize_windows_paths: bool
 ) -> str:
-    """Format a scalar value for GitHub Actions output with escaping."""
+    """Format a scalar value for GitHub Actions output without command escaping."""
     if normalize_windows_paths:
         value = value.replace("\\", "/")
-    escaped = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    return f"{key}={escaped}\n"
+    return file_record(key, value)
 
 
 def write_github_output(

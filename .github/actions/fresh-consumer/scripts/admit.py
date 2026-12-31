@@ -13,6 +13,11 @@ import fc_admission
 from fc_check import Runtime
 from fc_model import FreshConsumerError
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+
+from workflow_scripts.github_commands import escape_data
+
 
 def main() -> int:
     """Compare the report with the archives about to be published.
@@ -44,7 +49,7 @@ def main() -> int:
     except (FreshConsumerError, OSError, KeyError, TypeError, ValueError) as error:
         problems = [f"the evidence cannot be read: {error}"]
     for problem in problems:
-        print(f"::error title=fresh-consumer-admit::{problem}".replace("\n", "%0A"))
+        print(f"::error title=fresh-consumer-admit::{escape_data(str(problem))}")
     if not problems:
         print("The report covers these exact archives.")
     return 1 if problems else 0

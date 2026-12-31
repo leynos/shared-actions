@@ -10,6 +10,7 @@ from plumbum import local
 from shared_actions_conftest import REQUIRES_UV
 
 from cmd_utils_importer import import_cmd_utils
+from composite_fragments import parse_outputs
 from test_support.plumbum_helpers import run_plumbum_command
 
 if typ.TYPE_CHECKING:
@@ -45,26 +46,10 @@ def base_env(tmp_path: Path) -> dict[str, str]:
 
 def read_outputs(tmp_path: Path) -> dict[str, str]:
     """Return ``GITHUB_OUTPUT`` key/value pairs emitted by the script."""
-    out = {}
     output_file = tmp_path / "out.txt"
     if not output_file.exists():
-        return out
-    lines = output_file.read_text(encoding="utf-8").splitlines()
-    iterator = iter(lines)
-    for line in iterator:
-        if line.endswith("<<__EOF__"):
-            key, _ = line.split("<<", 1)
-            value_lines: list[str] = []
-            for value_line in iterator:
-                if value_line == "__EOF__":
-                    break
-                value_lines.append(value_line)
-            out[key] = "\n".join(value_lines)
-            continue
-        if "=" in line:
-            key, value = line.split("=", 1)
-            out[key] = value
-    return out
+        return {}
+    return parse_outputs(output_file.read_text(encoding="utf-8").splitlines())
 
 
 def test_outputs_use_multiline_format(tmp_path: Path) -> None:

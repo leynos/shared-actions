@@ -34,6 +34,7 @@ from cargo_utils import (
     get_workspace_version,
     read_manifest,
 )
+from workflow_scripts.github_commands import escape_data, escape_property
 
 app = App(config=cyclopts.config.Env("INPUT_", command=False))
 
@@ -101,18 +102,13 @@ def _read_manifest_version(path: Path) -> ManifestVersion:
 
 def _emit_error(title: str, message: str, *, path: Path | None = None) -> None:
     """Print an error in the format expected by GitHub Actions."""
-
-    def _esc(value: str) -> str:
-        """Escape ``%``, CR and LF for a GitHub Actions workflow command."""
-        return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-
     metadata_parts: list[str] = []
     if path is not None:
-        metadata_parts.append(f"file={_esc(_display_path(path))}")
+        metadata_parts.append(f"file={escape_property(_display_path(path))}")
         metadata_parts.append("line=1")
-    metadata_parts.append(f"title={_esc(title)}")
+    metadata_parts.append(f"title={escape_property(title)}")
     metadata = ",".join(metadata_parts)
-    print(f"::error {metadata}::{_esc(message)}")
+    print(f"::error {metadata}::{escape_data(message)}")
 
 
 def _tag_from_ref(prefix: str) -> str:

@@ -4,6 +4,8 @@ All notable changes to the `macos-package` action are documented in this file.
 
 ## [Unreleased]
 
+- Avoid unkeyed uv caches in Rust-only consumer jobs.
+
 - Add an `additional-files` input so callers can install extra payload files,
   such as generated shell completions, at chosen destinations beneath
   `install-prefix`.

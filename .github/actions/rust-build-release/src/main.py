@@ -451,7 +451,12 @@ def _announce_build_mode(decision: _CrossDecision) -> None:
                 "(CROSS_NO_DOCKER=1)"
             )
         else:
-            typer.echo(f"Building with cross ({decision.cross_version})")
+            engine = (
+                "caller-configured"
+                if "CROSS_CONTAINER_ENGINE" in os.environ
+                else decision.container_engine
+            )
+            typer.echo(f"Building with cross ({decision.cross_version}) using {engine}")
         return
 
     if decision.cross_path is None:

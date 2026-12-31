@@ -379,6 +379,7 @@ def test_errors_when_cross_container_start_fails(
 
 @CMD_MOX_UNSUPPORTED
 def test_sets_cross_container_engine_when_docker_available(
+    capsys: pytest.CaptureFixture[str],
     main_module: ModuleType,
     cross_module: ModuleType,
     module_harness: HarnessFactory,
@@ -425,10 +426,12 @@ def test_sets_cross_container_engine_when_docker_available(
     cmd_mox.verify()
 
     assert engines == ["docker"]
+    assert "using docker" in capsys.readouterr().out
 
 
 @CMD_MOX_UNSUPPORTED
 def test_sets_cross_container_engine_when_only_podman_available(
+    capsys: pytest.CaptureFixture[str],
     main_module: ModuleType,
     cross_module: ModuleType,
     module_harness: HarnessFactory,
@@ -475,6 +478,7 @@ def test_sets_cross_container_engine_when_only_podman_available(
     cmd_mox.verify()
 
     assert engines == ["podman"]
+    assert "using podman" in capsys.readouterr().out
     assert os.environ.get("CROSS_CONTAINER_ENGINE") != "podman"
 
 

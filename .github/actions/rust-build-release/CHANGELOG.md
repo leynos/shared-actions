@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Avoid unkeyed uv caches in Rust-only consumer jobs.
+
 ### Added
 
 - Add `cache-provider` and `use-sccache` inputs, forwarded verbatim to the

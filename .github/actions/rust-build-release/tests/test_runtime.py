@@ -172,7 +172,8 @@ def test_podman_without_cap_sys_admin_is_unavailable(
     harness.monkeypatch.setattr(runtime_module, "run_validated", fake_run)
 
     assert runtime_module.runtime_available("podman") is False
-    assert any("CAP_SYS_ADMIN" in msg for msg, err in messages if err)
+    assert any("CAP_SYS_ADMIN" in msg for msg, err in messages if not err)
+    assert all("::warning::" not in msg for msg, _ in messages)
 
 
 def test_podman_with_cap_sys_admin_is_available(

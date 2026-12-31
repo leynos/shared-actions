@@ -144,14 +144,9 @@ def test_cargo_cache_archives_binaries_registry_and_git_index_only() -> None:
 
 def test_external_cache_disables_overlapping_archive_caches() -> None:
     """Make the caller the sole owner of Rust and uv cache paths."""
-    setup_uv = _step("Setup uv")
     cargo_cache = _step("Cache cargo artefacts")
     python_cache = _step("Cache Python deps")
 
-    assert setup_uv["with"]["enable-cache"] == (
-        "${{ inputs.cache-provider == 'github' && "
-        "runner.environment == 'github-hosted' }}"
-    )
     assert cargo_cache["if"] == (
         "inputs.cache-provider == 'github' && "
         "(steps.detect.outputs.lang == 'rust' || steps.detect.outputs.lang == 'mixed')"

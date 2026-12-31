@@ -13,6 +13,8 @@
   successful push to `refs/heads/main`. Regression tests evaluate the shipped
   conditions through the composite fragment harness against a recording sink.
 
+- Avoid unkeyed uv caches in Rust-only consumer jobs.
+
 - Fix the `coverage-command` shutdown (issue 738). The wrapper now adopts
   orphaned descendants as a child subreaper on Linux, so a worker that starts
   its own session cannot escape. After SIGTERM every process gets the grace

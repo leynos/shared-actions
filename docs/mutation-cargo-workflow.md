@@ -7,6 +7,11 @@ dispatch runs mutate everything, fanned out across shards. Surviving mutants
 are reported in the job summary and as artefacts. The workflow never gates pull
 requests.
 
+For tests that depend on older system libraries, set `use-ubuntu-2404: true`
+under the caller job's `with` key. Detection, mutation and reporting then all
+use the GitHub-hosted Ubuntu 24.04 image. Omit the input to follow
+`ubuntu-latest`.
+
 ## Behaviour
 
 - **Scheduled runs** scan commits reachable from `base-ref` within
@@ -95,6 +100,7 @@ jobs:
 | `rustflags`             | (empty)                   | Nonempty literal Cargo-child `RUSTFLAGS` replacement; removes inherited `CARGO_ENCODED_RUSTFLAGS`. Empty preserves both.                                                                                                |
 | `allow-no-mutants`      | `false`                   | Accept a run that enumerated no mutants; left false, an empty run fails.                                                                                                                                                |
 | `setup-commands`        | (empty)                   | Shell commands run before cargo-mutants in each mutants job (e.g. `sudo apt-get install -y mold` when the repo's `.cargo/config.toml` selects that linker).                                                             |
+| `use-ubuntu-2404`       | `false`                   | Pin all jobs to Ubuntu 24.04.                                                                                                                                                                                           |
 | `install-mold`          | `false`                   | `"true"` installs the pinned mold linker through `setup-rust` on Linux runners, for repos whose `.cargo/config.toml` selects it. Sets no linker flag.                                                                   |
 | `install-mdtablefix`    | `false`                   | `"true"` installs the pinned mdtablefix binary before caller setup commands, using the shared trusted installer.                                                                                                        |
 | `mdtablefix-version`    | `0.6.1`                   | Exact mdtablefix release to install when `install-mdtablefix` is `"true"`.                                                                                                                                              |

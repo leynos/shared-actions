@@ -432,14 +432,12 @@ _LANE_CONTAINER_ENV: typ.Final[dict[str, str]] = {
     "RUSTUP_PERMIT_COPY_RENAME": "1",
 }
 
-#: The platforms act may be given an image for: the Linux labels this
-#: repository's fixtures run on. Taken from the shared vocabulary in
-#: `_workflow_reading` rather than written out, because the two lists are
-#: the same list -- a fixture moved to a label missing here is a fixture
-#: that runs nowhere and still passes.
+#: The mutation workflow may pin Ubuntu 24.04. The act fixtures exercise
+#: workflow steps only. Image-specific library checks run on GitHub.
 _LINUX_PLATFORMS: typ.Final[frozenset[str]] = reading.RECOGNIZED_LINUX_LABELS | {
-    reading.UBICLOUD_LINUX
+    "ubuntu-24.04"
 }
+
 
 #: A whole-string `${{ matrix.<key> }}` reference, with the key captured.
 _MATRIX_BINDING: typ.Final[re.Pattern[str]] = re.compile(

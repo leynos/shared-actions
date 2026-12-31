@@ -34,6 +34,10 @@ import pytest
 
 from . import _workflow_reading as reading
 
+_CARGO_IMAGE: typ.Final[str] = (
+    "${{ inputs.use-ubuntu-2404 && 'ubuntu-24.04' || 'ubuntu-latest' }}"
+)
+
 #: The sanctioned fork fallback, parsed rather than string-compared so
 #: that each part can be asserted on its own.
 #:
@@ -79,6 +83,8 @@ def _fork_arms(runs_on: str) -> tuple[str, str] | None:
 
 def _expand(value: str) -> set[str]:
     """Return every label a single `runs-on` value can resolve to."""
+    if value == _CARGO_IMAGE:
+        return {"ubuntu-24.04", reading.HOSTED_LINUX}
     if arms := _fork_arms(value):
         return set(arms)
     return {value}
@@ -205,6 +211,19 @@ class TestRunnerLabelRecognition:
         )
 
 
+def test_cargo_image_pin_is_opt_in() -> None:
+    """Preserve the rolling image unless the caller requests Ubuntu 24.04."""
+    workflow = "mutation-cargo.yml"
+    triggers = reading.workflow_document_on(reading.load_workflow(workflow))
+    assert isinstance(triggers, dict)
+    pin = triggers["workflow_call"]["inputs"]["use-ubuntu-2404"]
+    assert pin["type"] == "boolean"
+    assert pin["default"] is False
+    assert not pin.get("required", False)
+    for job_id, job in reading.jobs(workflow):
+        assert job["runs-on"] == _CARGO_IMAGE, job_id
+
+
 class TestLinuxPlacementRule:
     """The three shapes a Linux lane's triggers permit, and which applies."""
 
@@ -238,10 +257,15 @@ class TestLinuxPlacementRule:
             )
             return
         if (workflow, job_id) in reading.HOSTED_LINUX_EXEMPTIONS:
-            assert values == {reading.HOSTED_LINUX}, (
+            expected = (
+                _CARGO_IMAGE
+                if workflow == "mutation-cargo.yml"
+                else reading.HOSTED_LINUX
+            )
+            assert values == {expected}, (
                 f"{identifier} is exempt from the Ubicloud "
                 f"rule but declares {sorted(values)}; remove the exemption or "
-                f"restore {reading.HOSTED_LINUX!r}"
+                f"restore {expected!r}"
             )
             return
         if (

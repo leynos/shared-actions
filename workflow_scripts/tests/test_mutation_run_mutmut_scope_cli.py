@@ -64,7 +64,7 @@ class TestScopeEntry:
         assert "mutmut==None" not in recorded, (
             "every mutmut sub-invocation should pin the requested version"
         )
-        assert recorded.count("mutmut==3.6.0") >= 2, (
+        assert recorded.count("mutmut==3.10.0") >= 2, (
             "both the run and results invocations should pin the version"
         )
         for token in ("results", "--all", "true"):
@@ -92,7 +92,7 @@ class TestScopeEntry:
         assert command_line.startswith('mutation_mutmut_command=["uv"'), (
             "the command diagnostic should name uv under its exact key"
         )
-        assert "mutmut==3.6.0" in command_line, (
+        assert "mutmut==3.10.0" in command_line, (
             "the command diagnostic should record the pinned version"
         )
         assert "mutation_mutmut_exit_code=0" in out, (

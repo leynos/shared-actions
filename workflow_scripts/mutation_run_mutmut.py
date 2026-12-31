@@ -11,7 +11,7 @@ the caller's uv-managed project, optionally scoped to recently changed
 files, then parses ``mutmut results --all true`` into outcome counts and
 a survivors table appended to ``GITHUB_STEP_SUMMARY``.
 
-Behavioural notes (validated empirically against mutmut 3.6.0)
+Behavioural notes (validated empirically against mutmut 3.6.0 and 3.10.0)
 ---------------------------------------------------------------
 - ``mutmut run`` exits 0 even when mutants survive, so no exit-code
   masking is needed; a failing baseline exits non-zero and fails the
@@ -38,7 +38,7 @@ Environment Variables
 INPUT_FILES : str, optional
     Space-separated changed Python files; empty means a full run.
 INPUT_MUTMUT_VERSION : str, optional
-    mutmut version to inject via ``uv run --with``. Default: ``3.6.0``.
+    mutmut version to inject via ``uv run --with``. Default: ``3.10.0``.
 INPUT_MODULE_PREFIX_STRIP : str, optional
     Path prefix stripped before module translation. Default: ``src/``.
 INPUT_EXTRA_ARGS : str, optional
@@ -79,8 +79,10 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
 if __package__:
+    from .mutation_seed_tree import seed_tree
     from .output import emit, fail
 else:
+    from mutation_seed_tree import seed_tree  # type: ignore[import-not-found,no-redef]
     from output import emit, fail  # type: ignore[import-not-found,no-redef]
 
 app = App()
@@ -471,6 +473,23 @@ def _run_mutation_process(command: list[str], env: dict[str, str]) -> int:
     return local["env"][arguments] & RETCODE(FG=True)  # pragma: no mutate
 
 
+def _mutants_dir(project_root: Path) -> str:
+    """Return the configured sandbox directory, ``mutants`` by default."""
+    try:
+        configured = _load_mutmut_settings(project_root).get("mutants_dir")
+    except (configparser.Error, OSError, TypeError, ValueError):
+        # mutmut reports the configuration error itself when it starts.
+        return "mutants"
+    return configured if isinstance(configured, str) and configured else "mutants"
+
+
+def _seed_sandbox(project_root: Path) -> None:
+    """Give mutmut's sandbox every tracked file before mutmut starts."""
+    mutants_dir = _mutants_dir(project_root)
+    seeded = seed_tree(project_root, project_root / mutants_dir, mutants_dir)
+    emit("mutation_mutmut_seeded_files", seeded)
+
+
 def _run_mutation_testing(
     globs: list[str],
     mutmut_version: str,
@@ -554,7 +573,7 @@ def main(
     files: typ.Annotated[str, Parameter(env_var="INPUT_FILES")] = "",
     mutmut_version: typ.Annotated[
         str, Parameter(env_var="INPUT_MUTMUT_VERSION")
-    ] = "3.6.0",
+    ] = "3.10.0",
     module_prefix_strip: typ.Annotated[
         str, Parameter(env_var="INPUT_MODULE_PREFIX_STRIP")
     ] = "src/",
@@ -606,6 +625,7 @@ def main(
             _write_no_source_summary(summary_env)
             return
 
+    _seed_sandbox(Path.cwd())
     _run_mutation_testing(globs, mutmut_version, extra_args)
     _publish_results(mutmut_version, results_file, summary_env)
 

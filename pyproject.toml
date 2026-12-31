@@ -269,6 +269,7 @@ names = [
 "lines_from_detail" = "The Cobertura parser calls this nested line-counter helper."
 "request_graphql" = "The Dependabot script selects package-relative or direct-script GraphQL imports at runtime."
 "with_env" = "The cross-build command wrapper delegates environment binding through this method."
+seed_tree = "SandboxMaterializer.materialize calls it; the import is conditional so it resolves from the workflow's script and from the package"
 [build-system]
 requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"

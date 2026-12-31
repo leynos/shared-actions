@@ -8,6 +8,7 @@ import sys
 import typing as typ
 
 import pytest
+from plumbum import local
 
 from test_support.cyclopts_app_support import _invoke_cyclopts_successfully
 from workflow_scripts import mutation_run_mutmut as run_mutmut
@@ -112,6 +113,39 @@ def test_real_mutmut_scopes_source_change_to_configured_module(
     assert os.environ["INPUT_FILES"] == "src/pkg/calc.py", (
         "the caller's environment should remain unchanged after the real run"
     )
+
+
+def _sandbox_mutants(project: MutmutProject) -> list[str]:
+    """Run mutmut once and return the names of the mutants it generated."""
+    return sorted(_mutant_names(project.results_path))
+
+
+def test_real_mutmut_baseline_sees_every_tracked_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seeding supplies a root file the tests read and costs no mutants.
+
+    mutmut skips a sandbox copy newer than its source, so a seed that lost the
+    modification time would report no mutants at all.
+    """
+    plain = _create_project(tmp_path / "plain", monkeypatch)
+    _run_project(plain, monkeypatch)
+    expected = _sandbox_mutants(plain)
+
+    seeded = _create_project(tmp_path / "seeded", monkeypatch)
+    (seeded.root / "schema.txt").write_text("value\n", encoding="utf-8")
+    with (seeded.root / "tests/test_calc.py").open("a", encoding="utf-8") as tests:
+        tests.write(
+            "\nfrom pathlib import Path\n\n"
+            "def test_reads_a_root_file() -> None:\n"
+            "    assert Path('schema.txt').read_text() == 'value\\n'\n"
+        )
+    local["git"]["-C", str(seeded.root), "init", "--quiet"]()
+    local["git"]["-C", str(seeded.root), "add", "schema.txt", "src", "tests"]()
+    _run_project(seeded, monkeypatch)
+
+    assert expected, "the unseeded project should produce mutants"
+    assert _sandbox_mutants(seeded) == expected
 
 
 def test_real_mutmut_skips_excluded_only_change(

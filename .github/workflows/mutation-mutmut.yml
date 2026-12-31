@@ -28,7 +28,7 @@ on:
           mutmut version injected via `uv run --with`. The default is
           the version the results parser was validated against.
         type: string
-        default: "3.6.0"
+        default: "3.10.0"
       module-prefix-strip:
         description: >-
           Path prefix stripped from changed files before module-glob

@@ -212,19 +212,16 @@ jobs:
 
 - The `mutmut-version` default is pinned because the results output and
   configuration surface change between releases (3.6 renamed `paths_to_mutate`
-  to `source_paths` and dropped file-path run arguments). Override only
-  alongside a parser check.
-- mutmut runs the suite inside a `mutants/` working copy that contains
-  only `tests/`, `test/`, `pyproject.toml`, `setup.cfg`, root `test*.py`, and
-  whatever `[tool.mutmut] also_copy` lists. Tests that read other repo-root
-  paths fail the baseline there — notably a workflow contract test reading
-  `.github/workflows/`. Guard such tests with a module-level
-  `pytest.mark.skipif(not <path>.exists(), ...)`, exclude them from mutmut's
-  test selection, or add the paths to `also_copy`. With `preflight: true`, also
-  declare each such path in `sandbox_paths`; the preflight then fails the job
-  naming the path and the `also_copy` entry it needs, rather than leaving the
-  baseline to discover it. (Observed live on the estate's first scheduled
-  polythene run.)
+  to `source_paths` and dropped file-path run arguments; releases before 3.8
+  fail their baseline under pytest 9.2). Override only alongside a parser check.
+- mutmut runs the suite inside a `mutants/` working copy. mutmut itself copies
+  only `source_paths`, `also_copy` and a few root files there, so the workflow
+  first copies every file git tracks, keeping modification times and executable
+  bits. A test that reads a tracked file needs no `also_copy` entry. Untracked
+  files, such as build output, are still absent unless `also_copy` names them.
+  A relative link that stays inside the tree is recreated as a link; any other
+  link, and every linked Python file, is copied by content. Submodules are
+  copied when the checkout has them.
 - "No tests" survivors mean mutmut found no covering test for the
   function; they are coverage gaps rather than assertion gaps.
 - Some survivors are equivalent mutants; triage before turning the

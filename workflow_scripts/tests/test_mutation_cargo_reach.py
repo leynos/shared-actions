@@ -46,6 +46,7 @@ def _workspace(tmp_path: Path, listing: list[dict[str, str]]) -> Path:
     cargo.write_text(
         "#!/bin/sh\n"
         'case "$*" in\n'
+        "  *--list*--file*|*--file*--list*|*--list*--shard*) exit 64 ;;\n"
         f'  *--list*) cat "{bin_dir}/listing.json" ;;\n'
         "  *) mkdir -p mutants.out && echo '[]' > mutants.out/mutants.json ;;\n"
         "esac\n",

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import shutil
 import typing as typ
+from pathlib import PurePosixPath
 
 from plumbum import local
 
@@ -78,14 +79,21 @@ def seed_tree(root: Path, destination: Path, mutants_dir: str = "mutants") -> in
     for name in tracked_files(root):
         source = root / name
         target = destination / name
-        if name.split("/", 1)[0] == mutants_dir:
+        if PurePosixPath(name).is_relative_to(mutants_dir):
             continue
-        if target.is_symlink() or target.exists() or not source.is_file():
+        if target.is_symlink() or target.exists():
+            continue
+        keep = source.is_symlink() and _keeps_link(root, source)
+        # A submodule that is not checked out is a directory with nothing to copy.
+        if not (source.is_file() or (source.is_symlink() and source.is_dir())):
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        follow = not (source.is_symlink() and _keeps_link(root, source))
-        # A link that leaves the tree is copied by content: ``is_file`` above
-        # has already established that it resolves to a file.
-        shutil.copy2(source, target, follow_symlinks=follow)
+        if keep:
+            shutil.copy2(source, target, follow_symlinks=False)
+        elif source.is_dir():
+            # A link to a directory outside the tree is copied by content.
+            shutil.copytree(source, target)
+        else:
+            shutil.copy2(source, target)
         written += 1
     return written

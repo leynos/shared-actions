@@ -202,3 +202,15 @@ def test_an_empty_selection_that_points_at_the_filters_is_not_expected(
         meta.write_text(json.dumps({"exit_code_by_key": keys}), encoding="utf-8")
 
     assert not run_mutmut._holds_nothing_to_mutate(tmp_path, ["src/pkg/mod.py"])
+
+
+def test_metadata_left_by_an_earlier_run_is_not_evidence(tmp_path: Path) -> None:
+    """A stale sandbox cannot make a wrong filter look expected."""
+    meta = tmp_path / "src/pkg/mod.py.meta"
+    meta.parent.mkdir(parents=True)
+    meta.write_text(json.dumps({"exit_code_by_key": {"a": 0}}), encoding="utf-8")
+    os.utime(meta, (1_000_000_000, 1_000_000_000))
+
+    assert not run_mutmut._holds_nothing_to_mutate(
+        tmp_path, ["src/pkg/mod.py"], 2_000_000_000.0
+    )

@@ -10,6 +10,8 @@ import pytest
 from plumbum import local
 
 from workflow_scripts.mutation_seed_tree import seed_tree, tracked_files
+from workflow_scripts.mutationpreflight.copy_set import CopyContract
+from workflow_scripts.mutationpreflight.sandbox_files import SandboxMaterializer
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -33,9 +35,12 @@ def _checkout(tmp_path: Path) -> Path:
     (root / "inside-link").symlink_to("docs/guide.md")
     (root / "outside-link").symlink_to(tmp_path / "outside.txt")
     (root / "untracked.txt").write_text("untracked\n", encoding="utf-8")
+    (root / "docs-link").symlink_to("docs", target_is_directory=True)
     git = local["git"]["-C", str(root)]
     git["init", "--quiet"]()
-    git["add", "docs", "mutants", "run.sh", "inside-link", "outside-link"]()
+    git[
+        "add", "docs", "mutants", "run.sh", "inside-link", "outside-link", "docs-link"
+    ]()
     return root
 
 
@@ -60,6 +65,8 @@ def test_only_links_inside_the_tree_are_recreated(tmp_path: Path) -> None:
     seed_tree(root, sandbox)
 
     assert (sandbox / "inside-link").is_symlink()
+    assert (sandbox / "docs-link").is_symlink()
+    assert (sandbox / "docs-link/guide.md").is_file()
     assert not (sandbox / "outside-link").is_symlink()
     assert (sandbox / "outside-link").read_text(encoding="utf-8") == "outside\n"
 
@@ -84,3 +91,17 @@ def test_a_directory_outside_git_seeds_nothing(tmp_path: Path) -> None:
 
     assert tracked_files(tmp_path) == []
     assert seed_tree(tmp_path, tmp_path / "mutants") == 0
+
+
+def test_the_preflight_sandbox_holds_the_tracked_tree(tmp_path: Path) -> None:
+    """The materializer seeds beyond the copy contract, and only tracked files."""
+    root = _checkout(tmp_path)
+
+    sandbox, problems = SandboxMaterializer().materialize(
+        root, CopyContract(paths=(), globs=())
+    )
+
+    assert sandbox is not None, problems
+    assert (sandbox / "docs/guide.md").is_file()
+    assert not (sandbox / "untracked.txt").exists()
+    assert SandboxMaterializer().discard(sandbox) is None

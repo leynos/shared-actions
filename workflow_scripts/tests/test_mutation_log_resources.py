@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -22,8 +23,8 @@ def test_samples_while_the_command_runs_and_keeps_its_exit_code() -> None:
 
     assert status == 7
     assert out.count("resources: ") >= 3, out
-    assert "memory_available=" in out, out
-    assert "disk_free=" in out, out
+    assert re.search(r"memory_available=\d+MiB", out), out
+    assert re.search(r"disk_free=\d+MiB", out), out
 
 
 def test_returns_without_waiting_out_the_interval() -> None:

@@ -561,17 +561,23 @@ def _run_mutation_testing(
     return True
 
 
-def _holds_nothing_to_mutate(mutants_dir: Path, files: list[str]) -> bool:
+def _holds_nothing_to_mutate(
+    mutants_dir: Path, files: list[str], since: float = 0.0
+) -> bool:
     """Say whether an empty selection of *files* is expected.
 
     mutmut writes a ``.meta`` file for every source it walks. Each changed
     file must have been walked, and the tree must have mutants somewhere,
-    or the filters are wrong.
+    or the filters are wrong. Metadata older than *since* is left over from an
+    earlier run and says nothing about this one.
     """
-    walked = all((mutants_dir / f"{name}.meta").is_file() for name in files)
+    fresh = {
+        meta for meta in mutants_dir.rglob("*.py.meta") if meta.stat().st_mtime >= since
+    }
+    walked = all(mutants_dir / f"{name}.meta" in fresh for name in files)
     return walked and any(
         json.loads(meta.read_text(encoding="utf-8")).get("exit_code_by_key")
-        for meta in mutants_dir.rglob("*.py.meta")
+        for meta in fresh
     )
 
 
@@ -675,12 +681,14 @@ def main(
         if globs
         else []
     )
+    # A second's grace for file systems that round modification times down.
+    started = time.time() - 1
     ran = _run_mutation_testing(
         globs,
         mutmut_version,
         extra_args,
         nothing_expected=lambda: _holds_nothing_to_mutate(
-            project_root / _mutants_dir(project_root), changed
+            project_root / _mutants_dir(project_root), changed, started
         ),
     )
     if not ran:

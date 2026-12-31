@@ -91,6 +91,26 @@ class TestResolveSnapshot:
             "trust-anchor": "pinned",
         }
 
+    def test_default_snapshot_matches_the_published_release(
+        self, tmp_path: Path
+    ) -> None:
+        """Check the complete record against Whitaker v0.2.12 release evidence."""
+        # leynos/whitaker v0.2.12 installer/clippy-snapshot.toml and the
+        # bundle asset digest from /repos/leynos/whitaker/releases/tags/v0.2.12.
+        record = _resolve(tmp_path, "0.2.12", MANIFEST.read_text(encoding="utf-8"))
+        assert record == {
+            "status": "install",
+            "bundle-asset": BUNDLE,
+            "sidecar-asset": f"{BUNDLE}.sha256",
+            "commit": COMMIT,
+            "dylint-version": "6.3.0",
+            "toolchain": "nightly-2026-05-28",
+            "expected-sha": (
+                "592e00baf4a06469d7066f84f884bd58671cf2da3dbbcd4356c59f8f8187d7ee"
+            ),
+            "trust-anchor": "pinned",
+        }
+
     def test_each_version_resolves_to_the_digest_pinned_for_it(
         self, tmp_path: Path
     ) -> None:

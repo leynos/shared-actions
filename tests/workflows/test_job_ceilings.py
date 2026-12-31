@@ -101,6 +101,7 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("test-install-tool.yml", "refuses-an-unpinned-version"): "assertion",
     ("test-install-tool.yml", "refuses-an-unsupported-target"): "assertion",
     ("test-install-whitaker.yml", "install-whitaker"): "install",
+    ("test-install-whitaker.yml", "install-whitaker-default"): "install",
     ("test-install-whitaker.yml", "install-whitaker-windows"): "install",
     ("test-install-whitaker.yml", "install-whitaker-failure"): "assertion",
     # Each installs the action and builds or reuses a Dylint driver; the cold

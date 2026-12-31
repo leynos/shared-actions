@@ -1,19 +1,33 @@
-"""The GraphQL documents the Dependabot auto-merge helper sends.
-
-Kept together and apart from the decision flow, so the shape GitHub is
-asked for can be read in one place. The commit connection itself lives in
-:mod:`dependabot_commit_audit`, whose adapter is the only code that
-reads the response back.
-"""
+"""GraphQL documents shared by the snapshot and commit pagination reads."""
 
 from __future__ import annotations
 
-if __package__:
-    from .dependabot_commit_audit import COMMITS_FRAGMENT
-else:
-    from dependabot_commit_audit import (  # type: ignore[import-not-found,no-redef]
-        COMMITS_FRAGMENT,
-    )
+#: The commit connection, shared by the first query and the paging one so
+#: the two cannot describe different shapes. ``totalCount`` on ``authors``
+#: is what makes a truncated credit list visible.
+COMMITS_FRAGMENT = """
+      commits(first: $commitPageSize, after: $commitCursor) {
+        totalCount
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+        nodes {
+          commit {
+            oid
+            authors(first: $authorPageSize) {
+              totalCount
+              nodes {
+                user {
+                  login
+                }
+              }
+            }
+          }
+        }
+      }
+"""
+
 
 PULL_REQUEST_QUERY = (
     """

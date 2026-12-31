@@ -90,6 +90,7 @@ DOCTEST_PATHS ?= bool_utils.py cargo_utils.py cmd_utils.py composite_fragments.p
 	tests/workflows/workflow_yaml.py \
 	uv_gate/uv_gate.py \
 	workflow_scripts/dependabot_commit_audit.py \
+	workflow_scripts/dependabot_commit_page.py \
 	workflow_scripts/dependabot_decision.py \
 	workflow_scripts/dependabot_metrics.py
 

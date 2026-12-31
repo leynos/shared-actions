@@ -17,6 +17,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from workflow_scripts import dependabot_commit_audit
+from workflow_scripts.dependabot_decision import PullRequestContext, judge
 
 _LOGINS = st.sampled_from([DEPENDABOT, "dependabot", MAINTAINER, "renovate[bot]", ""])
 
@@ -182,3 +183,18 @@ class TestTheRuleHoldsOverArbitraryBranches:
         assert dependabot_commit_audit.foreign_commits(records) == (), (
             f"a branch written only by Dependabot must pass: {records}"
         )
+
+
+def test_withdrawal_requires_no_transport_identifiers() -> None:
+    """A rule can require withdrawal before the adapter binds a node ID."""
+    branch = PullRequestContext(
+        number=1,
+        owner="acme",
+        repo="example",
+        author="dependabot[bot]",
+        is_draft=False,
+        labels=(),
+        auto_merge_enabled=True,
+        foreign_commits=(dependabot_commit_audit.ForeignCommit("abc", "maintainer"),),
+    )
+    assert judge(branch, None).withdraw is True

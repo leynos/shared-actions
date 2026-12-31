@@ -4631,28 +4631,28 @@ precedes toolchain setup.
 
 `workflow_scripts/dependabot_automerge.py` decides whether a Dependabot pull
 request may merge unattended. Since 2026-09-06 that decision includes who wrote
-each commit on the branch, and the helper is split into seven modules so that
+each commit on the branch, and the helper is split into eight modules so that
 no one of them carries several concerns.
 
 | Module                       | Owns                                              |
 | ---------------------------- | ------------------------------------------------- |
 | `dependabot_automerge.py`    | The run: orchestration, the mutations and the CLI |
 | `dependabot_github.py`       | The GitHub transport boundary: reading and paging |
-| `dependabot_commit_audit.py` | Reading commit authorship, and the rule over it   |
+| `dependabot_commit_audit.py` | Commit authorship policy over records             |
+| `dependabot_commit_page.py`  | Decoding one page of commit authorship            |
 | `dependabot_decision.py`     | The snapshot and the eligibility rules            |
 | `dependabot_report.py`       | The `key=value` lines, notices and warnings       |
-| `dependabot_merge_state.py`  | GitHub merge state and its four classifications   |
+| `dependabot_merge_state.py`  | Classification of branch readiness                |
 | `dependabot_queries.py`      | The GraphQL documents                             |
 
 `dependabot_decision.py` writes nothing and calls nothing: every function is a
 value in and a value out, so a rule can be exercised without a response, a
 runner or a captured stream. `judge` is the one to reach for: it returns both
-the decision and the node ID of any auto-merge request that should be
-withdrawn, as a single `Judgement`, because whether to withdraw is meaningful
-only alongside the decision that declined the branch. Saying the decision out
-loud is `dependabot_report.py`, the only one of the two that imports `output`,
-and every notice and warning lives there, including the one that explains a
-withdrawal.
+the decision and whether to withdraw an armed request, as a single `Judgement`,
+because whether to withdraw is meaningful only alongside the decision that
+declined the branch. Saying the decision out loud is `dependabot_report.py`,
+the only one of the two that imports `output`, and every notice and warning
+lives there, including the one that explains a withdrawal.
 
 The withdrawal path shows the split at its narrowest. `judge` decides and
 executes nothing; `_disable_automerge` executes and decides nothing;
@@ -4661,7 +4661,12 @@ executes nothing; `_disable_automerge` executes and decides nothing;
 
 ### Where the GitHub shape stops
 
-`commit_page` is the only function that knows the GraphQL shape
+`dependabot_github.py` keeps the node ID, audited head and GitHub states on
+`GitHubSnapshot`. It maps those states to readiness facts before classification
+and builds the mutation variables only when the caller acts on a decision. The
+CLI validates the retry settings and injects them into the refresh.
+
+`dependabot_commit_page.py` knows the GraphQL shape
 (`commits.nodes[].commit.authors.nodes[].user.login`). It translates one page
 into `CommitRecord` values, returning None as the explicit unavailable result,
 and everything downstream reads those. Keeping the adapter and the rule apart

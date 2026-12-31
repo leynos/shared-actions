@@ -138,7 +138,7 @@ class TestNormalizeMergeMethod:
     def test_valid_values(self, input_value: str, expected: str) -> None:
         """Valid merge methods are normalized correctly."""
         result = dependabot_automerge._normalize_merge_method(input_value)
-        assert result == expected, f"Expected {expected} for input '{input_value}'"
+        assert result.name == expected, f"Expected {expected} for input '{input_value}'"
 
     def test_invalid_value_raises(self) -> None:
         """Invalid merge methods cause a failure."""

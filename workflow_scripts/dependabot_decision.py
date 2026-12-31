@@ -15,15 +15,10 @@ import enum
 
 if __package__:
     from .dependabot_commit_audit import DEPENDABOT_LOGINS, ForeignCommit
-    from .dependabot_merge_state import MergeableState, MergeStateStatus
 else:
     from dependabot_commit_audit import (  # type: ignore[import-not-found,no-redef]
         DEPENDABOT_LOGINS,
         ForeignCommit,
-    )
-    from dependabot_merge_state import (  # type: ignore[import-not-found,no-redef]
-        MergeableState,
-        MergeStateStatus,
     )
 
 
@@ -45,18 +40,8 @@ class PullRequestContext:
         Whether the pull request is a draft.
     labels : tuple[str, ...]
         Labels currently applied to the pull request.
-    node_id : str or None
-        The GraphQL node ID for mutations. None when created from event data.
-    head_oid : str or None
-        The head commit the audit read, named to every mutation so GitHub
-        refuses to act on a head that moved since. None when created from
-        event data, where no mutation follows.
     auto_merge_enabled : bool
         Whether auto-merge is already enabled on this PR.
-    merge_state_status : MergeStateStatus
-        The PR merge state status (e.g. CLEAN, UNSTABLE), or ``UNKNOWN``.
-    mergeable_state : MergeableState
-        The PR mergeable state (e.g. MERGEABLE, CONFLICTING), or ``UNKNOWN``.
     foreign_commits : tuple[ForeignCommit, ...]
         Commits on the branch that Dependabot did not write.
     commits_readable : bool
@@ -76,11 +61,7 @@ class PullRequestContext:
     author: str
     is_draft: bool
     labels: tuple[str, ...]
-    node_id: str | None = None
-    head_oid: str | None = None
     auto_merge_enabled: bool = False
-    merge_state_status: MergeStateStatus = MergeStateStatus.UNKNOWN
-    mergeable_state: MergeableState = MergeableState.UNKNOWN
     foreign_commits: tuple[ForeignCommit, ...] = ()
     commits_readable: bool = True
     commit_pages_read: int = 0
@@ -132,19 +113,11 @@ class Decision:
 
 
 class MergeMethod(enum.StrEnum):
-    """The merge methods GitHub's auto-merge mutation accepts.
+    """Strategy selected by the caller before transport encoding."""
 
-    The members carry GitHub's own spelling, because the value is sent
-    as the ``mergeMethod`` argument of a GraphQL enum and is not ours to
-    choose. Typing the configuration with this rather than `str` is what
-    makes an un-normalized value impossible to hold: the workflow's
-    input arrives in any case, and only :func:`_normalize_merge_method`
-    turns it into a member.
-    """
-
-    MERGE = "MERGE"
-    REBASE = "REBASE"
-    SQUASH = "SQUASH"
+    MERGE = enum.auto()
+    REBASE = enum.auto()
+    SQUASH = enum.auto()
 
 
 class CommitAuditOutcome(enum.StrEnum):
@@ -182,49 +155,20 @@ class AutomergeConfig:
     dry_run: bool
 
 
-def armed_request_to_withdraw(pr: PullRequestContext) -> str | None:
-    """Return the node of an auto-merge request that must be withdrawn.
-
-    Three things have to hold at once, and each rules out a different
-    case: the branch must carry a commit Dependabot did not write, a
-    request must already be armed, and the pull request's node must be
-    known so a mutation can name it. A branch skipped for any other
-    reason keeps its request, since cancelling there would undo the
-    arming this workflow exists to do.
-
-    The node is returned rather than a flag so the caller has the value
-    the mutation needs, and cannot ask for it a second way.
+def armed_request_to_withdraw(pr: PullRequestContext) -> bool:
+    """Decide whether a foreign commit invalidates an armed request.
 
     Parameters
     ----------
     pr : PullRequestContext
-        The snapshot the decision was taken from.
+        The branch under review.
 
     Returns
     -------
-    str or None
-        The pull request's node id, or None when nothing is to be
-        withdrawn.
-
-    Examples
-    --------
-    >>> armed_request_to_withdraw(
-    ...     PullRequestContext(
-    ...         number=1,
-    ...         owner="acme",
-    ...         repo="example",
-    ...         author="dependabot[bot]",
-    ...         is_draft=False,
-    ...         labels=(),
-    ...     )
-    ... ) is None
-    True
+    bool
+        Whether to request withdrawal, independently of transport identifiers.
     """
-    if not pr.foreign_commits:
-        return None
-    if not pr.auto_merge_enabled:
-        return None
-    return pr.node_id
+    return bool(pr.foreign_commits) and pr.auto_merge_enabled
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -241,13 +185,12 @@ class Judgement:
     ----------
     decision : Decision
         What the rules concluded.
-    withdraw : str or None
-        The node ID of an auto-merge request armed before the branch
-        stopped qualifying, or None when there is nothing to withdraw.
+    withdraw : bool
+        Whether to withdraw an armed request.
     """
 
     decision: Decision
-    withdraw: str | None
+    withdraw: bool
 
 
 def judge(pr: PullRequestContext, required_label: str | None) -> Judgement:
@@ -273,7 +216,7 @@ def judge(pr: PullRequestContext, required_label: str | None) -> Judgement:
     """
     decision = evaluate(pr, required_label)
     if decision.status is DecisionStatus.READY:
-        return Judgement(decision=decision, withdraw=None)
+        return Judgement(decision=decision, withdraw=False)
     return Judgement(decision=decision, withdraw=armed_request_to_withdraw(pr))
 
 

@@ -26,18 +26,18 @@ if typ.TYPE_CHECKING:
         from .dependabot_decision import (
             AutomergeConfig,
             Decision,
-            PullRequestContext,
         )
+        from .dependabot_github import GitHubSnapshot
     else:
         from dependabot_decision import (  # type: ignore[import-not-found,no-redef]
             AutomergeConfig,
             Decision,
-            PullRequestContext,
         )
+        from dependabot_github import GitHubSnapshot
 
 
 def emit_decision(
-    pr: PullRequestContext,
+    pr: GitHubSnapshot,
     decision: Decision,
     *,
     config: AutomergeConfig,
@@ -56,7 +56,7 @@ def emit_decision(
 
     Parameters
     ----------
-    pr : PullRequestContext
+    pr : GitHubSnapshot
         The pull request the decision is about, and the audit read from
         it.
     decision : Decision
@@ -88,7 +88,7 @@ def emit_decision(
         status = decision.status
     emit("automerge_status", status.value)
     emit("automerge_reason", reason)
-    emit("automerge_merge_method", config.merge_method.value)
+    emit("automerge_merge_method", config.merge_method.name)
     emit("automerge_required_label", config.required_label or "")
     emit("automerge_repository", f"{pr.owner}/{pr.repo}")
     emit("automerge_pr_number", pr.number)
@@ -115,7 +115,7 @@ def emit_decision(
         )
 
 
-def emit_withdrawal_notice(pr: PullRequestContext) -> None:
+def emit_withdrawal_notice(pr: GitHubSnapshot) -> None:
     """Say that an armed auto-merge request was withdrawn, and why.
 
     Presentation, so it lives here rather than beside the mutation that
@@ -126,7 +126,7 @@ def emit_withdrawal_notice(pr: PullRequestContext) -> None:
 
     Parameters
     ----------
-    pr : PullRequestContext
+    pr : GitHubSnapshot
         The pull request whose request was withdrawn.
     """
     print(
@@ -138,7 +138,7 @@ def emit_withdrawal_notice(pr: PullRequestContext) -> None:
     )
 
 
-def _announce_foreign_commits(pr: PullRequestContext) -> None:
+def _announce_foreign_commits(pr: GitHubSnapshot) -> None:
     """Name the commits that stopped the branch merging unattended."""
     named = ", ".join(str(commit) for commit in pr.foreign_commits)
     print(

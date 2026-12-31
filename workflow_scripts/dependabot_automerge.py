@@ -113,6 +113,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import os
 import time
 import typing as typ
@@ -137,19 +138,19 @@ if __package__:
         Decision,
         DecisionStatus,
         MergeMethod,
-        PullRequestContext,
         evaluate,
         judge,
     )
     from .dependabot_github import (
+        GitHubSnapshot,
         GraphQLQuery,
         PullRequestRef,
         fetch_pull_request,
+        merge_variables,
     )
     from .dependabot_merge_state import (
         MergeStateRetryConfig,
         classify_merge_state,
-        merge_state_retry_config,
     )
     from .dependabot_metrics import Operation, measured
     from .dependabot_queries import (
@@ -172,19 +173,19 @@ else:
         Decision,
         DecisionStatus,
         MergeMethod,
-        PullRequestContext,
         evaluate,
         judge,
     )
     from dependabot_github import (  # type: ignore[import-not-found,no-redef]
+        GitHubSnapshot,
         GraphQLQuery,
         PullRequestRef,
         fetch_pull_request,
+        merge_variables,
     )
     from dependabot_merge_state import (  # type: ignore[import-not-found,no-redef]
         MergeStateRetryConfig,
         classify_merge_state,
-        merge_state_retry_config,
     )
     from dependabot_metrics import (  # type: ignore[import-not-found,no-redef]
         Operation,
@@ -221,10 +222,65 @@ __all__ = [
 #: `MergeMethod` rather than restated, so a member added there cannot be
 #: silently unreachable from the input.
 MERGE_METHODS: cabc.Mapping[str, MergeMethod] = MappingProxyType(
-    {method.value.lower(): method for method in MergeMethod}
+    {method.value: method for method in MergeMethod}
 )
 
 app = App()
+
+MERGE_STATE_MAX_ATTEMPTS_DEFAULT: int = 3
+MERGE_STATE_BASE_SLEEP_DEFAULT: float = 2.0
+MERGE_STATE_MAX_SLEEP_DEFAULT: float = 30.0
+MERGE_STATE_MAX_ATTEMPTS_ENV: str = "AUTOMERGE_MERGE_STATE_MAX_ATTEMPTS"
+MERGE_STATE_BASE_SLEEP_ENV: str = "AUTOMERGE_MERGE_STATE_BASE_SLEEP_SECONDS"
+MERGE_STATE_MAX_SLEEP_ENV: str = "AUTOMERGE_MERGE_STATE_MAX_SLEEP_SECONDS"
+
+
+def _parse_env_int(name: str, default: int) -> int:
+    """Parse an integer from the environment, or return the default."""
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    try:
+        parsed = int(value)
+    except ValueError:
+        fail(f"Invalid value for {name}: {value!r}. Expected an integer.")
+    if parsed < 0:
+        fail(f"Invalid value for {name}: {value!r}. Expected a non-negative integer.")
+    return parsed
+
+
+def _parse_env_float(name: str, default: float) -> float:
+    """Parse a float from the environment, or return the default."""
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    try:
+        parsed = float(value)
+    except ValueError:
+        fail(f"Invalid value for {name}: {value!r}. Expected a number.")
+    if not math.isfinite(parsed):
+        fail(f"Invalid value for {name}: {value!r}. Expected a finite number.")
+    if parsed < 0:
+        fail(f"Invalid value for {name}: {value!r}. Expected a non-negative number.")
+    return parsed
+
+
+def merge_state_retry_config() -> MergeStateRetryConfig:
+    """Return retry configuration for merge state refresh."""
+    max_attempts = _parse_env_int(
+        MERGE_STATE_MAX_ATTEMPTS_ENV, MERGE_STATE_MAX_ATTEMPTS_DEFAULT
+    )
+    base_sleep = _parse_env_float(
+        MERGE_STATE_BASE_SLEEP_ENV, MERGE_STATE_BASE_SLEEP_DEFAULT
+    )
+    max_sleep = _parse_env_float(
+        MERGE_STATE_MAX_SLEEP_ENV, MERGE_STATE_MAX_SLEEP_DEFAULT
+    )
+    return MergeStateRetryConfig(
+        max_attempts=max_attempts,
+        base_sleep=base_sleep,
+        max_sleep=max_sleep,
+    )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -386,8 +442,8 @@ def _labels_from_pr(pr: dict[str, JsonValue]) -> tuple[str, ...]:
 
 def _snapshot_from_event(
     event: dict[str, JsonValue], repo_full_name: str
-) -> PullRequestContext:
-    """Build a PullRequestContext from a GitHub event payload.
+) -> GitHubSnapshot:
+    """Build a GitHubSnapshot from a GitHub event payload.
 
     The event carries no commit list, so the audit did not run here and
     the context says so. Leaving ``commits_readable`` at its default
@@ -403,7 +459,7 @@ def _snapshot_from_event(
     author_login = author if isinstance(author, str) else ""
     is_draft = bool(pr.get("draft", False))
     owner, repo = _split_repo(repo_full_name)
-    return PullRequestContext(
+    return GitHubSnapshot(
         number=pr_number,
         owner=owner,
         repo=repo,
@@ -415,28 +471,27 @@ def _snapshot_from_event(
 
 
 def _refresh_merge_state(
-    pr: PullRequestContext,
+    pr: GitHubSnapshot,
     *,
     run: LiveRun,
-    retry: MergeStateRetryConfig | None = None,
-) -> PullRequestContext:
+    retry: MergeStateRetryConfig,
+) -> GitHubSnapshot:
     """Refresh PR merge state, retrying while mergeability is unknown.
 
     Parameters
     ----------
-    pr : PullRequestContext
+    pr : GitHubSnapshot
         The snapshot to refresh.
     run : LiveRun
         The run this refresh belongs to.
-    retry : MergeStateRetryConfig or None
-        Retry bounds, or None to read them from the environment.
+    retry : MergeStateRetryConfig
+        Validated retry bounds.
 
     Returns
     -------
-    PullRequestContext
+    GitHubSnapshot
         The latest snapshot, which may still be unknown.
     """
-    retry_config = retry if retry is not None else merge_state_retry_config()
     # Read back by `measured` after the body. One attempt is the happy
     # path: the first classification was not `retry` and nothing was
     # refetched. How often this exceeds one is the whole reason the
@@ -447,7 +502,7 @@ def _refresh_merge_state(
         """Return the number of merge-state reads made so far."""
         return reads
 
-    def _read() -> PullRequestContext:
+    def _read() -> GitHubSnapshot:
         """Count the supplied snapshot as the first read."""
         nonlocal reads
         reads += 1
@@ -459,19 +514,15 @@ def _refresh_merge_state(
             query=run.query,
         )
 
-    def _pending(snapshot: PullRequestContext) -> bool:
+    def _pending(snapshot: GitHubSnapshot) -> bool:
         """Only unresolved snapshots need another read."""
-        state, _ = classify_merge_state(
-            snapshot.merge_state_status, snapshot.mergeable_state
-        )
+        state, _ = classify_merge_state(snapshot.readiness())
         return state == "retry"
 
     refresh = Retrying(
         retry=retry_if_result(_pending),
-        stop=stop_after_attempt(1 + retry_config.max_attempts),
-        wait=wait_exponential(
-            multiplier=retry_config.base_sleep, max=retry_config.max_sleep
-        ),
+        stop=stop_after_attempt(1 + retry.max_attempts),
+        wait=wait_exponential(multiplier=retry.base_sleep, max=retry.max_sleep),
         sleep=run.sleep,
         retry_error_callback=lambda state: state.outcome.result(),
     )
@@ -497,7 +548,7 @@ def _disable_automerge(pull_request_id: str, *, run: LiveRun) -> None:
         )
 
 
-def _mutate(pr: PullRequestContext, mutation: str, *, run: LiveRun) -> None:
+def _mutate(pr: GitHubSnapshot, mutation: str, *, run: LiveRun) -> None:
     """Send one merge mutation, bound to the head the audit read.
 
     ``expectedHeadOid`` is what makes the audit binding rather than
@@ -510,7 +561,7 @@ def _mutate(pr: PullRequestContext, mutation: str, *, run: LiveRun) -> None:
 
     Parameters
     ----------
-    pr : PullRequestContext
+    pr : GitHubSnapshot
         The audited snapshot.
     mutation : str
         The GraphQL document to send. ``ENABLE_AUTOMERGE_MUTATION``
@@ -520,14 +571,7 @@ def _mutate(pr: PullRequestContext, mutation: str, *, run: LiveRun) -> None:
     run : LiveRun
         The run this mutation belongs to.
     """
-    if not pr.node_id:
-        fail("Pull request node ID missing from GitHub response.")
-    if not pr.head_oid:
-        fail(
-            f"Pull request {pr.owner}/{pr.repo}#{pr.number} reported no head "
-            f"commit, so the merge cannot be bound to the head the commit "
-            f"audit read. Refusing to act on an unaudited head."
-        )
+    variables = merge_variables(pr, run.config.merge_method)
     # Named from the document rather than reported as one, because the
     # two callers differ only in that argument and a shared metric would
     # make arming and merging indistinguishable in the log.
@@ -538,11 +582,7 @@ def _mutate(pr: PullRequestContext, mutation: str, *, run: LiveRun) -> None:
         run.query(
             run.token,
             mutation,
-            {
-                "pullRequestId": pr.node_id,
-                "mergeMethod": run.config.merge_method.value,
-                "expectedHeadOid": pr.head_oid,
-            },
+            variables,
         )
 
 
@@ -564,7 +604,7 @@ def _handle_dry_run(
     )
 
 
-def _stop_unless_eligible(pr: PullRequestContext, *, run: LiveRun) -> bool:
+def _stop_unless_eligible(pr: GitHubSnapshot, *, run: LiveRun) -> bool:
     """Carry out the judgement, and stop when the branch is ineligible.
 
     Three things happen here and none of them is decided here. `judge`
@@ -583,7 +623,7 @@ def _stop_unless_eligible(pr: PullRequestContext, *, run: LiveRun) -> bool:
 
     Parameters
     ----------
-    pr : PullRequestContext
+    pr : GitHubSnapshot
         The snapshot to judge.
     run : LiveRun
         The run this judgement belongs to.
@@ -597,8 +637,8 @@ def _stop_unless_eligible(pr: PullRequestContext, *, run: LiveRun) -> bool:
     if judgement.decision.status is DecisionStatus.READY:
         return False
     decision = judgement.decision
-    if judgement.withdraw is not None:
-        _disable_automerge(judgement.withdraw, run=run)
+    if judgement.withdraw and pr.node_id is not None:
+        _disable_automerge(pr.node_id, run=run)
         emit_withdrawal_notice(pr)
         decision = Decision(status=DecisionStatus.CANCELLED, reason=decision.reason)
     emit_decision(pr, decision, config=run.config)
@@ -606,13 +646,13 @@ def _stop_unless_eligible(pr: PullRequestContext, *, run: LiveRun) -> bool:
 
 
 def _report(
-    pr: PullRequestContext, status: DecisionStatus, reason: str, *, run: LiveRun
+    pr: GitHubSnapshot, status: DecisionStatus, reason: str, *, run: LiveRun
 ) -> None:
     """Say one decision out loud and stop there.
 
     Parameters
     ----------
-    pr : PullRequestContext
+    pr : GitHubSnapshot
         The snapshot the decision is about.
     status : DecisionStatus
         The ``automerge_status`` value.
@@ -624,7 +664,7 @@ def _report(
     emit_decision(pr, Decision(status=status, reason=reason), config=run.config)
 
 
-def _run_is_over(pr: PullRequestContext, *, run: LiveRun) -> bool:
+def _run_is_over(pr: GitHubSnapshot, *, run: LiveRun) -> bool:
     """Report and return True when this snapshot ends the run.
 
     A snapshot ends the run when the pull request is not eligible, or
@@ -632,7 +672,7 @@ def _run_is_over(pr: PullRequestContext, *, run: LiveRun) -> bool:
 
     Parameters
     ----------
-    pr : PullRequestContext
+    pr : GitHubSnapshot
         The snapshot to judge.
     run : LiveRun
         The run this judgement belongs to.
@@ -650,7 +690,7 @@ def _run_is_over(pr: PullRequestContext, *, run: LiveRun) -> bool:
     return False
 
 
-def _read_snapshot(context: RuntimeContext, *, run: LiveRun) -> PullRequestContext:
+def _read_snapshot(context: RuntimeContext, *, run: LiveRun) -> GitHubSnapshot:
     """Read the pull request once, and do nothing else with it.
 
     A read, and only a read. It judges nothing, reports nothing and
@@ -669,7 +709,7 @@ def _read_snapshot(context: RuntimeContext, *, run: LiveRun) -> PullRequestConte
 
     Returns
     -------
-    PullRequestContext
+    GitHubSnapshot
         The snapshot, whatever it says.
     """
     owner, repo = _split_repo(context.repo_full_name)
@@ -685,20 +725,17 @@ def _read_snapshot(context: RuntimeContext, *, run: LiveRun) -> PullRequestConte
         )
 
 
-def _act_on_merge_state(pr: PullRequestContext, *, run: LiveRun) -> None:
+def _act_on_merge_state(pr: GitHubSnapshot, *, run: LiveRun) -> None:
     """Arm auto-merge, merge outright, or skip, on the merge state.
 
     Parameters
     ----------
-    pr : PullRequestContext
+    pr : GitHubSnapshot
         The eligible snapshot, carrying the head the audit read.
     run : LiveRun
         The run this action belongs to.
     """
-    state, reason = classify_merge_state(
-        pr.merge_state_status,
-        pr.mergeable_state,
-    )
+    state, reason = classify_merge_state(pr.readiness())
     if state in {"skip", "retry"}:
         skipped = reason if state == "skip" and reason else "merge-state-unknown"
         _report(pr, DecisionStatus.SKIPPED, skipped, run=run)
@@ -732,7 +769,7 @@ def _handle_live_execution(context: RuntimeContext, *, run: LiveRun) -> None:
     pr = _read_snapshot(context, run=run)
     if _run_is_over(pr, run=run):
         return
-    pr = _refresh_merge_state(pr, run=run)
+    pr = _refresh_merge_state(pr, run=run, retry=merge_state_retry_config())
     # The refresh refetched the pull request, so it also refetched who
     # wrote the commits. A push landing inside the retry window is
     # visible in this snapshot and nowhere else, and arming auto-merge on

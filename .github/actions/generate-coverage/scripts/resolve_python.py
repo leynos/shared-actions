@@ -249,6 +249,13 @@ def main(env: cabc.Mapping[str, str], cwd: Path, run: Runner) -> int:
         "::notice title=generate-coverage interpreter::"
         f"python={outputs['version']} source={outputs['source']}"
     )
+    if outputs["source"] == "PATH":
+        print(
+            "::warning title=Unpinned coverage interpreter::"
+            f"Using Python {outputs['version']} from PATH. "
+            "Set python-version, UV_PYTHON or .python-version to the same "
+            "version supported by requires-python in CI and the baseline publisher."
+        )
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as handle:
         handle.writelines(f"{name}={value}\n" for name, value in outputs.items())
     return 0

@@ -818,6 +818,10 @@ major.minor is part of the Python ratchet baseline key, so moving to a new
 Python starts a fresh baseline rather than failing pull requests against a
 figure measured on the old one.
 
+A selection from `PATH` also emits a warning. A runner image update can change
+that interpreter, so pin the same version in pull requests and the baseline
+publisher. The fallback stays available to setup-python users.
+
 The chosen interpreter must satisfy the project's `requires-python`: the
 resolver does not read it, and `uv sync` refuses an interpreter outside it. Set
 up a Python the project accepts.

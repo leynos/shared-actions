@@ -8,7 +8,8 @@ import typing as typ
 import pytest
 import typer
 from plumbum.commands.processes import ProcessExecutionError
-from rust_build_release_test_helpers import assert_no_toolchain_override
+
+from test_support.rust_build_release import assert_no_toolchain_override
 
 if typ.TYPE_CHECKING:
     from pathlib import Path

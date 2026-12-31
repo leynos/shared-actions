@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pytest
 import yaml
-from rust_build_release_test_helpers import find_step, load_action_manifest
+
+from test_support.rust_build_release import find_step, load_action_manifest
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SETUP_RUST_MANIFEST = ".github/actions/setup-rust/action.yml"

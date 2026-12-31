@@ -13,7 +13,7 @@ covered by ``test_rustflags_export.py``, which executes its shell fragment.
 
 from __future__ import annotations
 
-from rust_build_release_test_helpers import find_step, load_action_manifest
+from test_support.rust_build_release import find_step, load_action_manifest
 
 
 def test_manifest_path_input_declared() -> None:

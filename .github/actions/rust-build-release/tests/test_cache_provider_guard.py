@@ -14,7 +14,8 @@ import subprocess
 import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
-from rust_build_release_test_helpers import (
+
+from test_support.rust_build_release import (
     find_step,
     load_action_manifest,
     requires_bash,

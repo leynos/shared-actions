@@ -10,7 +10,8 @@ from types import ModuleType
 
 import pytest
 from plumbum.commands.processes import ProcessExecutionError
-from rust_build_release_test_helpers import assert_no_toolchain_override
+
+from test_support.rust_build_release import assert_no_toolchain_override
 
 if typ.TYPE_CHECKING:
     from .conftest import (

@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 from plumbum.commands.processes import ProcessExecutionError
-from rust_build_release_test_helpers import assert_no_toolchain_override
 from shared_actions_conftest import (
     CMD_MOX_UNSUPPORTED,
     _register_cross_version_stub,
@@ -19,6 +18,7 @@ from shared_actions_conftest import (
 )
 
 from cmd_utils import RunResult
+from test_support.rust_build_release import assert_no_toolchain_override
 
 if typ.TYPE_CHECKING:
     from types import ModuleType

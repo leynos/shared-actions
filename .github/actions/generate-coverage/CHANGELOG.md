@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Offer opt-in instrumented build cleanup after generating the Rust report.
+
 - `baseline-artefact-name` is now honoured with `publish-baseline: auto` and
   `always` as well as `never`, so one job can save the baseline to its own
   cache store and hand the figures to a publisher for another. Callers that do

@@ -392,3 +392,16 @@ class TestAgainstTheRealManifest:
         )
 
         assert fields["error-kind"] == "unsupported-target"
+
+
+@pytest.mark.parametrize(("system", "arch"), SUPPORTED_RUNNERS)
+def test_actionlint_expects_a_bare_version(system: str, arch: str) -> None:
+    """Every pinned actionlint archive reports its version on the first line."""
+    completed, fields = resolve(
+        TOOL_MANIFEST_PATH, "actionlint", "1.7.12", Runner(system, arch)
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert fields["expected-version"] == "1.7.12"
+    assert fields["member"] == (
+        "actionlint.exe" if system == "Windows" else "actionlint"
+    )

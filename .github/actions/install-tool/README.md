@@ -22,6 +22,10 @@ tag, so the action code cannot change without the reference changing:
     version: 0.9.143
 ```
 
+Use `tool: actionlint` and `version: 1.7.12` on Linux, macOS or Windows (x64
+and ARM64). An empty `version-lead` in the manifest means that the entire first
+line of the version banner must equal the requested version.
+
 ## Inputs
 
 | Name    | Type   | Default        | Description                                  | Required |

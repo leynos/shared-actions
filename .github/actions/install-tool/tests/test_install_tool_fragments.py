@@ -679,3 +679,25 @@ class TestPreviousBinarySurvivesAFailedInstall:
         assert install.returncode != 0, f"a failing {failing} was accepted"
         assert install.metrics["install-tool.install"] == "failed", install.metrics
         self._assert_unchanged(previous, before)
+
+
+@pytest.mark.parametrize(("version", "hit"), [("1.7.12", "true"), ("1.7.120", "false")])
+def test_bare_version_checks_the_complete_first_line(
+    tmp_path: Path, version: str, hit: str
+) -> None:
+    """A multiline actionlint banner must not accept a version prefix."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _stub_binary(
+        bin_dir, source=STUB.replace("widget 1.2.3", f"{version}\nbuilt with go")
+    )
+    context = _context(tmp_path)
+    resolved = _resolved(tmp_path / "unused.tar.gz", "widget", "tar.gz")
+    resolved["expected-version"] = "1.7.12"
+    context.steps["resolve"] = resolved
+
+    result = run_step(
+        step_by_name("Probe for an installed tool"), context, tmp_path / "s"
+    )
+
+    assert result.outputs["cache-hit"] == hit

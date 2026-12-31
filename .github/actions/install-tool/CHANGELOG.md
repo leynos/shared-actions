@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Install actionlint 1.7.12 on Linux, macOS and Windows for x64 and ARM64.
+
 ### Added
 
 - Pin sccache 0.12.0 beside 0.17.0 for Linux and Windows on x86_64 and ARM64,

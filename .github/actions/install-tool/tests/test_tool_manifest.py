@@ -99,7 +99,7 @@ class TestSchema:
     def test_the_tools_whose_output_is_not_their_name_are_the_expected_ones(
         self,
     ) -> None:
-        """Only act prints something other than "<binary> <version>".
+        """Act and actionlint print something other than "<binary> <version>".
 
         Recorded as a test so that the day another tool's output shape
         surprises a runner, this fails and the lead is recorded, rather than
@@ -109,7 +109,7 @@ class TestSchema:
             entry["name"] for entry in manifest_entries() if "version-lead" in entry
         }
 
-        assert with_lead == {"act"}
+        assert with_lead == {"act", "actionlint"}
 
     def test_a_version_lead_carries_the_words_it_composes(self) -> None:
         """`<lead> <version>` is what the tool must print, so the lead leads.
@@ -120,7 +120,7 @@ class TestSchema:
         """
         for entry in manifest_entries():
             lead = entry.get("version-lead")
-            if lead is None:
+            if lead is None or lead == "":
                 continue
             assert lead.startswith(entry["binary"]), entry["name"]
             assert entry["version"] not in lead, entry["name"]

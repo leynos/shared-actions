@@ -74,6 +74,13 @@ inputs:
       runs `cargo llvm-cov` as before.
     required: false
     default: ''
+  discard-instrumented-tree:
+    description: >-
+      Run cargo llvm-cov clean after a successful built-in Rust coverage
+      report. Keep reports outside the instrumented build directories.
+      Skipped for custom commands and build-only runs.
+    required: false
+    default: 'false'
   use-cargo-nextest:
     description: Use cargo-nextest for Rust coverage runs
     required: false
@@ -416,6 +423,30 @@ runs:
         # job-level one, which is the budget they meant to set everywhere.
         INPUT_CARGO_WAIT_TIMEOUT: ${{ inputs.cargo-wait-timeout }}
       shell: bash
+
+    - name: Discard instrumented Rust build
+      if: >-
+        inputs.discard-instrumented-tree == 'true' &&
+        inputs.build-only != 'true' && inputs.coverage-command == '' &&
+        steps.rust.outputs.file != ''
+      shell: bash
+      env:
+        REPORT: ${{ steps.rust.outputs.file }}
+        MANIFEST: ${{ steps.detect.outputs.cargo_manifest }}
+      run: |
+        set -euo pipefail
+        test -s "$REPORT"
+        if [[ -n "${CARGO_LLVM_COV_TARGET_DIR:-}${CARGO_LLVM_COV_BUILD_DIR:-}${CARGO_BUILD_BUILD_DIR:-}" ]]; then
+          echo "::error::Unset custom instrumented build directories before requesting cleanup" >&2
+          exit 1
+        fi
+        case "/$REPORT/" in
+          */llvm-cov-target/*|*/llvm-cov/*)
+            echo "::error::Move the report outside the coverage build tree before cleanup" >&2
+            exit 1 ;;
+        esac
+        cargo llvm-cov clean --manifest-path "$MANIFEST" --offline
+        test -s "$REPORT"
 
     - name: Cache Python deps
       id: python-cache

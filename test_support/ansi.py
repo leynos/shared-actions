@@ -7,11 +7,9 @@ style escape sequences before comparing command output. This keeps assertions
 focused on the rendered text rather than on presentation codes emitted by
 tools under test.
 
-Returns
+Utility
 -------
-str
-    Plain text with ANSI control sequences removed when using
-    :func:`strip_ansi`.
+Use :func:`strip_ansi` for plain text and ``ANSI_ESCAPE_RE`` to detect styling.
 
 Usage
 -----

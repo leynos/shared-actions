@@ -4,9 +4,19 @@ All notable changes to `uv_gate` will be documented in this file.
 
 ## Unreleased
 
-- Prepare 0.2.5. Resolve the pinned environment before invoking a tool so that
-  a failing command cannot run twice. Ignore system and global Git settings and
-  refuse the cache bypass alias `--no-cache-dir`.
+## 0.2.5
+
+- `tool` resolves the pinned environment with a no-op probe and then runs the
+  command once, so a failing command can no longer run twice.
+- Keep a literal `--` between uv's options and the command in `run` and `tool`.
+  Before, `run -- --no-offline` switched uv online.
+- Refuse `--cache-dir`, `--no-cache-dir` and `--force-reinstall`.
+- Stop forwarding standard error five seconds after uv exits, so a detached
+  child that keeps the pipe cannot hang the gate.
+- Compare normalized paths when dropping `~/.lody` from `PATH`.
+- Ignore system and global Git configuration. A private Git source that needs a
+  credential helper there is not supported through the gate, and proxy or
+  certificate authority settings in Git configuration are ignored.
 - Separate cache selection from creation and spell the short option set as
   individual flags.
 

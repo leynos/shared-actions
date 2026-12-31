@@ -244,3 +244,19 @@ def test_started_tool_cannot_trigger_a_retry(harness: Harness) -> None:
         ["ruff", "check"]
     ]
     assert all("--offline" in argv for argv in result.argvs())
+
+
+def test_a_private_git_source_reads_as_a_credential_failure(harness: Harness) -> None:
+    """With no credential helper, the last word is `auth`, not a cache miss."""
+    refused = (
+        "Git operation failed\nfatal: could not read Username for "
+        "'https://github.com': terminal prompts disabled\n"
+    )
+    rules = [
+        rule(OFFLINE_SYNC, response(1, fixture_text("missing_git_source"))),
+        rule(ONLINE_SYNC, response(1, refused), without=("--offline",)),
+    ]
+    result = harness.run(["prepare"], rules)
+    assert result.status == 1
+    assert "auth: uv sync --locked failed" in result.stderr
+    assert "credential helper" in result.stderr

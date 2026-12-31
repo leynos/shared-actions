@@ -222,7 +222,8 @@ ADVICE = {
     ),
     Kind.AUTH: (
         "authentication failed or the repository is not accessible with the "
-        "current credentials; not retried. Fix the credential, not the gate"
+        "current credentials; not retried. The gate ignores global and system Git "
+        "configuration, so a credential helper set there is not used"
     ),
     Kind.UNKNOWN: "uv failed for a reason the gate does not retry",
 }

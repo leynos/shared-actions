@@ -53,8 +53,8 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
    `UV_NO_CACHE`, `UV_FROZEN`, `UV_LOCKED` and `UV_REFRESH*` and `UV_UPGRADE*`
    (inherited uv switches that would override the gate's own policy), removes
    `~/.lody` and its children from `PATH`, sets `GIT_TERMINAL_PROMPT=0`, and
-   disables system and global Git configuration, and puts a one-file shim
-   directory first on `PATH` so `git` is `/usr/bin/git`.
+   disables system and global Git configuration (see below), and puts a
+   one-file shim directory first on `PATH` so `git` is `/usr/bin/git`.
 3. Finds `uv` on that cleaned `PATH`.
 4. Selects the global cache, creates it, and sets `UV_CACHE_DIR` to it. On
    GitHub Actions (`GITHUB_ACTIONS=true`) an absolute `UV_CACHE_DIR` provided by
@@ -66,6 +66,16 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 5. Compares the cache's device with the project's virtual environment
    (`UV_PROJECT_ENVIRONMENT` or `.venv`, symlinks resolved; the repository when
    it does not exist yet) and sets `UV_LINK_MODE=copy` when they differ.
+
+### Git configuration is ignored
+
+The helper sets `GIT_CONFIG_GLOBAL` to the null device and
+`GIT_CONFIG_NOSYSTEM=1`, so the same source resolves on every machine. Two
+consequences follow. A private Git source that needs a credential helper from
+global or system configuration is not supported through the gate, and fails as
+`auth`. System-wide proxy, certificate authority and `url.insteadOf` settings
+in Git configuration are ignored too. The command that `run` or `tool` executes
+inherits this environment.
 
 ## Failure classes
 
@@ -92,9 +102,10 @@ directory that cannot be created, an unpinned tool, a forbidden flag
 (`--refresh*`, `--upgrade*` and `--reinstall*` as whole families, so
 `--refresh-package` is refused too; the short aliases `-U`, `-P` and `-n`,
 alone or inside a cluster such as `-qU` (a value glued to a short option, such
-as `-pPyPy`, is refused too; write `-p PyPy`); `--no-cache`, `--no-offline`,
-`--locked`, `--frozen`, `--offline`), a failed comparison of the cache and
-project filesystems, a missing command, and usage errors.
+as `-pPyPy`, is refused too; write `-p PyPy`); `--no-cache`, `--cache-dir`,
+`--force-reinstall`, `--no-offline`, `--locked`, `--frozen`, `--offline`), a
+failed comparison of the cache and project filesystems, a missing command, and
+usage errors.
 
 Logs never carry a tool specification: a refusal or a warming notice names the
 package only (or "a git+ URL"), because a Git URL can hold credentials. Each

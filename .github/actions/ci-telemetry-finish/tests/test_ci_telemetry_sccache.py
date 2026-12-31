@@ -549,3 +549,16 @@ def test_the_manifest_declares_and_forwards_the_sccache_inputs() -> None:
         step["env"]["CT_DEFAULT_BRANCH"]
         == "${{ github.event.repository.default_branch }}"
     )
+
+
+def test_write_errors_survive_an_empty_cache_error_map() -> None:
+    """A GHAC reservation failure increments a separate counter in 0.17.0."""
+    document = _load("ci-0.17.0-ghac-linux.json")
+    document["stats"]["cache_errors"]["counts"] = {}
+    document["stats"]["cache_write_errors"] = 3
+
+    fields = S.normalize(document)
+
+    assert fields["sccache_write_errors"] == 3
+    assert fields["sccache_read_errors"] == 0
+    assert fields["sccache_raw"] == document

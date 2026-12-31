@@ -345,7 +345,13 @@ def fetch_environment(env: cabc.Mapping[str, str]) -> dict[str, str]:
         stderr=subprocess.DEVNULL,
         text=True,
     )
-    listed, _ = query.communicate(timeout=CACHE_QUERY_SECONDS)
+    try:
+        listed, _ = query.communicate(timeout=CACHE_QUERY_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        query.kill()
+        query.communicate()
+        message = f"`git config` did not answer within {CACHE_QUERY_SECONDS} s"
+        raise GateError(message) from exc
     values = listed.split("\0")[:-1] if query.returncode == 0 else []
     for index, value in enumerate(values):
         isolated[f"GIT_CONFIG_KEY_{index}"] = "safe.directory"
@@ -598,6 +604,20 @@ def _forward_stderr(chunk: bytes) -> bool:
     return True
 
 
+def _pump(fd: int, tail: bytearray, exited: threading.Event) -> None:
+    """Copy the child's standard error from ``fd`` to ours, keeping the last bytes.
+
+    A failed write stops the forwarding but never the reading: a child that
+    blocks on a full pipe would otherwise hang ``process.wait()``. Nothing is
+    forwarded once ``exited`` is set.
+    """
+    forwarding = True
+    while chunk := os.read(fd, 4096):
+        tail.extend(chunk)
+        del tail[:-TAIL_BYTES]
+        forwarding = forwarding and not exited.is_set() and _forward_stderr(chunk)
+
+
 def _run_streaming(argv: list[str], env: dict[str, str]) -> tuple[int, str]:
     """Run ``argv``, passing standard error through while keeping its tail."""
     tail = bytearray()
@@ -612,20 +632,10 @@ def _run_streaming(argv: list[str], env: dict[str, str]) -> tuple[int, str]:
     if stream is None:  # pragma: no cover - PIPE was requested
         return process.wait(), ""
 
-    def pump() -> None:
-        """Copy the child's standard error to ours, keeping the last bytes.
-
-        A failed write stops the forwarding but never the reading: a child
-        that blocks on a full pipe would otherwise hang ``process.wait()``.
-        """
-        forwarding = True
-        while chunk := os.read(stream.fileno(), 4096):
-            tail.extend(chunk)
-            del tail[:-TAIL_BYTES]
-            forwarding = forwarding and not exited.is_set() and _forward_stderr(chunk)
-
     exited = threading.Event()
-    reader = threading.Thread(target=pump, daemon=True)
+    reader = threading.Thread(
+        target=_pump, args=(stream.fileno(), tail, exited), daemon=True
+    )
     reader.start()
     try:
         status = process.wait()

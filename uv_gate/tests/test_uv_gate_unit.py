@@ -679,3 +679,16 @@ def test_clean_environment_drops_lody_spelt_another_way(tmp_path: Path) -> None:
         {"PATH": SEP.join(["/usr/bin", spelt, "/bin"])}, tmp_path
     )
     assert env["PATH"].split(SEP) == ["/usr/bin", "/bin"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX fake git")
+def test_a_git_query_that_hangs_is_a_named_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `git config` that never answers is stopped, not waited for or skipped."""
+    fake = tmp_path / "git"
+    fake.write_text("#!/bin/sh\nexec /bin/sleep 30\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setattr(uv_gate, "CACHE_QUERY_SECONDS", 0.2)
+    with pytest.raises(uv_gate.GateError, match="did not answer"):
+        uv_gate.fetch_environment({"PATH": str(tmp_path)})

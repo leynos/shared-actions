@@ -60,9 +60,12 @@ def test_safe_directory_still_reaches_a_fetching_step(harness: Harness) -> None:
     foreign = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
     rules = [rule(["sync"], response(0))]
 
+    # An empty value clears whatever the machine's system config trusts.
+    config = harness.home / ".gitconfig"
+    config.write_text("[safe]\n\tdirectory =\n", encoding="utf-8")
     harness.run(["prepare"], rules, env=foreign)
-    (harness.home / ".gitconfig").write_text(
-        f"[safe]\n\tdirectory = {harness.repo}\n", encoding="utf-8"
+    config.write_text(
+        f"[safe]\n\tdirectory =\n\tdirectory = {harness.repo}\n", encoding="utf-8"
     )
     result = harness.run(["prepare"], rules, env=foreign)
 

@@ -229,8 +229,8 @@ def test_uv_sees_a_cleaned_environment(harness: Harness) -> None:
     assert seen["env"]["GH_TOKEN"] is None
     assert seen["env"]["GITHUB_TOKEN"] is None
     assert seen["env"]["BASH_ENV"] is None
-    assert seen["env"]["GIT_CONFIG_COUNT"] is None
-    assert seen["env"]["GIT_CONFIG_KEY_0"] is None
+    # The only Git settings a fetching step is given are trusted directories.
+    assert seen["env"]["GIT_CONFIG_KEY_0"] in (None, "safe.directory")
     assert seen["env"]["UV_TOOL_DIR"] is None
     assert seen["env"]["GIT_TERMINAL_PROMPT"] == "0"
     assert seen["env"]["UV_CACHE_DIR"] == str(harness.cache), "the global cache"

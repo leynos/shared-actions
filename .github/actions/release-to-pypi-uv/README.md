@@ -24,6 +24,11 @@ the expected runtime. Set `fail-on-empty: true` when your repository must
 always contain at least one `pyproject.toml`. This turns the default warning
 into a failing error so misconfigured globs surface early.
 
+Both `fail-on-empty` and `fail-on-dynamic-version` are opt-in. The validator
+accepts `true`, `1`, `on`, `yes`, and `y` regardless of case or surrounding
+whitespace. Absent, blank, and unrecognized values leave the check disabled. Use
+`true` explicitly when a release must fail on these conditions.
+
 Directories named `.venv`, `venv`, `.mypy_cache`, `.pytest_cache`, `.cache`,
 `htmlcov`, and `node_modules` are skipped during TOML discovery. Provide a
 comma- or newline-separated list via `skip-directories` when your repository

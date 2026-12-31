@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["typer>=0.17,<0.18"]
+# dependencies = ["syspath-hack>=0.4.0,<0.5.0", "typer>=0.17,<0.18"]
 # ///
 """Validate that project versions in pyproject.toml files match the release version."""
 
@@ -11,6 +11,11 @@ import typing as typ
 from pathlib import Path
 
 import typer
+from syspath_hack import prepend_project_root
+
+prepend_project_root(start=Path(__file__).resolve().parent)
+
+from bool_utils import coerce_bool
 
 VERSION_OPTION = typer.Option(..., envvar="RESOLVED_VERSION")
 PATTERN_OPTION = typer.Option("**/pyproject.toml", envvar="INPUT_TOML_GLOB")
@@ -47,8 +52,6 @@ DEFAULT_SKIP_PARTS = {
 
 SKIP_PARTS = frozenset(DEFAULT_SKIP_PARTS)
 
-TRUTHY_STRINGS = {"true", "1", "yes", "y", "on"}
-
 
 def _iter_files(
     pattern: str, *, skip_parts: typ.Collection[str] | None = None
@@ -81,10 +84,13 @@ def _parse_skip_directories(raw: str | None) -> set[str]:
 
 def _parse_bool(value: str | None) -> bool:
     """Return True when ``value`` is one of the recognised truthy strings."""
-    if value is None:
+    if value is not None and value.strip().lower() == "y":
+        return True
+    try:
+        return coerce_bool(value, default=False)
+    except ValueError:
+        # Preserve the release action's documented opt-in policy.
         return False
-    normalized = value.strip().lower()
-    return normalized in TRUTHY_STRINGS if normalized else False
 
 
 def _load_toml(path: Path) -> dict[str, object]:

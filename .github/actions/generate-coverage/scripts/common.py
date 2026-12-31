@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import os
 import typing as typ
+from pathlib import Path
 
 import typer
+from syspath_hack import prepend_project_root
+
+prepend_project_root(start=Path(__file__).resolve().parent)
+
+from bool_utils import coerce_bool
 
 if typ.TYPE_CHECKING:  # pragma: no cover - imported for annotations only
     import collections.abc as cabc
-
-_TRUTHY_VALUES: frozenset[str] = frozenset({"1", "true", "yes", "on"})
-_FALSY_VALUES: frozenset[str] = frozenset({"0", "false", "no", "off"})
-_ALL_BOOL_VALUES: frozenset[str] = _TRUTHY_VALUES | _FALSY_VALUES
 
 
 def _required_env(name: str, env: cabc.Mapping[str, str] | None = None) -> str:
@@ -44,18 +46,11 @@ def _env_bool(
     """
     source = os.environ if env is None else env
     value = source.get(name)
-    if value is None or not value.strip():
-        return default
-
-    normalized = value.strip().lower()
-    if normalized in _TRUTHY_VALUES:
-        return True
-    if normalized in _FALSY_VALUES:
-        return False
-
-    typer.echo(
-        f"Invalid boolean value for environment variable {name!r}: {value!r}. "
-        f"Expected one of {sorted(_ALL_BOOL_VALUES)} (case-insensitive).",
-        err=True,
-    )
-    raise typer.Exit(2)
+    try:
+        return coerce_bool(value, default=default)
+    except ValueError as exc:
+        typer.echo(
+            f"Invalid boolean value for environment variable {name!r}: {value!r}.",
+            err=True,
+        )
+        raise typer.Exit(2) from exc

@@ -242,3 +242,34 @@ def test_env_bool_invalid_value_raises(
     with pytest.raises(typer.Exit) as exc_info:
         _env_bool("TEST_BOOL", default=False)
     assert exc_info.value.exit_code == 2
+
+
+@given(value=_WHITESPACE)
+def test_blank_required_input_exits(value: str) -> None:
+    """An empty or whitespace-only required value is a usage error."""
+    with pytest.raises(typer.Exit) as error:
+        _required_env("NEEDED", {"NEEDED": value})
+    assert error.value.exit_code == 2
+
+
+@given(
+    value=_VISIBLE_TEXT.filter(
+        lambda token: (
+            token.strip().lower()
+            not in {"0", "1", "true", "false", "on", "off", "yes", "no"}
+        )
+    ),
+    default=st.booleans(),
+)
+def test_unknown_token_never_uses_default(value: str, *, default: bool) -> None:
+    """Reject arbitrary non-empty tokens outside the documented vocabulary."""
+    with pytest.raises(typer.Exit) as error:
+        _env_bool("FLAG", default=default, env={"FLAG": value})
+    assert error.value.exit_code == 2
+
+
+@given(value=_WHITESPACE, default=st.booleans())
+def test_blank_boolean_uses_default(value: str, *, default: bool) -> None:
+    """Missing and blank boolean inputs both honour the supplied default."""
+    assert _env_bool("FLAG", default=default, env={}) is default
+    assert _env_bool("FLAG", default=default, env={"FLAG": value}) is default

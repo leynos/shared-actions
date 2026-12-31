@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["plumbum", "typer"]
+# dependencies = ["syspath-hack>=0.4.0,<0.5.0", "plumbum", "typer"]
 # ///
 """Merge Cobertura XML files from Rust and Python coverage runs."""
 

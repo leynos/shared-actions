@@ -700,7 +700,7 @@ def run_gate(
     ctx: Context, uv_args: cabc.Sequence[str], command: cabc.Sequence[str]
 ) -> int:
     """Run the command once with a frozen lock and no network resolution."""
-    argv = [ctx.uv, "run", "--frozen", "--offline", *uv_args, *command]
+    argv = [ctx.uv, "run", "--frozen", "--offline", *uv_args, "--", *command]
     status, text = _run_streaming(argv, ctx.env)
     if status != 0:
         kind = classify(text)
@@ -782,7 +782,7 @@ def tool(
         options.extend(
             ["--from", spec.replace("@", "==", 1) if _is_exact_pin(spec, "@") else spec]
         )
-    probe = [*options, "python", "-I", "-c", "pass"]
+    probe = [*options, "--", "python", "-I", "-c", "pass"]
     status = _offline_then_online(
         ctx,
         [*base, "--offline", *probe],
@@ -791,7 +791,9 @@ def tool(
     )
     if status:
         return status
-    status, _ = _run_streaming([*base, "--offline", *tool_args, *command], ctx.env)
+    status, _ = _run_streaming(
+        [*base, "--offline", *tool_args, "--", *command], ctx.env
+    )
     return status
 
 

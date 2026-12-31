@@ -153,7 +153,7 @@ def test_run_is_frozen_offline_and_single(harness: Harness) -> None:
     )
     assert result.status == 0
     assert result.argvs() == [
-        ["run", "--frozen", "--offline", "--group", "dev", "pytest", "-q"]
+        ["run", "--frozen", "--offline", "--group", "dev", "--", "pytest", "-q"]
     ]
 
 

@@ -21,12 +21,22 @@ def test_tool_runs_a_pinned_tool_offline(harness: Harness) -> None:
             "--offline",
             "--from",
             "ruff==0.16.4",
+            "--",
             "python",
             "-I",
             "-c",
             "pass",
         ],
-        ["tool", "run", "--offline", "--from", "ruff==0.16.4", "ruff", "--version"],
+        [
+            "tool",
+            "run",
+            "--offline",
+            "--from",
+            "ruff==0.16.4",
+            "--",
+            "ruff",
+            "--version",
+        ],
     ]
 
 
@@ -70,9 +80,20 @@ def test_tool_warms_online_once_on_a_cache_miss(harness: Harness) -> None:
     result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
     assert result.status == 0
     assert result.argvs() == [
-        ["tool", "run", "--offline", "--from", "ruff==1", "python", "-I", "-c", "pass"],
-        ["tool", "run", "--from", "ruff==1", "python", "-I", "-c", "pass"],
-        ["tool", "run", "--offline", "--from", "ruff==1", "ruff"],
+        [
+            "tool",
+            "run",
+            "--offline",
+            "--from",
+            "ruff==1",
+            "--",
+            "python",
+            "-I",
+            "-c",
+            "pass",
+        ],
+        ["tool", "run", "--from", "ruff==1", "--", "python", "-I", "-c", "pass"],
+        ["tool", "run", "--offline", "--from", "ruff==1", "--", "ruff"],
     ]
 
 
@@ -177,3 +198,27 @@ def test_tool_online_step_can_be_forbidden(harness: Harness) -> None:
     )
     assert result.status == 1
     assert len(result.argvs()) == 1
+
+
+# command boundary ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("args", "boundary"),
+    [
+        (["run", "--", "--no-offline", "python"], ["--", "--no-offline", "python"]),
+        (
+            ["tool", "--from", "ruff==1", "--", "ruff", "--no-offline"],
+            ["--", "ruff", "--no-offline"],
+        ),
+    ],
+)
+def test_the_command_stays_behind_a_literal_separator(
+    harness: Harness, args: list[str], boundary: list[str]
+) -> None:
+    """Words of the command can never be read by uv as its own options."""
+    result = harness.run(
+        args, [rule(["run"], response(0)), rule(["tool"], response(0))]
+    )
+    assert result.status == 0
+    assert result.argvs()[-1][-len(boundary) :] == boundary

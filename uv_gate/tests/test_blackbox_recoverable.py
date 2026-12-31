@@ -127,8 +127,8 @@ def test_tool_warms_online_once_on_a_missing_python(harness: Harness) -> None:
     assert "--offline" in offline
     assert "--offline" not in online
     managed = ["--managed-python", "--python", "pypy@3.12", "--from", "pylint==4"]
-    assert online[2:] == [*managed, "python", "-I", "-c", "pass"]
-    assert execution[3:] == [*managed, "pylint"]
+    assert online[2:] == [*managed, "--", "python", "-I", "-c", "pass"]
+    assert execution[3:] == [*managed, "--", "pylint"]
     assert "missing-python" in result.stderr
 
 
@@ -167,12 +167,13 @@ def test_tool_warms_online_once_on_a_missing_git_source(harness: Harness) -> Non
         "3.13",
         "--from",
         spec,
+        "--",
         "python",
         "-I",
         "-c",
         "pass",
     ]
-    assert execution[3:] == ["--python", "3.13", "--from", spec, "x"]
+    assert execution[3:] == ["--python", "3.13", "--from", spec, "--", "x"]
     assert "missing-git-source" in result.stderr
 
 
@@ -195,12 +196,13 @@ def test_tool_accepts_a_direct_reference_at_a_full_commit(harness: Harness) -> N
             "--offline",
             "--from",
             DIRECT_SPEC,
+            "--",
             "python",
             "-I",
             "-c",
             "pass",
         ],
-        ["tool", "run", "--offline", "--from", DIRECT_SPEC, "tool", "--version"],
+        ["tool", "run", "--offline", "--from", DIRECT_SPEC, "--", "tool", "--version"],
     ]
 
 
@@ -230,7 +232,10 @@ def test_started_tool_cannot_trigger_a_retry(harness: Harness) -> None:
     """Even a perfect imitation of a resolver failure cannot replay the command."""
     args = ["tool", "--from", "ruff==1", "--", "ruff", "check"]
     rules = [
-        rule(["tool", "run", "--offline", "--from", "ruff==1", "python"], response(0)),
+        rule(
+            ["tool", "run", "--offline", "--from", "ruff==1", "--", "python"],
+            response(0),
+        ),
         rule(["tool", "run"], response(9, fixture_text("cache_miss"))),
     ]
     result = harness.run(args, rules)

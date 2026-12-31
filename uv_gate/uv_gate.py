@@ -18,11 +18,15 @@ byte-for-byte as ``scripts/uv_gate.py``. It implements the procedure in
   pinned by ``name==VERSION``, ``name@VERSION``, ``git+URL@<full commit SHA>`` or
   the direct reference ``name[extra] @ git+URL@<full commit SHA>``.
 
-Every invocation uses a cleaned environment (no inherited Git configuration,
+Every invocation uses a cleaned environment (no ``GIT_CONFIG_*`` variables,
 tokens or ``BASH_ENV``, no ``~/.lody`` on ``PATH``, no Git prompts, and
 ``/usr/bin/git`` for Git-backed fetches) and the global uv cache. When the
 cache and the project's virtual environment are on different filesystems it
 sets ``UV_LINK_MODE=copy``.
+
+The steps that may fetch (``prepare``, the ``tool`` probe and each online retry)
+also read no global or system Git configuration, apart from ``safe.directory``.
+The command that ``run`` or ``tool`` executes keeps the caller's.
 
 The helper never refreshes a lock file, never purges a cache and never
 retries a failed test, stale lock, authentication error or missing package.
@@ -30,9 +34,11 @@ Its exit status is uv's exit status; its own refusals exit with status 2.
 Failures print one ``uv-gate: <class>: ...`` line on standard error after uv's
 own output, which is passed through unchanged.
 
-Only the short, fixed ``uv cache dir`` query has a timeout. The commands uv
-runs for the caller have none, because a test suite may run for a long time:
-the CI job's own timeout is their bound.
+Two short, fixed queries have a timeout of ``CACHE_QUERY_SECONDS``:
+``uv --no-config cache dir``, and ``git config --get-all safe.directory`` run
+from the filesystem root. The commands uv runs for the caller have none,
+because a test suite may run for a long time: the CI job's own timeout is their
+bound.
 
 Python 3.9 or later is enough: the file uses only the standard library.
 """
@@ -409,7 +415,7 @@ def safe_directories(
     """
     try:
         status, listed = run_git(env)
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except (OSError, UnicodeError, subprocess.TimeoutExpired) as exc:
         message = f"`git config` failed: {exc}"
         raise GateError(message) from exc
     if status not in {0, 1}:  # 1 means the key is not set
@@ -597,7 +603,7 @@ def _query_cache_dir(uv: str, env: dict[str, str]) -> str:
             {**env, "NO_COLOR": "1"},
             CACHE_QUERY_SECONDS,
         )
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         message = f"cannot run {uv} to find the cache directory: {exc}"
         raise GateError(message) from exc
     except subprocess.TimeoutExpired as exc:

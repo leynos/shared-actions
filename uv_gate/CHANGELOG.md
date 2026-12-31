@@ -20,6 +20,9 @@ All notable changes to `uv_gate` will be documented in this file.
   settings in Git configuration are ignored. The command that `run` or `tool`
   executes reads the caller's global and system configuration files;
   `GIT_CONFIG_*` variables are removed from every step.
+- Keep an abandoned standard-error reader's pipe open, so a later child cannot
+  be given its descriptor, and report a `safe.directory` value that cannot be
+  decoded instead of failing.
 - Say when standard error is abandoned because a detached child holds it open.
 - Separate cache selection from creation and spell the short option set as
   individual flags.

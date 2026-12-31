@@ -47,6 +47,7 @@ def _git(*args: str) -> str:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
+            errors="replace",
         )
     except OSError:
         return ""  # no Git here: the tests that read this then say what is missing

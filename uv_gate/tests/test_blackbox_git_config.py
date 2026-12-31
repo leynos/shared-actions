@@ -102,3 +102,11 @@ def test_a_refused_credential_is_blamed_on_isolation_only_when_fetching(
     ran = harness.run(["run", "--", "pytest"], [rule(["run"], failure)])
     assert "uv-gate: auth:" in ran.stderr, ran.stderr
     assert "credential helper" not in ran.stderr, ran.stderr
+
+
+def test_a_trusted_directory_that_is_not_utf8_stops_nothing(harness: Harness) -> None:
+    """A path Python cannot decode is reported, not raised as a traceback."""
+    (harness.home / ".gitconfig").write_bytes(b"[safe]\n\tdirectory = /caf\xe9\n")
+    result = harness.run(["prepare"], [rule(["sync"], response(0))])
+    assert result.status == 0, result.stderr
+    assert "cannot read safe.directory" in result.stderr, result.stderr

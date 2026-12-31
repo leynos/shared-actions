@@ -905,12 +905,16 @@ def test_the_reader_owns_its_pipe_until_end_of_file(
     tail = bytearray()
     exited = threading.Event()
     exited.set()
-    reader = threading.Thread(target=uv_gate._pump, args=(stream, tail, exited))
+    reader = threading.Thread(
+        target=uv_gate._pump, args=(stream, tail, exited), daemon=True
+    )
     reader.start()
-    os.write(write_end, b"late")
-    reader.join(0.2)
-    assert not stream.closed, "the descriptor was given up while the pipe was open"
-    os.close(write_end)
+    try:
+        os.write(write_end, b"late")
+        reader.join(0.2)
+        assert not stream.closed, "the descriptor was given up while the pipe was open"
+    finally:
+        os.close(write_end)
     reader.join(5)
     assert stream.closed, "the reader did not close its own pipe"
     assert capfd.readouterr().err == "", "late output was forwarded"

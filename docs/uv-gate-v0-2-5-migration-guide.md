@@ -14,6 +14,7 @@ ignores personal Git configuration while fetching.
 | Required if called | Refused flags   | Remove them from recipes                |
 | Required if called | Private sources | Make them reachable without Git helpers |
 | Review if enabled  | Tool retries    | Rerun a tool that fails, if wanted      |
+| Review if enabled  | Detached output | Stop children that hold standard error  |
 
 _Table 1: Obligations when moving from v0.2.4 to v0.2.5._
 
@@ -53,10 +54,15 @@ one fails as `auth`.
 `tool` retries only its no-op probe online, then runs the command once. A
 tool's own output can look like a cache miss, and it must not run twice.
 
+## 5. Check for detached processes
+
+The gate waits five seconds after uv exits for standard error to close. A
+detached child that holds it longer cuts the output short, which the gate says.
+
 ## What does not need to change
 
-- The command that `run` or `tool` executes still reads your global and system
-  Git configuration files.
+- The command that `run` or `tool` executes still reads the caller's global and
+  system Git configuration files.
 - Tool specifications keep the same pin forms.
 - `UV_GATE_ALLOW_ONLINE=0` still forbids the online step.
 

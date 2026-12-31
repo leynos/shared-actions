@@ -817,7 +817,8 @@ lint:
 - After uv exits, the helper waits five seconds for standard error to close. If
   a detached child still holds it, the helper carries on and prints
   `stderr was not fully read after 5 s; it may be incomplete.`
-- Entries under `~/.lody` are removed from `PATH`, however they are spelt.
+- Entries under `~/.lody` are removed from `PATH`, including those written with
+  dot components or doubled separators. Symlinks are not resolved.
 - A literal `--` separates uv's options from the command, so
   `run -- --no-offline` names a command called `--no-offline`.
 - It drops inherited `UV_OFFLINE`, `UV_NO_CACHE`, tokens and `GIT_CONFIG_*`

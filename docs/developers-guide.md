@@ -5166,7 +5166,7 @@ helper never runs `uv lock`.
   Git configuration. The command that `run` or `tool` executes is not cut off,
   because a test suite needs the caller's identity. One setting is carried over,
   `safe.directory`, so that a build in a container can still ask Git for its
-  version. `safe_directories` reads it and raises when it cannot; `prepare` and
+  version. `safe_directories` reads it and raises when it cannot. `prepare` and
   `tool` ask through `_carried_directories`, which reports the failure and
   carries none over. The cost: credential helpers, proxy and certificate
   authority settings, and `url.insteadOf` from those files do not apply to
@@ -5180,6 +5180,12 @@ helper never runs `uv lock`.
   `probe_link_paths` (resolves paths, refusing on `OSError`), `needs_copy_mode`
   (a pure device comparison over resolved paths, with `device` injected) and
   `_with_git_shim`. Every environmental failure becomes a `GateError`.
+- **Context.** `Context(env, uv, cache, run_git)` holds what a command needs.
+  `run_git`, of type `RunGit`, is how Git is asked; tests inject it.
+  `Context.with_env` returns a context for one step in another environment,
+  with the same uv, cache and runner; the original keeps the Git shim. The
+  `fetching` argument of `_report` adds the note about credential helpers, and
+  `_probe_options` gives the `tool` probe its `--from` requirement.
 - **Bounded standard error.** `_pump` forwards uv's standard error and keeps
   its tail; `_drain` waits `DRAIN_SECONDS` (5) after uv exits, because a
   detached child can hold the pipe open, and says so if it gives up. Output

@@ -11,6 +11,10 @@ inputs:
       portion after the pipe customizes the install location beneath the install directory.
     required: false
     default: ''
+  powershell-help-dir:
+    description: Module directory to embed beneath the install directory in generated WiX authoring.
+    required: false
+    default: ''
   additional-files:
     description: >-
       Additional file specifications in the form `source|relative\\path`. Provide one per line to install
@@ -150,6 +154,7 @@ runs:
       env:
         WXS_PATH: ${{ inputs.wxs-path }}
         APPLICATION_SPEC: ${{ inputs.application-path }}
+        POWERSHELL_HELP_DIR: ${{ inputs.powershell-help-dir }}
         ADDITIONAL_FILES: ${{ inputs.additional-files }}
         PRODUCT_NAME: ${{ inputs.product-name }}
         MANUFACTURER: ${{ inputs.manufacturer }}

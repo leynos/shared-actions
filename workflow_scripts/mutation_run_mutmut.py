@@ -581,11 +581,37 @@ def _holds_nothing_to_mutate(
     )
 
 
+def _is_built(project_root: Path) -> bool:
+    """Say whether uv builds and installs the project itself."""
+    try:
+        text = (project_root / "pyproject.toml").read_text(encoding="utf-8")
+        document = tomllib.loads(text)
+    except (OSError, ValueError):
+        return False
+    packaged = document.get("tool", {}).get("uv", {}).get("package")
+    return bool(packaged) if packaged is not None else "build-system" in document
+
+
+def _sync_project(mutmut_version: str) -> None:
+    """Install the project before the sandbox exists.
+
+    A flat-layout project built with ``mutants/`` beside it fails with
+    "Multiple top-level packages discovered". A failure here is left for
+    ``mutmut run`` to report.
+    """
+    command = local["uv"][
+        "run", "--with", f"mutmut=={mutmut_version}", "python", "-c", "pass"
+    ]
+    command.with_env(**_mutation_child_environment(os.environ)).run(retcode=None)
+
+
 def _run_in_seeded_sandbox(
     globs: list[str], changed: list[str], mutmut_version: str, extra_args: str
 ) -> bool:
     """Seed the sandbox and run mutmut, saying whether there are results."""
     project_root = Path.cwd()
+    if _is_built(project_root):
+        _sync_project(mutmut_version)
     _seed_sandbox(project_root)
     # A second's grace for file systems that round modification times down.
     started = time.time() - 1

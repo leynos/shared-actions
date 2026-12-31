@@ -193,3 +193,39 @@ def test_a_walked_file_with_nothing_to_mutate_is_a_notice(
     assert "::notice::the changed files hold nothing to mutate" in (
         capsys.readouterr().out
     )
+
+
+def test_a_flat_layout_package_builds_beside_the_seeded_sandbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seeding must not put ``mutants/`` there before the project is built."""
+    project = _create_project(tmp_path, monkeypatch)
+    (project.root / "calc").mkdir()
+    (project.root / "src/pkg/calc.py").rename(project.root / "calc/core.py")
+    # A ``src`` directory would make this a src layout.
+    (project.root / "src/pkg").rmdir()
+    (project.root / "src").rmdir()
+    (project.root / "tests/test_calc.py").write_text(
+        _CALC_TEST.replace("pkg.calc", "calc.core"), encoding="utf-8"
+    )
+    (project.root / "pyproject.toml").write_text(
+        "[build-system]\n"
+        'requires = ["setuptools>=75"]\n'
+        'build-backend = "setuptools.build_meta"\n\n'
+        "[project]\n"
+        'name = "calc"\n'
+        'version = "0.1.0"\n'
+        'requires-python = ">=3.13"\n'
+        'dependencies = ["pytest>=8,<10"]\n\n'
+        "[tool.mutmut]\n"
+        'source_paths = ["calc/"]\n'
+        'pytest_add_cli_args_test_selection = ["tests/"]\n',
+        encoding="utf-8",
+    )
+    local["git"]["-C", str(project.root), "init", "--quiet"]()
+    local["git"]["-C", str(project.root), "add", "calc", "tests", "pyproject.toml"]()
+    monkeypatch.setenv("INPUT_MODULE_PREFIX_STRIP", "")
+
+    _run_project(project, monkeypatch)
+
+    assert _mutant_names(project.results_path), "the flat package should be mutated"

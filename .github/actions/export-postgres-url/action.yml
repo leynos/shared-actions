@@ -7,5 +7,13 @@ inputs:
 runs:
   using: composite
   steps:
-    - run: echo "POSTGRES_TEST_URL=${{ inputs.url }}" >> "$GITHUB_ENV"
+    - name: Export Postgres URL
       shell: bash
+      env:
+        DATABASE_URL_INPUT: ${{ inputs.url }}
+      run: |
+        if [[ -z "$DATABASE_URL_INPUT" || "$DATABASE_URL_INPUT" == *$'\r'* || "$DATABASE_URL_INPUT" == *$'\n'* ]]; then
+          echo '::error::url must be a non-empty single line' >&2
+          exit 1
+        fi
+        printf 'POSTGRES_TEST_URL=%s\n' "$DATABASE_URL_INPUT" >> "$GITHUB_ENV"

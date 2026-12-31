@@ -20,6 +20,7 @@ GitHub Actions
 | Fresh consumer                    | `.github/actions/fresh-consumer`                                                   | unreleased   |
 | Fresh consumer admission          | `.github/actions/fresh-consumer-admit`                                             | unreleased   |
 | Generate coverage                 | `.github/actions/generate-coverage`                                                | v1           |
+| Lane receipt                      | `.github/actions/lane-receipt`                                                     | unreleased   |
 | Install cargo-binstall            | `.github/actions/install-binstall`                                                 | unreleased   |
 | Install makeutil                  | `.github/actions/install-makeutil`                                                 | unreleased   |
 | Install mdtablefix                | `.github/actions/install-mdtablefix`                                               | unreleased   |

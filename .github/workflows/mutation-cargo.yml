@@ -64,6 +64,15 @@ on:
           inherited CARGO_ENCODED_RUSTFLAGS. Empty preserves inherited flags.
         type: string
         default: ""
+      cap-lints:
+        description: >-
+          Cap lints at warnings for mutant builds (cargo-mutants
+          --cap-lints). The toolchain setup exports RUSTFLAGS=-D warnings,
+          under which a mutant that leaves a value unused fails to build and
+          is never tested. Set false for a suite whose own tests expect a
+          denied lint.
+        type: boolean
+        default: true
       allow-no-mutants:
         description: >-
           Accept a run that enumerated no mutants. cargo-mutants exits 0
@@ -451,7 +460,8 @@ jobs:
           INPUT_SHARD_COUNT: ${{ matrix.shard_count }}
           INPUT_TIMEOUT_MULTIPLIER: ${{ inputs.timeout-multiplier }}
           INPUT_EXCLUDE_GLOBS: ${{ inputs.exclude-globs }}
-          INPUT_EXTRA_ARGS: ${{ inputs.extra-args }}
+          INPUT_EXTRA_ARGS: >-
+            ${{ inputs.cap-lints && '--cap-lints=true' || '' }} ${{ inputs.extra-args }}
           INPUT_RUSTFLAGS: ${{ inputs.rustflags }}
           INPUT_ALLOW_NO_MUTANTS: ${{ inputs.allow-no-mutants }}
           WORKFLOW_DIR: ${{ steps.relocate-workflow-source.outputs.workflow_dir }}

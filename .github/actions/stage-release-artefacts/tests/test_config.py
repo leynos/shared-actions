@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import typing as typ
 
 import pytest
@@ -12,6 +13,7 @@ from stage_common.config import (
     StagingConfig,
     load_config,
 )
+from stage_common.pipeline import stage_artefacts
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -92,6 +94,46 @@ target = "x86_64-unknown-linux-gnu"
         config_file = tmp_path / "config.toml"
         config_file.write_text(toml_content, encoding="utf-8")
         return config_file
+
+    @pytest.mark.parametrize(
+        "value", ['"shake_128"', '"shake_256"', '""', '"bad"', "1"]
+    )
+    def test_invalid_checksum_fails_before_staging(
+        self, tmp_path: Path, value: str
+    ) -> None:
+        """Reject unusable algorithms while reading the common section."""
+        content = self._MINIMAL_NO_ARTEFACTS_TOML.replace(
+            "[common]", f"[common]\nchecksum_algorithm = {value}"
+        )
+        config_file = self._setup_config(tmp_path, content)
+
+        with pytest.raises(StageError, match=r"common\.checksum_algorithm"):
+            load_config(config_file, "linux-x86_64", workspace=tmp_path)
+        assert list(tmp_path.iterdir()) == [config_file]
+
+    @pytest.mark.parametrize(
+        ("setting", "algorithm"),
+        [("", "sha256"), ('checksum_algorithm = "SHA512"', "sha512")],
+    )
+    def test_checksum_sidecar(
+        self, tmp_path: Path, setting: str, algorithm: str
+    ) -> None:
+        """Write the selected digest and file name in the sidecar."""
+        content = self._MINIMAL_NO_ARTEFACTS_TOML.replace(
+            "[targets.linux-x86_64]",
+            f"{setting}\n"
+            '[[common.artefacts]]\nsource = "binary"\n[targets.linux-x86_64]',
+        )
+        (tmp_path / "binary").write_bytes(b"content")
+        config = load_config(
+            self._setup_config(tmp_path, content), "linux-x86_64", workspace=tmp_path
+        )
+
+        result = stage_artefacts(config)
+
+        digest = hashlib.new(algorithm, b"content").hexdigest()
+        sidecar = result.staging_dir / f"binary.{algorithm}"
+        assert sidecar.read_text(encoding="utf-8") == f"{digest}  binary\n"
 
     def test_loads_valid_config(self, tmp_path: Path) -> None:
         """load_config parses valid TOML configuration."""

@@ -672,3 +672,12 @@ def test_refuse_cache_alias(flag: str) -> None:
     """A cache location, or an alias of a refused flag, must not get through."""
     with pytest.raises(uv_gate.GateError, match="not allowed"):
         uv_gate.validate_request("prepare", [flag])
+
+
+def test_clean_environment_drops_lody_spelt_another_way(tmp_path: Path) -> None:
+    """An unnormalized entry under ``~/.lody`` is still dropped from ``PATH``."""
+    spelt = f"{tmp_path}{os.sep}.{os.sep}.lody{os.sep}bin"
+    env = uv_gate.clean_environment(
+        {"PATH": SEP.join(["/usr/bin", spelt, "/bin"])}, tmp_path
+    )
+    assert env["PATH"].split(SEP) == ["/usr/bin", "/bin"]

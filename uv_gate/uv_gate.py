@@ -304,11 +304,11 @@ def clean_environment(environ: cabc.Mapping[str, str], home: Path) -> dict[str, 
         for key, value in environ.items()
         if key not in STRIPPED_VARIABLES and not key.startswith(STRIPPED_PREFIXES)
     }
-    lody = str(home / ".lody")
+    lody = os.path.normpath(home / ".lody")
     env["PATH"] = os.pathsep.join(
         item
         for item in env.get("PATH", "").split(os.pathsep)
-        if item != lody and not item.startswith(lody + os.sep)
+        if not f"{os.path.normpath(item)}{os.sep}".startswith(lody + os.sep)
     )
     env.update(
         GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"

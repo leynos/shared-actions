@@ -13,6 +13,7 @@ import typing as typ
 from pathlib import Path
 
 import pytest
+from _smoke_toolchain_scope import TOOLCHAIN_VERSION
 from _smoke_toolchain_scope import (
     serialized_toolchain_use as serialized_toolchain_use,
 )
@@ -26,14 +27,15 @@ from cmd_utils_importer import import_cmd_utils
 from test_support.plumbum_helpers import run_plumbum_command
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
     from ._packaging_utils import PackagingProject as _PackagingProject
 
 _cmd_utils = import_cmd_utils()
 RunResult = _cmd_utils.RunResult
-run_cmd = _cmd_utils.run_cmd
 
 
-RUST_TOOLCHAIN = os.getenv("RUST_TOOLCHAIN", "1.89.0")
+RUST_TOOLCHAIN = os.getenv("RUST_TOOLCHAIN", TOOLCHAIN_VERSION)
 
 if sys.platform == "win32":
     pytest.skip("cross build not supported on Windows runners", allow_module_level=True)
@@ -139,6 +141,7 @@ def _host_linux_triple() -> str:
 
 @pytest.mark.usefixtures("uncapture_if_verbose")
 def test_accepts_toolchain_with_triple(
+    ensure_toolchain_ready: cabc.Callable[[str, str], None],
     packaging_project_paths: _PackagingProject,
 ) -> None:
     """Running with a full toolchain triple succeeds."""
@@ -146,28 +149,7 @@ def test_accepts_toolchain_with_triple(
     toolchain_spec = f"{RUST_TOOLCHAIN}-{target_triple}"
     script = Path(__file__).resolve().parents[1] / "src" / "main.py"
     project_dir = packaging_project_paths.project_dir
-    run_cmd(
-        local["rustup"][
-            "toolchain",
-            "install",
-            RUST_TOOLCHAIN,
-            "--profile",
-            "minimal",
-            "--no-self-update",
-        ]
-    )
-    # Ensure the host-qualified toolchain name exists as well
-    # (no-op if already present).
-    run_cmd(
-        local["rustup"][
-            "toolchain",
-            "install",
-            toolchain_spec,
-            "--profile",
-            "minimal",
-            "--no-self-update",
-        ]
-    )
+    ensure_toolchain_ready(RUST_TOOLCHAIN, target_triple)
     res = run_script(
         script,
         target_triple,

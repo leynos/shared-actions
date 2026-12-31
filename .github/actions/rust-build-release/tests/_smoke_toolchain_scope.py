@@ -7,6 +7,7 @@ so preparation and the action share the per-user lock used by packaging builds.
 from __future__ import annotations
 
 import typing as typ
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +16,13 @@ from test_support.packaging_toolchain import _toolchain_install_lock
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     import contextlib
+
+
+TOOLCHAIN_VERSION = (
+    (Path(__file__).resolve().parents[1] / "TOOLCHAIN_VERSION")
+    .read_text(encoding="utf-8")
+    .strip()
+)
 
 
 @pytest.fixture

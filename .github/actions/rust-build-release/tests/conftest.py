@@ -450,7 +450,9 @@ def _install_toolchain_if_needed(
 
 
 @pytest.fixture
-def ensure_toolchain_ready() -> cabc.Callable[[str, str], None]:
+def ensure_toolchain_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> cabc.Callable[[str, str], None]:
     """Return a helper that ensures the requested toolchain is installed."""
 
     def _ensure(toolchain_version: str, host_target: str) -> None:
@@ -458,6 +460,8 @@ def ensure_toolchain_ready() -> cabc.Callable[[str, str], None]:
         rustup_path = shutil.which("rustup")
         rustup_bin = _validate_rustup_binary(rustup_path)
         rustup_env = _setup_rust_environment(rustup_bin)
+        # The child must use the same installation that we just checked.
+        monkeypatch.setenv("RUSTUP_HOME", rustup_env["RUSTUP_HOME"])
         installed_names = _get_installed_toolchains(rustup_bin.as_posix(), rustup_env)
         _install_toolchain_if_needed(
             rustup_path=rustup_bin.as_posix(),

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import dataclasses as dc
 import typing as typ
+from pathlib import Path
 
 import pytest
+from _smoke_toolchain_scope import TOOLCHAIN_VERSION
 from _smoke_toolchain_scope import (
     serialized_toolchain_use as serialized_toolchain_use,
 )
@@ -15,7 +17,7 @@ from test_support.packaging_toolchain import _toolchain_install_lock
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     import contextlib
-    from pathlib import Path
+    from types import ModuleType
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -132,4 +134,15 @@ def test_smoke_callbacks_share_lock_until_scope_exit(
 
     assert phases == ["prepare", "action"], (
         "preparation and action must both run in order"
+    )
+
+
+def test_packaging_manifest_selects_smoke_toolchain(
+    toolchain_module: ModuleType,
+) -> None:
+    """The build action and its preparation fixture must request one channel."""
+    project = Path(__file__).resolve().parents[4] / "rust-toy-app"
+    assert (
+        toolchain_module.read_manifest_rust_version(project, project / "Cargo.toml")
+        == TOOLCHAIN_VERSION
     )

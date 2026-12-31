@@ -471,7 +471,8 @@ jobs:
             export UV_PROJECT_ENVIRONMENT="/tmp/uv-project"
             export UV_CACHE_DIR="/tmp/uv-cache"
           fi
-          uv run --script "${WORKFLOW_DIR}/workflow_scripts/mutation_run_cargo.py"
+          bash "${WORKFLOW_DIR}/.github/scripts/log_resources.sh" \
+            uv run --script "${WORKFLOW_DIR}/workflow_scripts/mutation_run_cargo.py"
 
       - name: Upload mutation report
         if: ${{ always() }}

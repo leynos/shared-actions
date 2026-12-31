@@ -187,12 +187,14 @@ readily available on later runs.
 ## Caching
 
 With the default `cache-provider: github`, this action uses `actions/cache` for
-the Cargo registry and Cargo Git dependencies only. The `target` directory is
-deliberately uncached: sccache is the sole owner of compiler output. `setup-uv`
-retains its historical automatic policy: its GitHub cache is enabled on
-GitHub-hosted runners and disabled on self-hosted runners. These archive caches
-are restored during setup, and the Cargo one is saved after the job unless the
-caller says otherwise.
+the Cargo registry index, downloaded crate archives and Cargo Git dependencies.
+The `cargo2-` key prefix excludes older archives containing `registry/src`, so
+Cargo unpacks fresh sources when packaging unchanged crate versions. The
+`target` directory is deliberately uncached: sccache is the sole owner of
+compiler output. `setup-uv` retains its historical automatic policy: its GitHub
+cache is enabled on GitHub-hosted runners and disabled on self-hosted runners.
+These archive caches are restored during setup, and the Cargo one is saved
+after the job unless the caller says otherwise.
 
 ### One job owns the Cargo cache key
 

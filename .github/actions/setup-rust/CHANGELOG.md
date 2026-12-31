@@ -7,6 +7,9 @@
   now each run up to three times through `.github/scripts/run_with_retries.sh`.
   Every checksum check is unchanged.
 
+- Exclude unpacked crate sources from both GitHub cache paths and use a new
+  key prefix to avoid restoring stale workspace sources during packaging.
+
 - Run the shared `.github/scripts/install_binstall.sh` for the
   `Install cargo-binstall` step. The pinned version moves from v1.19.1 to
   v1.24.0 (the installer script's SHA-256 is identical at both tags) and now

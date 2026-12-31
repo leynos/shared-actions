@@ -150,7 +150,11 @@ def test_cargo_cache_archives_registry_and_git_index_only() -> None:
         for line in str(cargo_cache_inputs["path"]).splitlines()
         if line.strip()
     ]
-    assert paths == ["~/.cargo/registry", "~/.cargo/git"]
+    assert paths == [
+        "~/.cargo/registry/index",
+        "~/.cargo/registry/cache",
+        "~/.cargo/git",
+    ]
 
 
 def test_cargo_cache_key_is_profile_agnostic() -> None:
@@ -159,7 +163,7 @@ def test_cargo_cache_key_is_profile_agnostic() -> None:
 
     assert isinstance(cargo_cache_inputs, dict)
     assert cargo_cache_inputs["key"] == (
-        "${{ runner.os }}-cargo-"
+        "${{ runner.os }}-cargo2-"
         "${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}"
     )
     restore_keys = [
@@ -167,7 +171,7 @@ def test_cargo_cache_key_is_profile_agnostic() -> None:
         for line in str(cargo_cache_inputs["restore-keys"]).splitlines()
         if line.strip()
     ]
-    assert restore_keys == ["${{ runner.os }}-cargo-"]
+    assert restore_keys == ["${{ runner.os }}-cargo2-"]
 
 
 @pytest.mark.parametrize(
@@ -273,6 +277,7 @@ def test_a_restore_only_call_uses_the_restore_action() -> None:
     assert isinstance(restoring_inputs, dict)
     assert restoring_inputs["key"] == saving_inputs["key"]
     assert restoring_inputs["path"] == saving_inputs["path"]
+    assert restoring_inputs["restore-keys"] == saving_inputs["restore-keys"]
 
 
 def test_save_cache_defaults_to_saving() -> None:

@@ -18,6 +18,7 @@ pytestmark = pytest.mark.skipif(
 
 def test_an_option_after_the_separator_is_a_command_name_to_uv(tmp_path: Path) -> None:
     """`run -- --no-offline` must try to spawn it, not switch uv online."""
+    assert UV is not None
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "probe"\nversion = "0"\nrequires-python = ">=3.10"\n',
         encoding="utf-8",

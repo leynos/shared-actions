@@ -6,6 +6,12 @@ quiet days a cheap no-op; scoped runs mutate only modules whose files changed
 recently; manual dispatch runs mutate everything. Results are reported in the
 job summary and as artefacts. The workflow never gates pull requests.
 
+Set `timeout-minutes` to a whole number from 1 to 300. The workflow rejects
+other budgets before installation. The 360-minute job ceiling leaves at least
+60 minutes in the budget for setup and reporting together. A step timeout still
+permits the upload of available results. A slow setup can consume that margin,
+and hard cancellation can prevent the final upload.
+
 ## Prerequisites
 
 The caller must be a **uv-managed project** (a `pyproject.toml` that `uv run`

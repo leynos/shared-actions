@@ -20,7 +20,7 @@ on:
         type: string
         default: origin/main
       timeout-minutes:
-        description: Step timeout for the mutation run in minutes.
+        description: Mutation step budget in whole minutes (1 to 300).
         type: number
         default: 90
       mutmut-version:
@@ -108,6 +108,17 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Validate mutation budget
+        shell: bash
+        env:
+          WORK_MINUTES: ${{ inputs.timeout-minutes }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$WORK_MINUTES" =~ ^[1-9][0-9]{0,2}$ ]] || (( WORK_MINUTES > 300 )); then
+            echo "::error::timeout-minutes must be an integer from 1 to 300 for a 360-minute job (got $WORK_MINUTES)"
+            exit 1
+          fi
+
       - name: Validate python-version
         shell: bash
         env:

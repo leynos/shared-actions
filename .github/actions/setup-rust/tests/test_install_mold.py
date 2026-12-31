@@ -234,3 +234,11 @@ def test_a_cached_tree_that_lost_ld_mold_is_reinstalled(tmp_path: Path) -> None:
     assert second.status == "installed"
     assert second.cache == "stale"
     assert (second.bin_dir / "ld.mold").exists()
+
+
+def test_missing_archive_reports_cache_error(tmp_path: Path) -> None:
+    """Keep local read failures distinct from a checksum mismatch."""
+    served = serve(tmp_path)
+    served.archive.unlink()
+    with pytest.raises(install_mold.CacheFilesystemError, match="failed to read"):
+        install_mold.verify(served.archive, served.release)

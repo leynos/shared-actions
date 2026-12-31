@@ -343,15 +343,12 @@ def verify(archive: Path, release: Release) -> None:
     MoldInstallError
         If the archive cannot be read or its digest differs.
     """
-    digest = hashlib.sha256()
     try:
         with archive.open("rb") as source:
-            for block in iter(lambda: source.read(1 << 20), b""):
-                digest.update(block)
+            actual = hashlib.file_digest(source, "sha256").hexdigest()
     except OSError as error:
         reason = f"failed to read {release.archive_name}: {error}"
         raise CacheFilesystemError(reason) from error
-    actual = digest.hexdigest()
     if actual != release.digest:
         reason = (
             f"checksum mismatch for {release.archive_name}: expected "

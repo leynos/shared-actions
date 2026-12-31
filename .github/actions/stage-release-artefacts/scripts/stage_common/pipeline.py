@@ -600,11 +600,8 @@ def _write_checksum(path: Path, algorithm: str) -> str:
     standard tools like ``sha256sum -c``: ``<digest>  <filename>\n``
     (two spaces between digest and filename).
     """
-    hasher = hashlib.new(algorithm)
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(8192), b""):
-            hasher.update(chunk)
-    digest = hasher.hexdigest()
+        digest = hashlib.file_digest(handle, algorithm).hexdigest()
     checksum_path = path.with_name(f"{path.name}.{algorithm}")
     checksum_path.write_text(f"{digest}  {path.name}\n", encoding="utf-8")
     return digest

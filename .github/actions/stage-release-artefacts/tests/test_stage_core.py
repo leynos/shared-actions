@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import typing as typ
 
 import pytest
@@ -98,7 +99,8 @@ class TestStageArtefactsCore:
         workspace = tmp_path / "workspace"
         workspace.mkdir()
         source = workspace / "myapp"
-        source.write_text("binary content", encoding="utf-8")
+        payload = bytes(range(256)) * 8193
+        source.write_bytes(payload)
 
         config = make_linux_config(workspace, [ArtefactConfig(source="myapp")])
 
@@ -107,7 +109,7 @@ class TestStageArtefactsCore:
         checksum_file = result.staging_dir / "myapp.sha256"
         assert checksum_file.exists()
         contents = checksum_file.read_text(encoding="utf-8")
-        assert "myapp" in contents
+        assert contents == f"{hashlib.sha256(payload).hexdigest()}  myapp\n"
 
     @pytest.mark.parametrize(
         "source",

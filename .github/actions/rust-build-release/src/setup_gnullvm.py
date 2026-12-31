@@ -116,11 +116,8 @@ def _expected_archive_sha256(version: str, variant: str) -> str | None:
 
 def _sha256_file(path: Path) -> str:
     """Compute and return the SHA-256 digest for *path*."""
-    hasher = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            hasher.update(chunk)
-    return hasher.hexdigest()
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def set_env(name: str, value: str) -> None:

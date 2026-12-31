@@ -1,0 +1,71 @@
+"""Which steps see the caller's Git configuration, and which do not."""
+
+from __future__ import annotations
+
+import subprocess
+
+from _harness import Harness, fixture_text, response, rule
+
+GLOBAL_CONFIG = (
+    "[user]\n\tname = Caller\n"
+    '[url "file:///elsewhere/"]\n\tinsteadOf = https://example.invalid/\n'
+)
+
+
+def _seen(harness: Harness, args: list[str], rules: list) -> list[dict]:
+    """Run the helper with a global Git configuration; return uv's calls."""
+    (harness.home / ".gitconfig").write_text(GLOBAL_CONFIG, encoding="utf-8")
+    return harness.run(args, rules).uv_calls()
+
+
+def test_every_fetching_step_ignores_a_global_rewrite(harness: Harness) -> None:
+    """The offline sync and its online retry resolve the source as written."""
+    calls = _seen(
+        harness,
+        ["prepare"],
+        [
+            rule(
+                ["sync", "--locked", "--offline"],
+                response(1, fixture_text("cache_miss")),
+            ),
+            rule(["sync", "--locked"], response(0), without=("--offline",)),
+        ],
+    )
+    assert len(calls) == 2
+    for call in calls:
+        assert "insteadof" not in call["git_config"].lower()
+        assert "user.name" not in call["git_config"]
+
+
+def test_the_run_command_sees_the_callers_configuration(harness: Harness) -> None:
+    """A test suite run through the gate keeps the caller's identity."""
+    (call,) = _seen(harness, ["run", "--", "pytest"], [rule(["run"], response(0))])
+    assert "user.name=Caller" in call["git_config"]
+
+
+def test_the_tool_probe_is_isolated_and_its_command_is_not(harness: Harness) -> None:
+    """Only the step that may fetch is cut off from global configuration."""
+    probe, command = _seen(
+        harness,
+        ["tool", "--from", "ruff==1", "--", "ruff"],
+        [rule(["tool", "run"], response(0))],
+    )
+    assert "user.name" not in probe["git_config"]
+    assert "user.name=Caller" in command["git_config"]
+
+
+def test_safe_directory_still_reaches_a_fetching_step(harness: Harness) -> None:
+    """A build in a repository owned by someone else can still ask Git."""
+    subprocess.Popen(["git", "init", "-q", str(harness.repo)]).wait()  # noqa: S603, S607
+    foreign = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+    rules = [rule(["sync"], response(0))]
+
+    harness.run(["prepare"], rules, env=foreign)
+    (harness.home / ".gitconfig").write_text(
+        f"[safe]\n\tdirectory = {harness.repo}\n", encoding="utf-8"
+    )
+    result = harness.run(["prepare"], rules, env=foreign)
+
+    refused, trusted = result.uv_calls()
+    assert refused["git_status"] == ""
+    assert trusted["git_status"].strip() == ".git"

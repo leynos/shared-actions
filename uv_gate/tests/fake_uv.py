@@ -10,7 +10,7 @@ from the JSON scenario in ``FAKE_UV_SCENARIO``: a list of rules, each with a
 import json
 import os
 import shutil
-import subprocess  # noqa: S404 - test-only, fixed argv
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,6 +29,18 @@ WATCHED = (
     "UV_REFRESH",
 )
 
+
+def _git(*args: str) -> str:
+    """Return what Git says in the environment uv was given."""
+    query = subprocess.Popen(  # noqa: S603  # fixed argv, test-only
+        ["/usr/bin/git", *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    return query.communicate()[0]
+
+
 argv = sys.argv[1:]
 log = Path(os.environ["FAKE_UV_LOG"])
 previous = (
@@ -41,6 +53,8 @@ entry = {
     "env": {key: os.environ.get(key) for key in WATCHED},
     "path": os.environ.get("PATH", ""),
     "git": os.path.realpath(shutil.which("git") or ""),
+    "git_config": _git("config", "--list"),
+    "git_status": _git("-C", ".", "rev-parse", "--git-dir"),
 }
 with log.open("a", encoding="utf-8") as handle:
     handle.write(json.dumps(entry) + "\n")

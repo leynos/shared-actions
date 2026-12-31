@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import pathlib
 import stat
-import subprocess  # noqa: S404 - fixed argv only
 import sys
 import types
 import typing as typ
@@ -133,8 +132,6 @@ def test_clean_environment_drops_inherited_state(tmp_path: Path) -> None:
         "KEEP": "me",
         "PATH": SEP.join(["/usr/bin", "/bin"]),
         "GIT_TERMINAL_PROMPT": "0",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_NOSYSTEM": "1",
     }
     assert "GH_TOKEN" in environ, "the input mapping is not modified"
 
@@ -682,25 +679,3 @@ def test_clean_environment_drops_lody_spelt_another_way(tmp_path: Path) -> None:
         {"PATH": SEP.join(["/usr/bin", spelt, "/bin"])}, tmp_path
     )
     assert env["PATH"].split(SEP) == ["/usr/bin", "/bin"]
-
-
-def test_a_global_git_rewrite_is_ignored_in_the_clean_environment(
-    tmp_path: Path,
-) -> None:
-    """A personal `url.insteadOf` cannot change which source the gate resolves."""
-    (tmp_path / ".gitconfig").write_text(
-        '[url "file:///elsewhere/"]\n\tinsteadOf = https://example.invalid/\n',
-        encoding="utf-8",
-    )
-    env = uv_gate.clean_environment(
-        {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}, tmp_path
-    )
-    found = subprocess.run(  # noqa: S603  # fixed argv
-        ["git", "config", "--get-regexp", "^url"],  # noqa: S607
-        env=env,
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert found.stdout == ""

@@ -14,9 +14,11 @@ All notable changes to `uv_gate` will be documented in this file.
 - Stop forwarding standard error five seconds after uv exits, so a detached
   child that keeps the pipe cannot hang the gate.
 - Compare normalized paths when dropping `~/.lody` from `PATH`.
-- Ignore system and global Git configuration. A private Git source that needs a
-  credential helper there is not supported through the gate, and proxy or
-  certificate authority settings in Git configuration are ignored.
+- Ignore system and global Git configuration, except `safe.directory`, in every
+  step that may fetch. A private Git source that needs a credential helper there
+  is not supported through the gate, and proxy or certificate authority settings
+  in Git configuration are ignored. The command that `run` or `tool` executes
+  still sees them.
 - Separate cache selection from creation and spell the short option set as
   individual flags.
 

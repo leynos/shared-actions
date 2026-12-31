@@ -53,8 +53,9 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
    `UV_NO_CACHE`, `UV_FROZEN`, `UV_LOCKED` and `UV_REFRESH*` and `UV_UPGRADE*`
    (inherited uv switches that would override the gate's own policy), removes
    `~/.lody` and its children from `PATH`, sets `GIT_TERMINAL_PROMPT=0`, and
-   disables system and global Git configuration (see below), and puts a
-   one-file shim directory first on `PATH` so `git` is `/usr/bin/git`.
+   isolates the fetching steps from system and global Git configuration (see
+   below), and puts a one-file shim directory first on `PATH` so `git` is
+   `/usr/bin/git`.
 3. Finds `uv` on that cleaned `PATH`.
 4. Selects the global cache, creates it, and sets `UV_CACHE_DIR` to it. On
    GitHub Actions (`GITHUB_ACTIONS=true`) an absolute `UV_CACHE_DIR` provided by
@@ -67,15 +68,21 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
    (`UV_PROJECT_ENVIRONMENT` or `.venv`, symlinks resolved; the repository when
    it does not exist yet) and sets `UV_LINK_MODE=copy` when they differ.
 
-### Git configuration is ignored
+### Git configuration and fetching
 
-The helper sets `GIT_CONFIG_GLOBAL` to the null device and
-`GIT_CONFIG_NOSYSTEM=1`, so the same source resolves on every machine. Two
-consequences follow. A private Git source that needs a credential helper from
-global or system configuration is not supported through the gate, and fails as
-`auth`. System-wide proxy, certificate authority and `url.insteadOf` settings
-in Git configuration are ignored too. The command that `run` or `tool` executes
-inherits this environment.
+Every step that may fetch (`prepare`, the `tool` probe and each online retry)
+runs with `GIT_CONFIG_GLOBAL` set to the null device and
+`GIT_CONFIG_NOSYSTEM=1`, so a source resolves the same way on every machine. A
+private Git source that needs a credential helper from global or system
+configuration is therefore not supported through the gate, and fails as `auth`.
+System-wide proxy, certificate authority and `url.insteadOf` settings in Git
+configuration are ignored too.
+
+`safe.directory` is the one setting carried into those steps. `prepare` builds
+the project, and a build that asks Git for its version would otherwise fail in
+a container job whose checkout belongs to another user.
+
+The command that `run` or `tool` executes keeps the caller's Git configuration.
 
 ## Failure classes
 

@@ -311,10 +311,48 @@ def clean_environment(environ: cabc.Mapping[str, str], home: Path) -> dict[str, 
         for item in env.get("PATH", "").split(os.pathsep)
         if not f"{os.path.normpath(item)}{os.sep}".startswith(lody + os.sep)
     )
-    env.update(
-        GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"
-    )
+    env["GIT_TERMINAL_PROMPT"] = "0"
     return env
+
+
+def fetch_environment(env: cabc.Mapping[str, str]) -> dict[str, str]:
+    """Return ``env`` for a step that may fetch: no global or system Git config.
+
+    A source must resolve the same way on every machine, so a personal
+    ``url.insteadOf`` or credential helper is not read. ``safe.directory`` is
+    carried over, because it names no source and a build that asks Git for its
+    version needs it in a container.
+
+    Parameters
+    ----------
+    env:
+        The cleaned environment; it is not modified.
+
+    Returns
+    -------
+    dict[str, str]
+        The isolated environment.
+    """
+    isolated = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    git = shutil.which("git", path=env.get("PATH"))
+    if git is None:
+        return isolated
+    query = subprocess.Popen(  # noqa: S603  # fixed argv, no shell
+        [git, "config", "--null", "--get-all", "safe.directory"],
+        env=dict(env),
+        cwd=os.sep,  # outside any repository: global and system settings only
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    listed, _ = query.communicate(timeout=CACHE_QUERY_SECONDS)
+    values = listed.split("\0")[:-1] if query.returncode == 0 else []
+    for index, value in enumerate(values):
+        isolated[f"GIT_CONFIG_KEY_{index}"] = "safe.directory"
+        isolated[f"GIT_CONFIG_VALUE_{index}"] = value
+    if values:
+        isolated["GIT_CONFIG_COUNT"] = str(len(values))
+    return isolated
 
 
 def device_of(path: Path) -> int:
@@ -674,7 +712,8 @@ def _offline_then_online(
     ``UV_GATE_ALLOW_ONLINE=0`` forbids that attempt.
     """
     where = f"uv {online[1]} {online[2]}"
-    status, text = _run_streaming(offline, ctx.env)
+    env = fetch_environment(ctx.env)
+    status, text = _run_streaming(offline, env)
     if status == 0:
         return 0
     kind = classify(text)
@@ -688,7 +727,7 @@ def _offline_then_online(
         )
         return status
     say(f"{kind.value}: {ADVICE[kind]}; {action}.")
-    status, text = _run_streaming(online, ctx.env)
+    status, text = _run_streaming(online, env)
     if status != 0:
         _report(classify(text), status, where=where)
     return status

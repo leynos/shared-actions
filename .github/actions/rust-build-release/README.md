@@ -29,6 +29,16 @@ Toolchains are resolved from the target repository in this order: explicit
 `toolchain` input, repository `rust-toolchain.toml` or `rust-toolchain`,
 manifest `rust-version`, then the action's bundled fallback version.
 
+## Windows cross provisioning
+
+On Windows, if the installed `cross` is missing or too old, the action first
+tries the official 0.2.5 MSVC tarball. Its SHA-256 pin matches the
+[independent Windows manifest](https://github.com/taiki-e/install-action/blob/72c3ce8c13229c05980c8b8d810f42bc12148908/manifests/cross.json).
+The action copies only the regular root `cross.exe` and verifies its reported
+version before replacing the installed file. A missing pin, failed download,
+malformed archive, digest mismatch or failed version check falls back to the
+existing locked Cargo install from the registry, then the upstream tag.
+
 ## Inputs
 
 | Name                    | Type    | Default                    | Description                       | Required |

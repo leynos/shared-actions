@@ -32,12 +32,22 @@ WATCHED = (
 
 def _git(*args: str) -> str:
     """Return what Git says in the environment uv was given."""
-    query = subprocess.Popen(  # noqa: S603  # fixed argv, test-only
-        ["/usr/bin/git", *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    )
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}
+    }
+    git = "/usr/bin/git" if Path("/usr/bin/git").exists() else "git"
+    try:
+        query = subprocess.Popen(  # noqa: S603  # fixed argv, test-only
+            [git, *args],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+    except OSError:
+        return ""  # no Git here: the tests that read this then say what is missing
     return query.communicate()[0]
 
 

@@ -123,12 +123,12 @@ def test_tool_warms_online_once_on_a_missing_python(harness: Harness) -> None:
     )
     assert result.status == 0
     offline, online, execution = result.argvs()
-    assert "--offline" in execution
+    assert "--offline" in execution, execution
     assert "--offline" in offline
     assert "--offline" not in online
     managed = ["--managed-python", "--python", "pypy@3.12", "--from", "pylint==4"]
-    assert online[2:] == [*managed, "--", "python", "-I", "-c", "pass"]
-    assert execution[3:] == [*managed, "--", "pylint"]
+    assert online[2:] == [*managed, "--", "python", "-I", "-c", "pass"], online[2:]
+    assert execution[3:] == [*managed, "--", "pylint"], execution[3:]
     assert "missing-python" in result.stderr
 
 
@@ -159,7 +159,7 @@ def test_tool_warms_online_once_on_a_missing_git_source(harness: Harness) -> Non
     result = harness.run(["tool", "--python", "3.13", "--from", spec, "--", "x"], rules)
     assert result.status == 0
     offline, online, execution = result.argvs()
-    assert "--offline" in execution
+    assert "--offline" in execution, execution
     assert "--offline" in offline
     assert "--offline" not in online
     assert online[2:] == [
@@ -172,8 +172,10 @@ def test_tool_warms_online_once_on_a_missing_git_source(harness: Harness) -> Non
         "-I",
         "-c",
         "pass",
+    ], online[2:]
+    assert execution[3:] == ["--python", "3.13", "--from", spec, "--", "x"], execution[
+        3:
     ]
-    assert execution[3:] == ["--python", "3.13", "--from", spec, "--", "x"]
     assert "missing-git-source" in result.stderr
 
 
@@ -203,7 +205,7 @@ def test_tool_accepts_a_direct_reference_at_a_full_commit(harness: Harness) -> N
             "pass",
         ],
         ["tool", "run", "--offline", "--from", DIRECT_SPEC, "--", "tool", "--version"],
-    ]
+    ], result.argvs()
 
 
 @pytest.mark.parametrize(
@@ -239,11 +241,11 @@ def test_started_tool_cannot_trigger_a_retry(harness: Harness) -> None:
         rule(["tool", "run"], response(9, fixture_text("cache_miss"))),
     ]
     result = harness.run(args, rules)
-    assert result.status == 9
+    assert result.status == 9, result.stderr
     assert [argv[-2:] for argv in result.argvs() if "check" in argv] == [
         ["ruff", "check"]
-    ]
-    assert all("--offline" in argv for argv in result.argvs())
+    ], result.argvs()
+    assert all("--offline" in argv for argv in result.argvs()), result.argvs()
 
 
 def test_a_private_git_source_reads_as_a_credential_failure(harness: Harness) -> None:
@@ -257,6 +259,6 @@ def test_a_private_git_source_reads_as_a_credential_failure(harness: Harness) ->
         rule(ONLINE_SYNC, response(1, refused), without=("--offline",)),
     ]
     result = harness.run(["prepare"], rules)
-    assert result.status == 1
-    assert "auth: uv sync --locked failed" in result.stderr
-    assert "credential helper" in result.stderr
+    assert result.status == 1, result.stderr
+    assert "auth: uv sync --locked failed" in result.stderr, result.stderr
+    assert "credential helper" in result.stderr, result.stderr

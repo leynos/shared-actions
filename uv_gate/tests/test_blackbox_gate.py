@@ -154,7 +154,7 @@ def test_run_is_frozen_offline_and_single(harness: Harness) -> None:
     assert result.status == 0
     assert result.argvs() == [
         ["run", "--frozen", "--offline", "--group", "dev", "--", "pytest", "-q"]
-    ]
+    ], result.argvs()
 
 
 def test_run_preserves_the_exit_status(harness: Harness) -> None:
@@ -230,7 +230,9 @@ def test_uv_sees_a_cleaned_environment(harness: Harness) -> None:
     assert seen["env"]["GITHUB_TOKEN"] is None
     assert seen["env"]["BASH_ENV"] is None
     # The only Git settings a fetching step is given are trusted directories.
-    assert seen["env"]["GIT_CONFIG_KEY_0"] in (None, "safe.directory")
+    assert seen["env"]["GIT_CONFIG_KEY_0"] in (None, "safe.directory"), seen["env"][
+        "GIT_CONFIG_KEY_0"
+    ]
     assert seen["env"]["UV_TOOL_DIR"] is None
     assert seen["env"]["GIT_TERMINAL_PROMPT"] == "0"
     assert seen["env"]["UV_CACHE_DIR"] == str(harness.cache), "the global cache"

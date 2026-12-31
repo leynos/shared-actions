@@ -31,16 +31,16 @@ def test_every_fetching_step_ignores_a_global_rewrite(harness: Harness) -> None:
             rule(["sync", "--locked"], response(0), without=("--offline",)),
         ],
     )
-    assert len(calls) == 2
+    assert len(calls) == 2, calls
     for call in calls:
-        assert "insteadof" not in call["git_config"].lower()
-        assert "user.name" not in call["git_config"]
+        assert "insteadof" not in call["git_config"].lower(), call["git_config"].lower()
+        assert "user.name" not in call["git_config"], call["git_config"]
 
 
 def test_the_run_command_sees_the_callers_configuration(harness: Harness) -> None:
     """A test suite run through the gate keeps the caller's identity."""
     (call,) = _seen(harness, ["run", "--", "pytest"], [rule(["run"], response(0))])
-    assert "user.name=Caller" in call["git_config"]
+    assert "user.name=Caller" in call["git_config"], call["git_config"]
 
 
 def test_the_tool_probe_is_isolated_and_its_command_is_not(harness: Harness) -> None:
@@ -50,13 +50,18 @@ def test_the_tool_probe_is_isolated_and_its_command_is_not(harness: Harness) -> 
         ["tool", "--from", "ruff==1", "--", "ruff"],
         [rule(["tool", "run"], response(0))],
     )
-    assert "user.name" not in probe["git_config"]
-    assert "user.name=Caller" in command["git_config"]
+    assert "user.name" not in probe["git_config"], probe["git_config"]
+    assert "user.name=Caller" in command["git_config"], command["git_config"]
 
 
 def test_safe_directory_still_reaches_a_fetching_step(harness: Harness) -> None:
     """A build in a repository owned by someone else can still ask Git."""
-    subprocess.Popen(["git", "init", "-q", str(harness.repo)]).wait()  # noqa: S603, S607
+    git_env = {"HOME": str(harness.home), "PATH": "/usr/bin:/bin"}
+    init = subprocess.Popen(  # noqa: S603  # fixed argv, test-only
+        ["git", "init", "-q", str(harness.repo)],  # noqa: S607  # found on PATH
+        env=git_env,
+    )
+    assert init.wait() == 0, "git init failed"
     foreign = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
     rules = [rule(["sync"], response(0))]
 
@@ -70,5 +75,7 @@ def test_safe_directory_still_reaches_a_fetching_step(harness: Harness) -> None:
     result = harness.run(["prepare"], rules, env=foreign)
 
     refused, trusted = result.uv_calls()
-    assert refused["git_status"] == ""
-    assert trusted["git_status"].strip() == ".git"
+    assert refused["git_status"] == "", "Git trusted a repository nobody listed"
+    assert trusted["git_status"].strip() == ".git", (
+        "the listed directory was not trusted"
+    )

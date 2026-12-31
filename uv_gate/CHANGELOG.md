@@ -18,7 +18,8 @@ All notable changes to `uv_gate` will be documented in this file.
   step that may fetch. A private Git source that needs a credential helper
   there is not supported through the gate, and proxy or certificate authority
   settings in Git configuration are ignored. The command that `run` or `tool`
-  executes still sees them.
+  executes reads the caller's global and system configuration files;
+  `GIT_CONFIG_*` variables are removed from every step.
 - Separate cache selection from creation and spell the short option set as
   individual flags.
 

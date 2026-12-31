@@ -18,13 +18,13 @@ pytestmark = pytest.mark.skipif(
 
 def test_an_option_after_the_separator_is_a_command_name_to_uv(tmp_path: Path) -> None:
     """`run -- --no-offline` must try to spawn it, not switch uv online."""
-    assert UV is not None
+    assert UV is not None, "a uv on PATH is required"
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "probe"\nversion = "0"\nrequires-python = ">=3.10"\n',
         encoding="utf-8",
     )
-    subprocess.Popen([UV, "lock", "--offline"], cwd=tmp_path).wait()  # noqa: S603
-    gate = subprocess.Popen(  # noqa: S603
+    subprocess.Popen([UV, "lock", "--offline"], cwd=tmp_path).wait()  # noqa: S603  # fixed argv, no shell
+    gate = subprocess.Popen(  # noqa: S603  # fixed argv, no shell
         [sys.executable, str(GATE), "run", "--", "--no-offline", "python", "-V"],
         cwd=tmp_path,
         stdout=subprocess.PIPE,

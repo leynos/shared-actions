@@ -5139,8 +5139,9 @@ cached:
 - `prepare` runs `uv sync --locked --offline`. On a `cache-miss`, an
   `offline-resolution`, a `missing-python` or a `missing-git-source` failure it
   runs one `uv sync --locked`.
-- `tool` runs `uv tool run --offline` and, on the same four classes, warms the
-  tool with one online run.
+- `tool` probes the pinned environment with `python -I -c pass` under
+  `uv tool run --offline` and, on the same four classes, repeats the probe once
+  online. It then runs the requested command once, offline, and never again.
 - `run` never goes online and never retries.
 - Authentication failures, stale or missing locks, missing packages and
   revisions, and anything unrecognized are reported once and never retried.
@@ -5156,9 +5157,18 @@ helper never runs `uv lock`.
   that may be failing, so the helper is a single standard-library file that
   each repository vendors byte-for-byte as `scripts/uv_gate.py`. The concordat
   rule compares its digest with the canonical copy's.
-- **Environment and cache.** The helper cleans inherited state (tokens, Git
-  configuration, `BASH_ENV`, and the uv switches that override its policy),
-  uses the global uv cache and selects `UV_LINK_MODE=copy` across filesystems.
+- **Environment and cache.** The helper cleans inherited state (tokens,
+  `GIT_CONFIG_*` variables, `BASH_ENV`, and the uv switches that override its
+  policy), uses the global uv cache and selects `UV_LINK_MODE=copy` across
+  filesystems.
+- **Git isolation per step.** A source must resolve alike on every machine, so
+  `isolated_git_environment` cuts the fetching steps off from global and system
+  Git configuration. The command that `run` or `tool` executes is not cut off,
+  because a test suite needs the caller's identity. `safe_directories` reads
+  the one setting carried over, at the start of a fetching step, so that a
+  build in a container can still ask Git for its version. The cost: credential
+  helpers, proxy and certificate authority settings and `url.insteadOf` from
+  those files do not apply to fetches.
 - **Bounded retry.** One offline attempt, then at most one online attempt, and
   only after a `cache-miss`, an `offline-resolution`, a `missing-python` or a
   `missing-git-source` failure (see the retry rule above).
@@ -5184,6 +5194,8 @@ The patterns in `SIGNATURES` match output recorded from a real uv, kept under
 update the fixture and the pattern together, and keep the black-box call-list
 tests: they are what prove that no failure class gains a retry. After a change
 to the helper, the digest every vendored copy must match changes too.
+`uv_gate/tests/test_real_uv.py` needs a POSIX `uv` on `PATH` and is skipped
+without one.
 
 ## Tested documentation examples
 

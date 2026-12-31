@@ -37,7 +37,7 @@ def test_tool_runs_a_pinned_tool_offline(harness: Harness) -> None:
             "ruff",
             "--version",
         ],
-    ]
+    ], result.argvs()
 
 
 def test_tool_accepts_the_at_version_form(harness: Harness) -> None:
@@ -45,7 +45,12 @@ def test_tool_accepts_the_at_version_form(harness: Harness) -> None:
     result = harness.run(
         ["tool", "--", "typos@1.2.3", "--version"], [rule(["tool", "run"], response(0))]
     )
-    assert result.status == 0
+    assert result.status == 0, result.stderr
+    probe = ["--from", "typos==1.2.3", "--", "python", "-I", "-c", "pass"]
+    assert result.argvs() == [
+        ["tool", "run", "--offline", *probe],
+        ["tool", "run", "--offline", "--", "typos@1.2.3", "--version"],
+    ], "the probe takes a requirement, the command keeps the form it was given"
 
 
 @pytest.mark.parametrize(
@@ -62,9 +67,9 @@ def test_tool_refuses_unpinned_specs_without_calling_uv(
 ) -> None:
     """Unpinned tools are refused before uv is run."""
     result = harness.run(args, [rule(["tool", "run"], response(0))])
-    assert result.status == 2
-    assert "not pinned" in result.stderr
-    assert result.argvs() == []
+    assert result.status == 2, result.stderr
+    assert "not pinned" in result.stderr, result.stderr
+    assert result.argvs() == [], result.argvs()
 
 
 def test_tool_warms_online_once_on_a_cache_miss(harness: Harness) -> None:
@@ -78,7 +83,7 @@ def test_tool_warms_online_once_on_a_cache_miss(harness: Harness) -> None:
         rule(["tool", "run"], response(0), without=("--offline",)),
     ]
     result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 0
+    assert result.status == 0, result.stderr
     assert result.argvs() == [
         [
             "tool",
@@ -94,17 +99,17 @@ def test_tool_warms_online_once_on_a_cache_miss(harness: Harness) -> None:
         ],
         ["tool", "run", "--from", "ruff==1", "--", "python", "-I", "-c", "pass"],
         ["tool", "run", "--offline", "--from", "ruff==1", "--", "ruff"],
-    ]
+    ], result.argvs()
 
 
 @pytest.mark.parametrize("flag", ["--version", "-V"])
 def test_version_is_a_subprocess_contract(harness: Harness, flag: str) -> None:
     """Run for real, the switch prints one exact line, no stderr, and calls no uv."""
     result = harness.run([flag], [])
-    assert result.status == 0
-    assert result.stdout == "uv_gate 0.2.5\n"
-    assert result.stderr == ""
-    assert result.uv_calls() == []
+    assert result.status == 0, result.stderr
+    assert result.stdout == "uv_gate 0.2.5\n", result.stdout
+    assert result.stderr == "", result.stderr
+    assert result.uv_calls() == [], "uv was called"
 
 
 def test_tool_online_warm_is_bounded(harness: Harness) -> None:
@@ -113,8 +118,8 @@ def test_tool_online_warm_is_bounded(harness: Harness) -> None:
         rule(["tool", "run"], response(1, fixture_text("cache_miss"))),
     ]
     result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 1
-    assert len(result.argvs()) == 2
+    assert result.status == 1, result.stderr
+    assert len(result.argvs()) == 2, result.argvs()
 
 
 @pytest.mark.parametrize(
@@ -139,17 +144,17 @@ def test_tool_never_retries_other_failures(
     """Every class other than a miss stops at the first attempt and is named."""
     rules = [rule(["tool", "run"], response(9, fixture_text(fixture)))]
     result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 9
-    assert len(result.argvs()) == 1
-    assert f"uv-gate: {label}:" in result.stderr
+    assert result.status == 9, result.stderr
+    assert len(result.argvs()) == 1, result.argvs()
+    assert f"uv-gate: {label}:" in result.stderr, result.stderr
 
 
 def test_tool_does_not_retry_an_unrecognised_failure(harness: Harness) -> None:
     """Output that matches no signature is one attempt with uv's own status."""
     rules = [rule(["tool", "run"], response(4, "something odd"))]
     result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 4
-    assert len(result.argvs()) == 1
+    assert result.status == 4, result.stderr
+    assert len(result.argvs()) == 1, result.argvs()
 
 
 def test_tool_warms_online_once_when_a_registry_package_is_uncached(
@@ -165,8 +170,8 @@ def test_tool_warms_online_once_when_a_registry_package_is_uncached(
         rule(["tool", "run"], response(0), without=("--offline",)),
     ]
     result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 0
-    assert len(result.argvs()) == 3
+    assert result.status == 0, result.stderr
+    assert len(result.argvs()) == 3, result.argvs()
 
 
 def test_tool_warms_online_once_on_offline_resolution(harness: Harness) -> None:
@@ -183,9 +188,9 @@ def test_tool_warms_online_once_on_offline_resolution(harness: Harness) -> None:
         ),
     ]
     result = harness.run(["tool", "--from", "ruff==1", "--", "ruff"], rules)
-    assert result.status == 1
-    assert len(result.argvs()) == 2
-    assert "uv-gate: stale-lock:" in result.stderr
+    assert result.status == 1, result.stderr
+    assert len(result.argvs()) == 2, result.argvs()
+    assert "uv-gate: stale-lock:" in result.stderr, result.stderr
 
 
 def test_tool_online_step_can_be_forbidden(harness: Harness) -> None:
@@ -196,8 +201,8 @@ def test_tool_online_step_can_be_forbidden(harness: Harness) -> None:
         rules,
         env={"UV_GATE_ALLOW_ONLINE": "0"},
     )
-    assert result.status == 1
-    assert len(result.argvs()) == 1
+    assert result.status == 1, result.stderr
+    assert len(result.argvs()) == 1, result.argvs()
 
 
 # command boundary ------------------------------------------------------------
@@ -220,5 +225,7 @@ def test_the_command_stays_behind_a_literal_separator(
     result = harness.run(
         args, [rule(["run"], response(0)), rule(["tool"], response(0))]
     )
-    assert result.status == 0
-    assert result.argvs()[-1][-len(boundary) :] == boundary
+    assert result.status == 0, result.stderr
+    assert result.argvs()[-1][-len(boundary) :] == boundary, result.argvs()[-1][
+        -len(boundary) :
+    ]

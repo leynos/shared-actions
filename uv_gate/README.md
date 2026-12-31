@@ -39,7 +39,7 @@ The tool helper first requests the pinned environment with a no-op
 succeeds, the requested command runs once through offline uv. A failure in the
 command itself is final, even if its diagnostics resemble a cache miss. Both
 `--no-cache` and `--no-cache-dir` are refused before resolution. The offline
-switch governs uv resolution. Tools retain their own network behaviour.
+switch governs uv resolution. Tools keep their network behaviour.
 
 Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 
@@ -70,19 +70,12 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 
 ### Git configuration and fetching
 
-Every step that may fetch (`prepare`, the `tool` probe and each online retry)
-runs with `GIT_CONFIG_GLOBAL` set to the null device and
-`GIT_CONFIG_NOSYSTEM=1`, so a source resolves the same way on every machine. A
-private Git source that needs a credential helper from global or system
-configuration is therefore not supported through the gate, and fails as `auth`.
-System-wide proxy, certificate authority and `url.insteadOf` settings in Git
-configuration are ignored too.
-
-`safe.directory` is the one setting carried into those steps. `prepare` builds
-the project, and a build that asks Git for its version would otherwise fail in
-a container job whose checkout belongs to another user.
-
-The command that `run` or `tool` executes keeps the caller's Git configuration.
+The steps that may fetch (`prepare`, the `tool` probe and each online retry)
+read no global or system Git configuration, apart from `safe.directory`. The
+command that `run` or `tool` executes reads the caller's global and system
+configuration files; `GIT_CONFIG_*` variables are removed from every step. The
+[users' guide](../docs/users-guide.md) says what this means for private
+sources, proxies and certificate authorities.
 
 ## Failure classes
 

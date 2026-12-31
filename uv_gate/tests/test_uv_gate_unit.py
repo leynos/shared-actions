@@ -6,6 +6,8 @@ import os
 import pathlib
 import stat
 import sys
+import threading
+import time
 import types
 import typing as typ
 
@@ -558,9 +560,9 @@ def test_the_version_is_reported(flag: str, capsys: pytest.CaptureFixture[str]) 
     """Either switch prints exactly the helper's version, nothing else, and exits 0."""
     assert uv_gate.main([flag]) == 0
     captured = capsys.readouterr()
-    assert captured.out == "uv_gate 0.2.5\n"
+    assert captured.out == "uv_gate 0.2.5\n", captured.out
     assert captured.err == ""
-    assert uv_gate.VERSION == "0.2.5"
+    assert uv_gate.VERSION == "0.2.5", uv_gate.VERSION
 
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -650,10 +652,12 @@ def test_cache_resolution_does_not_create_directories(tmp_path: Path) -> None:
     """Selecting a path has no filesystem effects until creation is requested."""
     cache = tmp_path / "global"
     ci = {"GITHUB_ACTIONS": "true", "UV_CACHE_DIR": str(cache)}
-    assert uv_gate._cache_location(ci, "uv", {}) == cache
-    assert not cache.exists()
+    assert uv_gate._cache_location(ci, "uv", {}) == cache, uv_gate._cache_location(
+        ci, "uv", {}
+    )
+    assert not cache.exists(), "asking for the location created it"
     uv_gate._ensure_cache(cache)
-    assert cache.is_dir()
+    assert cache.is_dir(), "the cache was not created"
 
 
 @pytest.mark.parametrize(
@@ -678,17 +682,94 @@ def test_clean_environment_drops_lody_spelt_another_way(tmp_path: Path) -> None:
     env = uv_gate.clean_environment(
         {"PATH": SEP.join(["/usr/bin", spelt, "/bin"])}, tmp_path
     )
-    assert env["PATH"].split(SEP) == ["/usr/bin", "/bin"]
+    assert env["PATH"].split(SEP) == ["/usr/bin", "/bin"], env["PATH"].split(SEP)
 
 
+@pytest.mark.parametrize(
+    ("script", "said"),
+    [
+        ("exec /bin/sleep 30", "did not answer"),
+        ("exit 128", "exited with status 128"),
+    ],
+)
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX fake git")
-def test_a_git_query_that_hangs_is_a_named_refusal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_an_unreadable_git_setting_is_reported_and_passed_over(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    script: str,
+    said: str,
 ) -> None:
-    """A `git config` that never answers is stopped, not waited for or skipped."""
+    """A query that hangs or fails is stopped and named, and stops nothing else."""
     fake = tmp_path / "git"
-    fake.write_text("#!/bin/sh\nexec /bin/sleep 30\n", encoding="utf-8")
+    fake.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
     fake.chmod(0o755)
-    monkeypatch.setattr(uv_gate, "CACHE_QUERY_SECONDS", 0.2)
-    with pytest.raises(uv_gate.GateError, match="did not answer"):
-        uv_gate.fetch_environment({"PATH": str(tmp_path)})
+    monkeypatch.setattr(uv_gate, "CACHE_QUERY_SECONDS", 0.5)
+    started = time.monotonic()
+    assert uv_gate.safe_directories({"PATH": str(tmp_path)}) == [], script
+    assert time.monotonic() - started < 10, "the query was waited for, not stopped"
+    assert said in capsys.readouterr().err, "the cause is not named"
+
+
+@given(st.lists(st.text(st.characters(exclude_characters="\0", codec="utf-8"))))
+def test_every_trusted_directory_is_carried_over_as_written(
+    values: list[str],
+) -> None:
+    """The count, keys and values describe exactly the list given."""
+    env = uv_gate.isolated_git_environment({}, values)
+    count = int(env.get("GIT_CONFIG_COUNT", "0"))
+    assert count == len(values), env
+    assert [env[f"GIT_CONFIG_KEY_{n}"] for n in range(count)] == [
+        "safe.directory"
+    ] * count, env
+    assert [env[f"GIT_CONFIG_VALUE_{n}"] for n in range(count)] == values, env
+    assert env["GIT_CONFIG_NOSYSTEM"] == "1", env
+    assert env["GIT_CONFIG_GLOBAL"] == os.devnull, env
+
+
+@given(st.lists(st.sampled_from(["", "."]), max_size=4), st.sampled_from(["", "/"]))
+def test_no_spelling_of_the_lody_directory_stays_on_path(
+    filler: list[str], trailing: str
+) -> None:
+    """Dot and doubled separators hide nothing, and a sibling is kept."""
+    home = "/home/caller"
+    spelt = "/".join([home, *filler, ".lody", *filler, "bin"]) + trailing
+    sibling = f"{home}/.lody-tools"
+    env = uv_gate.clean_environment(
+        {"PATH": SEP.join([spelt, sibling])}, pathlib.Path(home)
+    )
+    assert env["PATH"] == sibling, spelt
+
+
+@given(st.lists(st.binary(min_size=1, max_size=6000), max_size=6))
+def test_the_stderr_tail_is_the_end_of_the_stream(chunks: list[bytes]) -> None:
+    """However the output is split, the tail holds its last bytes and no more."""
+    read_end, write_end = os.pipe()
+    tail = bytearray()
+    exited = threading.Event()
+    exited.set()  # nothing is forwarded; only the tail is under test
+    reader = threading.Thread(target=uv_gate._pump, args=(read_end, tail, exited))
+    reader.start()
+    for chunk in chunks:
+        os.write(write_end, chunk)
+    os.close(write_end)
+    reader.join()
+    os.close(read_end)
+    assert bytes(tail) == b"".join(chunks)[-uv_gate.TAIL_BYTES :], len(tail)
+
+
+@pytest.mark.parametrize(
+    ("args", "spec", "expected"),
+    [
+        ([], "typos@1.2.3", ["--from", "typos==1.2.3"]),
+        ([], "typos==1.2.3", ["--from", "typos==1.2.3"]),
+        (["--from", "ruff==1"], "ruff==1", ["--from", "ruff==1"]),
+        (["--from=ruff==1"], "ruff==1", ["--from=ruff==1"]),
+        ([], "typos@latest", ["--from", "typos@latest"]),
+    ],
+)
+def test_the_probe_is_given_a_requirement(
+    args: list[str], spec: str, expected: list[str]
+) -> None:
+    """Only an exact ``name@version`` command is rewritten for ``--from``."""
+    assert uv_gate._probe_options(args, spec) == expected, spec

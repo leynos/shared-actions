@@ -63,3 +63,19 @@ def test_automerge_can_reach_no_environment_or_other_secret() -> None:
         assert "environment" not in job, f"{name} declares an environment"
         # A called workflow could declare one where this test cannot see it.
         assert "uses" not in job, f"{name} calls another workflow"
+
+
+def test_default_token_warning_is_limited_to_live_fallbacks() -> None:
+    """The warning and token selection must use the same optional secret."""
+    workflow = yaml.safe_load(AUTOMERGE_WORKFLOW.read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["automerge"]["steps"]
+    run = next(step for step in steps if "INPUT_GITHUB_TOKEN" in step.get("env", {}))
+    assert (
+        run["env"].items()
+        >= {
+            "INPUT_GITHUB_TOKEN": "${{ secrets.github-token || github.token }}",
+            "WARN_DEFAULT_TOKEN": "${{ !inputs.dry-run && !secrets.github-token }}",
+        }.items()
+    )
+    assert "::warning::" in run["run"]
+    assert "WARN_DEFAULT_TOKEN" in run["run"]

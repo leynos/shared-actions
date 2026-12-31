@@ -161,6 +161,7 @@ jobs:
       - name: Run Dependabot auto-merge
         shell: bash
         env:
+          WARN_DEFAULT_TOKEN: ${{ !inputs.dry-run && !secrets.github-token }}
           INPUT_GITHUB_TOKEN: ${{ secrets.github-token || github.token }}
           INPUT_REQUIRED_LABEL: ${{ inputs.required-label }}
           INPUT_MERGE_METHOD: ${{ inputs.merge-method }}
@@ -169,6 +170,9 @@ jobs:
           _REPOSITORY: ${{ inputs.repository }}
         run: |
           set -euo pipefail
+          if [[ "${WARN_DEFAULT_TOKEN}" == "true" ]]; then
+            echo "::warning::Using github.token. Merges made with this token do not trigger push workflows such as coverage publication and cache warming."
+          fi
           if [[ -n "${_PR_NUMBER}" && "${_PR_NUMBER}" != "0" ]]; then
             export INPUT_PULL_REQUEST_NUMBER="${_PR_NUMBER}"
           fi

@@ -57,6 +57,25 @@ def _keeps_link(root: Path, source: Path) -> bool:
     return source.resolve().is_relative_to(root.resolve())
 
 
+def _seed_entry(root: Path, source: Path, target: Path) -> bool:
+    """Copy one tracked entry, saying whether anything was written."""
+    if target.is_symlink() or target.exists():
+        return False
+    linked = source.is_symlink()
+    # A submodule that is not checked out is a directory with nothing to copy.
+    if not source.is_file() and not (linked and source.is_dir()):
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if linked and _keeps_link(root, source):
+        shutil.copy2(source, target, follow_symlinks=False)
+    elif source.is_dir():
+        # A link to a directory outside the tree is copied by content.
+        shutil.copytree(source, target)
+    else:
+        shutil.copy2(source, target)
+    return True
+
+
 def seed_tree(root: Path, destination: Path, mutants_dir: str = "mutants") -> int:
     """Copy the tracked files of *root* into *destination*.
 
@@ -77,23 +96,7 @@ def seed_tree(root: Path, destination: Path, mutants_dir: str = "mutants") -> in
     """
     written = 0
     for name in tracked_files(root):
-        source = root / name
-        target = destination / name
         if PurePosixPath(name).is_relative_to(mutants_dir):
             continue
-        if target.is_symlink() or target.exists():
-            continue
-        keep = source.is_symlink() and _keeps_link(root, source)
-        # A submodule that is not checked out is a directory with nothing to copy.
-        if not (source.is_file() or (source.is_symlink() and source.is_dir())):
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if keep:
-            shutil.copy2(source, target, follow_symlinks=False)
-        elif source.is_dir():
-            # A link to a directory outside the tree is copied by content.
-            shutil.copytree(source, target)
-        else:
-            shutil.copy2(source, target)
-        written += 1
+        written += _seed_entry(root, root / name, destination / name)
     return written

@@ -581,6 +581,24 @@ def _holds_nothing_to_mutate(
     )
 
 
+def _run_in_seeded_sandbox(
+    globs: list[str], changed: list[str], mutmut_version: str, extra_args: str
+) -> bool:
+    """Seed the sandbox and run mutmut, saying whether there are results."""
+    project_root = Path.cwd()
+    _seed_sandbox(project_root)
+    # A second's grace for file systems that round modification times down.
+    started = time.time() - 1
+    return _run_mutation_testing(
+        globs,
+        mutmut_version,
+        extra_args,
+        nothing_expected=lambda: _holds_nothing_to_mutate(
+            project_root / _mutants_dir(project_root), changed, started
+        ),
+    )
+
+
 def _open_utf8_file(path: str, mode: str) -> typ.TextIO:
     """Open a text file with an explicit UTF-8 encoding."""
     # Keep encoding fixed; the mode remains mutable at the call site.
@@ -670,28 +688,14 @@ def main(
             _write_no_source_summary(summary_env)
             return
 
-    project_root = Path.cwd()
-    _seed_sandbox(project_root)
-    changed = (
-        [
+    changed: list[str] = []
+    if globs:
+        changed = [
             name
             for name in files.split()
             if _module_glob_for(name, module_prefix_strip, scope) is not None
         ]
-        if globs
-        else []
-    )
-    # A second's grace for file systems that round modification times down.
-    started = time.time() - 1
-    ran = _run_mutation_testing(
-        globs,
-        mutmut_version,
-        extra_args,
-        nothing_expected=lambda: _holds_nothing_to_mutate(
-            project_root / _mutants_dir(project_root), changed, started
-        ),
-    )
-    if not ran:
+    if not _run_in_seeded_sandbox(globs, changed, mutmut_version, extra_args):
         Path(results_file).write_text("", encoding="utf-8")
         _write_no_source_summary(summary_env)
         return

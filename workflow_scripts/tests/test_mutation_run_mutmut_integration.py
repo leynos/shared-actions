@@ -170,20 +170,20 @@ def test_real_mutmut_skips_excluded_only_change(
 
 
 @pytest.mark.parametrize(
-    ("changed", "content"),
+    "change",
     [
-        pytest.param("src/pkg/names.py", "NAME = 'x'\n", id="declarations-only"),
-        pytest.param("src/pkg/check_test.py", "import os\n", id="test-code-only"),
+        pytest.param(("src/pkg/names.py", "NAME = 'x'\n"), id="declarations-only"),
+        pytest.param(("src/pkg/check_test.py", "import os\n"), id="test-code-only"),
     ],
 )
 def test_a_walked_file_with_nothing_to_mutate_is_a_notice(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    changed: str,
-    content: str,
+    change: tuple[str, str],
 ) -> None:
     """The filters work, so selecting no mutant is not a failure."""
+    changed, content = change
     project = _create_project(tmp_path, monkeypatch)
     (project.root / changed).write_text(content, encoding="utf-8")
     monkeypatch.setenv("INPUT_FILES", changed)

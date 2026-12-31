@@ -2,10 +2,9 @@
 
 Package Rust release artefacts into Linux distribution formats using nFPM.
 
-The action installs `uv` (for inline Python dependencies) and the `nfpm`
-command-line interface before invoking the reusable packaging helper shipped in
-this repository. It supports Debian, RPM, Alpine, Arch, IPK and SRPM outputs
-via nFPM.
+The action installs `uv` for inline Python dependencies and uses the
+[internal nFPM installer](../install-nfpm/README.md) to prepare the packaging
+CLI. It supports Debian, RPM, Alpine, Arch, IPK and SRPM outputs via nFPM.
 
 ## Inputs
 

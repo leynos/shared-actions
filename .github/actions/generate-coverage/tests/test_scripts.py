@@ -3908,3 +3908,52 @@ def test_run_python_integration_child_resolves_through_the_coverage_environment(
         "the coverage interpreter's child could not resolve an executable from "
         "the coverage environment's scripts directory"
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake uv helper emits POSIX sh")
+@pytest.mark.parametrize("crash", [False, True])
+def test_xdist_worker_coverage(
+    tmp_path: Path,
+    shell_stubs: StubManager,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    crash: bool,
+) -> None:
+    """Merge distinct worker lines and never publish a crashed worker's run."""
+    source = tmp_path / "product"
+    source.mkdir()
+    (source / "__init__.py").write_text(
+        "def select(worker):\n    if worker == 'gw0':\n        return 0\n    return 1\n"
+    )
+    (tmp_path / "test_product.py").write_text(
+        "import os\n"
+        "from product import select\n"
+        "def test_select(worker_id):\n"
+        "    assert select(worker_id) == int(worker_id[-1])\n"
+        + ("    if worker_id == 'gw1': os._exit(7)\n" if crash else "")
+    )
+    python, _argv = write_coverage_python(tmp_path)
+    bin_dir, _log = _write_fake_uv(tmp_path, _FakeUv(venv_python=python))
+    run = _PythonIntegrationRun(tmp_path, shell_stubs, bin_dir, monkeypatch)
+    env = _python_integration_env(
+        run,
+        {
+            "INPUT_PYTHON_SOURCE": "product",
+            "INPUT_PYTEST_WORKERS": "2",
+            "PYTEST_ADDOPTS": "--dist=each --max-worker-restart=0",
+        },
+    )
+    monkeypatch.chdir(tmp_path)
+    script = Path(__file__).resolve().parents[1] / "scripts" / "run_python.py"
+    code, stdout, stderr = run_script(script, env)
+    if crash:
+        assert code != 0
+        assert "crashed" in stdout + stderr
+        assert not Path(env["GITHUB_OUTPUT"]).exists()
+        return
+    assert code == 0, stdout + stderr
+    report = etree.parse(env["INPUT_OUTPUT_PATH"])
+    hits = report.xpath(
+        "//class[@filename='product/__init__.py']/lines/line[@hits>0]/@number"
+    )
+    assert {"3", "4"} <= set(hits)

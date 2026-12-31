@@ -547,6 +547,24 @@ GitHub Actions executes action steps sequentially in a single thread. The
 `functools.lru_cache` memoized `_coverage_python_cmd()` accessor therefore
 requires no explicit synchronization.
 
+Inside the coverage command, pytest-xdist runs distinct worker processes.
+Slipcover 1.0.18 creates a shared temporary directory in the controller.
+Workers inherit the instrumentation settings, collect hits in memory and write
+`coverage-gw*.json` on session finish. The controller merges available worker
+reports into `merged.json` for the Slipcover command to combine with its own
+counts. These files are internal to Slipcover and are separate from the
+coverage.py data file.
+
+A crashed worker can miss teardown. Surviving workers can therefore produce
+partial results. The action propagates the unsuccessful command exit and
+publishes no percentage. The integration test runs two workers with distinct
+executed lines and disables worker restarts for the crash case. It uses the
+same real Slipcover 1.1.0 fixture as the source boundary test.
+
+In 1.0.18 the worker applies `--omit` to its import matcher but does not pass
+it into the coverage collector. Use serial pytest when exclusions must apply
+consistently on that release.
+
 ### Coverage Venv API
 
 <!-- markdownlint-disable MD013 MD060 -->

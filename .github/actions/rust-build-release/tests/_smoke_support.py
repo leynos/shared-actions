@@ -64,28 +64,11 @@ def _import_packaging_utils() -> ModuleType:
     return pkg_utils
 
 
-def _has_container_runtime() -> bool:
-    """Probe Docker before trying Podman as a fallback.
-
-    ```python
-    # When Docker is available, Podman is not probed:
-    _has_container_runtime()  # True
-    ```
-    """
-    return runtime_available(
-        "docker", cwd=BASE_PROJECT.project_dir
-    ) or runtime_available("podman", cwd=BASE_PROJECT.project_dir)
-
-
 def _supports_linux_cross() -> bool:
-    """Require a GNU/Linux host before probing container support.
-
-    ```python
-    # For a non-GNU/Linux HOST_TARGET, no runtime probe runs:
-    _supports_linux_cross()  # False
-    ```
-    """
-    return HOST_TARGET.endswith("-unknown-linux-gnu") and _has_container_runtime()
+    """Collect the Linux cross case independently of runtime availability."""
+    return HOST_TARGET.endswith("-unknown-linux-gnu") and HOST_TARGET != (
+        "aarch64-unknown-linux-gnu"
+    )
 
 
 def _windows_cross_targets() -> list[str]:
@@ -105,11 +88,11 @@ def _windows_cross_targets() -> list[str]:
 
 
 def _available_targets() -> list[str]:
-    """Query installed build support while retaining host-first target order.
+    """Collect host-first targets, deferring container probes to execution.
 
     ```python
-    # On a GNU/Linux host with neither Docker nor Podman available:
-    _available_targets()  # [HOST_TARGET], with no cross target appended
+    # On an x86_64 GNU/Linux host even without a container runtime:
+    _available_targets()  # [HOST_TARGET, "aarch64-unknown-linux-gnu"]
     ```
     """
     targets = [HOST_TARGET]

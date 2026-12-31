@@ -21,13 +21,15 @@ pushes, and which restricts the job itself, while pull-request events remain
 excluded. The real save decision, including that exclusion, is exercised in
 ``test_ratchet_baseline_publication.py``.
 
-Action-specific behaviour, such as the reporting step ``generate-coverage``
-emits, is covered in that action's own test directory.
+Both actions report the resulting bounded cache outcomes.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
 import typing as typ
 from pathlib import Path
 
@@ -290,3 +292,65 @@ def test_publish_baseline_is_validated_before_anything_runs(action: str) -> None
     assert "::error title=Invalid publish-baseline::" in script, (
         f"{action}: an invalid mode is not annotated"
     )
+
+
+@pytest.mark.parametrize("action", ACTION_IDS)
+@pytest.mark.parametrize(
+    ("outcomes", "expected"),
+    [
+        (("success", "true", "success"), ("hit", "saved")),
+        (("success", "", "skipped"), ("miss", "skipped")),
+        (("skipped", "", "skipped"), ("skipped", "skipped")),
+        (("failure", "private-key", "failure"), ("error", "error")),
+    ],
+)
+def test_cache_reporting(
+    action: str,
+    outcomes: tuple[str, str, str],
+    expected: tuple[str, str],
+    tmp_path: Path,
+) -> None:
+    """Run each action's reporter from a foreign directory with step outcomes."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("Bash is unavailable")
+    before, after = BASELINE_CACHE_STEPS[action]
+    restore_id = _step(action, before)["id"]
+    save_id = _step(action, after)["id"]
+    report = _step(action, "Report ratchet baseline cache decisions")
+    steps = _steps(action)
+    assert steps.index(_step(action, after)) < steps.index(report)
+    assert "always()" in report["if"]
+    restore, hit, save = outcomes
+    observations = {
+        "${{ inputs.with-ratchet }}": "true",
+        "true": "true",
+        f"${{{{ steps.{restore_id}.outcome }}}}": restore,
+        f"${{{{ steps.{restore_id}.outputs.cache-hit }}}}": hit,
+        f"${{{{ steps.{save_id}.outcome }}}}": save,
+    }
+    summary = tmp_path / "summary"
+    env = {key: observations[value] for key, value in report["env"].items()}
+    env.update(
+        GITHUB_ACTION_PATH=str(ACTIONS_ROOT / action), GITHUB_STEP_SUMMARY=str(summary)
+    )
+    result = subprocess.run(  # noqa: S603,TID251 - exercise the shipped fragment.
+        [bash, "-c", report["run"]],
+        env={**os.environ, **env},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    restored, saved = expected
+    assert result.stdout.splitlines() == [
+        f"metric ratchet-cache.restore={restored}",
+        f"metric ratchet-cache.save={saved}",
+        f"::notice title={action} ratchet cache::restore={restored} save={saved}",
+    ]
+    assert summary.read_text().splitlines() == [
+        f"### {action} ratchet cache",
+        f"- baseline restore: {restored}",
+        f"- baseline save: {saved}",
+    ]

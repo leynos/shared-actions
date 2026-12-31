@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Report baseline restore and save outcomes in metrics, a notice and the job
+  summary, including skipped and failed operations.
+
 - Never save the ratchet baseline on `pull_request` or `pull_request_target`,
   including when `publish-baseline: always` is set. Regression tests evaluate
   the shipped save condition through the composite fragment harness against a

@@ -80,7 +80,7 @@ def _run_ratchet_report(
     bash = shutil.which("bash")
     if bash is None:  # pragma: no cover - environment guard
         pytest.skip("bash not found on PATH")
-    process_env = {**os.environ, **environment}
+    process_env = {**os.environ, **environment, "GITHUB_ACTION_PATH": str(ACTION_DIR)}
     if summary_path is None:
         process_env.pop("GITHUB_STEP_SUMMARY", None)
     else:

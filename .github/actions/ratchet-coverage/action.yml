@@ -117,6 +117,7 @@ runs:
           --language rust
       shell: bash
     - name: Save baseline
+      id: save-baseline
       # Save under the same run-id-suffixed key the restore step uses as its
       # primary key. GitHub Actions cache entries are immutable, so the former
       # constant key could only ever be written once and then froze the
@@ -146,3 +147,12 @@ runs:
       with:
         path: ${{ inputs.baseline-file }}
         key: ratchet-baseline-${{ runner.os }}-${{ github.run_id }}
+    - name: Report ratchet baseline cache decisions
+      if: ${{ always() }}
+      shell: bash
+      env:
+        GC_WITH_RATCHET: 'true'
+        GC_RESTORE_STEP_OUTCOME: ${{ steps.restore-baseline.outcome }}
+        GC_RESTORE_CACHE_HIT: ${{ steps.restore-baseline.outputs.cache-hit }}
+        GC_SAVE_STEP_OUTCOME: ${{ steps.save-baseline.outcome }}
+      run: bash "$GITHUB_ACTION_PATH/../../scripts/report-ratchet-cache.sh" ratchet-coverage

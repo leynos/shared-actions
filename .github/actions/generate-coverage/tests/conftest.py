@@ -13,7 +13,6 @@ from syspath_hack import find_project_root, prepend_to_syspath
 if sys.platform.startswith("win"):
     pytest.skip("cmd-mox IPC is unavailable on Windows", allow_module_level=True)
 
-from _coverage_test_support import _load_module
 from _llvm_cov_test_support import INSTALLER_PATH, _load_installer
 
 from test_support.cmd_mox_stub_adapter import StubManager
@@ -26,6 +25,7 @@ if typ.TYPE_CHECKING:
 
 ROOT = find_project_root(start=Path(__file__).resolve().parent)
 prepend_to_syspath(ROOT)
+prepend_to_syspath(INSTALLER_PATH.parent)
 
 
 @pytest.fixture
@@ -56,7 +56,9 @@ def install_nextest_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     """
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.delenv("GITHUB_PATH", raising=False)
-    return _load_module(monkeypatch, "install_cargo_nextest")
+    return _load_installer(
+        INSTALLER_PATH.with_name("install_cargo_nextest.py"), "install_cargo_nextest"
+    )
 
 
 @pytest.fixture

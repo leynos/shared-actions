@@ -27,7 +27,7 @@ import pytest
 if typ.TYPE_CHECKING:
     from types import ModuleType
 
-_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "install_cargo_nextest.py"
+_SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "install_cargo_nextest.py"
 _VERIFIED_PAYLOAD = b"verified-cargo-nextest"
 _SHADOWING_PAYLOAD = b"shadowing-cargo-nextest"
 
@@ -44,6 +44,7 @@ def nextest_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.delenv("GITHUB_PATH", raising=False)
     monkeypatch.delitem(sys.modules, "install_cargo_nextest", raising=False)
+    monkeypatch.syspath_prepend(_SCRIPT.parent)
     spec = importlib.util.spec_from_file_location("install_cargo_nextest", _SCRIPT)
     if spec is None or spec.loader is None:  # pragma: no cover - import failure.
         message = f"could not load {_SCRIPT}"

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["typer"]
+# dependencies = ["typer", "tenacity>=8.2,<10.0"]
 # ///
 """Install cargo-nextest from its official release and verify its checksums.
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import http.client
 import logging
 import os
 import platform
@@ -23,12 +24,12 @@ import tarfile
 import tempfile
 import time
 import typing as typ
-import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
 
 import typer
+from coverage_download import ArchiveTooLargeError, download_bounded
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.DEBUG, format="%(levelname)s %(name)s %(message)s")
@@ -205,48 +206,6 @@ def _resolve_nextest_binary() -> Path | None:
     return candidate if candidate.is_file() else None
 
 
-class _ArchiveTooLargeError(Exception):
-    """Raised when a downloaded archive exceeds ``_MAX_ARCHIVE_BYTES``."""
-
-    def __init__(self, bytes_read: int) -> None:
-        """Record the number of bytes read when the archive limit was exceeded."""
-        super().__init__(
-            f"archive exceeded {_MAX_ARCHIVE_BYTES} bytes (read {bytes_read})"
-        )
-        self.bytes_read = bytes_read
-
-
-def _copy_bounded(
-    source: typ.IO[bytes],
-    destination: typ.IO[bytes],
-    max_bytes: int,
-    *,
-    chunk_size: int = 1024 * 1024,
-) -> int:
-    """Copy ``source`` to ``destination`` in chunks, up to ``max_bytes``.
-
-    Returns
-    -------
-    int
-        The total number of bytes copied.
-
-    Raises
-    ------
-    _ArchiveTooLargeError
-        If more than ``max_bytes`` are read from ``source`` before it is
-        exhausted.
-    """
-    total = 0
-    while True:
-        chunk = source.read(chunk_size)
-        if not chunk:
-            return total
-        total += len(chunk)
-        if total > max_bytes:
-            raise _ArchiveTooLargeError(total)
-        destination.write(chunk)
-
-
 def _download_archive(asset: ReleaseAsset, destination: Path) -> None:
     """Download the pinned official release archive to ``destination``."""
     url = (
@@ -262,12 +221,8 @@ def _download_archive(asset: ReleaseAsset, destination: Path) -> None:
     logger.info("event=nextest.download.start archive=%s url=%s", asset.filename, url)
     started = time.monotonic()
     try:
-        with (
-            urllib.request.urlopen(request, timeout=60) as response,  # noqa: S310
-            destination.open("wb") as output,
-        ):
-            bytes_written = _copy_bounded(response, output, _MAX_ARCHIVE_BYTES)
-    except _ArchiveTooLargeError as exc:
+        bytes_written = download_bounded(request, destination, _MAX_ARCHIVE_BYTES)
+    except ArchiveTooLargeError as exc:
         destination.unlink(missing_ok=True)
         duration = time.monotonic() - started
         logger.error(  # noqa: TRY400 - the caller converts this to an exit code.
@@ -287,7 +242,8 @@ def _download_archive(asset: ReleaseAsset, destination: Path) -> None:
             err=True,
         )
         raise typer.Exit(1) from exc
-    except (OSError, urllib.error.URLError) as exc:
+    except (OSError, http.client.IncompleteRead) as exc:
+        destination.unlink(missing_ok=True)
         duration = time.monotonic() - started
         logger.error(  # noqa: TRY400 - the caller converts this to an exit code.
             "event=nextest.download.finish archive=%s outcome=failed "

@@ -368,7 +368,7 @@ runs:
       shell: bash
     - name: Install cargo-nextest
       if: (steps.detect.outputs.lang == 'rust' || steps.detect.outputs.lang == 'mixed') && inputs.use-cargo-nextest == 'true'
-      run: uv run --script "${{ github.action_path }}/scripts/install_cargo_nextest.py"
+      run: uv run --script "${{ github.action_path }}/../../scripts/install_cargo_nextest.py"
       shell: bash
     # This isn't how you install cucumber :'(
     #- name: Install cargo-cucumber

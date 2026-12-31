@@ -68,12 +68,18 @@ def _copy_entry(root: Path, source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
+def _has_nothing_to_copy(source: Path) -> bool:
+    """Say whether *source* is missing, or a submodule that is not checked out."""
+    if not source.exists():
+        return True
+    return source.is_dir() and not source.is_symlink()
+
+
 def _seed_entry(root: Path, source: Path, target: Path) -> bool:
     """Copy one tracked entry, saying whether anything was written."""
-    present = target.is_symlink() or target.exists()
-    # A submodule that is not checked out is a directory with nothing to copy.
-    absent = source.is_dir() and not source.is_symlink()
-    if present or absent or not source.exists():
+    if target.is_symlink() or target.exists():
+        return False
+    if _has_nothing_to_copy(source):
         return False
     target.parent.mkdir(parents=True, exist_ok=True)
     _copy_entry(root, source, target)

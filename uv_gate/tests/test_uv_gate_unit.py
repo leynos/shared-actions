@@ -802,3 +802,25 @@ def test_the_probe_is_given_a_requirement(
 ) -> None:
     """Only an exact ``name@version`` command is rewritten for ``--from``."""
     assert uv_gate._probe_options(args, spec) == expected, spec
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX fake tools")
+def test_prepare_goes_on_when_git_stalls(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A silent Git is stopped and named, and the sync still runs, isolated."""
+    seen = tmp_path / "seen"
+    for name, script in (
+        ("git", "exec /bin/sleep 30"),
+        ("uv", f'echo "$GIT_CONFIG_NOSYSTEM ${{GIT_CONFIG_COUNT:-none}}" > {seen}'),
+    ):
+        fake = tmp_path / name
+        fake.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+        fake.chmod(0o755)
+    context = uv_gate.Context({"PATH": str(tmp_path)}, str(tmp_path / "uv"), tmp_path)
+    context.run_git = lambda env, timeout=0.5: uv_gate._run_git(env, timeout)
+    started = time.monotonic()
+    assert uv_gate.prepare(context, []) == 0, "the sync did not run"
+    assert time.monotonic() - started < 10, "the query was waited for, not stopped"
+    assert seen.read_text(encoding="utf-8") == "1 none\n", "expected isolation only"
+    assert "cannot read safe.directory" in capfd.readouterr().err, "not reported"

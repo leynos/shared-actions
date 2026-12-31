@@ -5166,11 +5166,11 @@ helper never runs `uv lock`.
   Git configuration. The command that `run` or `tool` executes is not cut off,
   because a test suite needs the caller's identity. One setting is carried over,
   `safe.directory`, so that a build in a container can still ask Git for its
-  version. `safe_directories` reads it and raises when it cannot;
-  `Context.for_fetching`, which `prepare` and `tool` call, then reports the
-  failure and carries none over. The cost: credential helpers, proxy and
-  certificate authority settings, and `url.insteadOf` from those files do not
-  apply to fetches.
+  version. `safe_directories` reads it and raises when it cannot; `prepare` and
+  `tool` ask through `_carried_directories`, which reports the failure and
+  carries none over. The cost: credential helpers, proxy and certificate
+  authority settings, and `url.insteadOf` from those files do not apply to
+  fetches.
 - **Bounded retry.** One offline attempt, then at most one online attempt, and
   only after a `cache-miss`, an `offline-resolution`, a `missing-python` or a
   `missing-git-source` failure (see the retry rule above).

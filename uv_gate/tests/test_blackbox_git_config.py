@@ -57,11 +57,11 @@ def test_the_tool_probe_is_isolated_and_its_command_is_not(harness: Harness) -> 
 def test_safe_directory_still_reaches_a_fetching_step(harness: Harness) -> None:
     """A build in a repository owned by someone else can still ask Git."""
     git_env = {"HOME": str(harness.home), "PATH": "/usr/bin:/bin"}
-    subprocess.run(  # noqa: S603,TID251  # fixed argv; checked, test-only
+    init = subprocess.Popen(  # noqa: S603  # fixed argv, test-only
         ["git", "init", "-q", str(harness.repo)],  # noqa: S607  # found on PATH
         env=git_env,
-        check=True,
     )
+    assert init.wait() == 0, "git init failed"
     foreign = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
     rules = [rule(["sync"], response(0))]
 

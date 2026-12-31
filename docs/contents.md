@@ -35,7 +35,7 @@
   v1.3.0, opt into environment checks, and meet the `install-nixie` glibc floor.
 - [Audited Dependabot auto-merge](migrating-to-audited-dependabot-automerge.md):
   adapt callers to commit-author eligibility checks.
-- [uv gate 0.2.5](migrating-to-uv-gate-0-2-5.md): flags now refused, single
+- [uv gate 0.2.5](uv-gate-v0-2-5-migration-guide.md): flags now refused, single
   tool execution and Git isolation while fetching.
 - [Job telemetry](migrating-to-ci-telemetry.md): add resource sampling and
   structured job outcomes.

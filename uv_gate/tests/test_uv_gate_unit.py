@@ -777,13 +777,13 @@ def test_the_stderr_tail_is_the_end_of_the_stream(chunks: list[bytes]) -> None:
     tail = bytearray()
     exited = threading.Event()
     exited.set()  # nothing is forwarded; only the tail is under test
-    reader = threading.Thread(target=uv_gate._pump, args=(read_end, tail, exited))
+    stream = os.fdopen(read_end, "rb", buffering=0)
+    reader = threading.Thread(target=uv_gate._pump, args=(stream, tail, exited))
     reader.start()
     for chunk in chunks:
         os.write(write_end, chunk)
     os.close(write_end)
     reader.join()
-    os.close(read_end)
     assert bytes(tail) == b"".join(chunks)[-uv_gate.TAIL_BYTES :], len(tail)
 
 
@@ -804,23 +804,113 @@ def test_the_probe_is_given_a_requirement(
     assert uv_gate._probe_options(args, spec) == expected, spec
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX fake tools")
+def _recording_context(
+    tmp_path: Path,
+    run_git: cabc.Callable[[cabc.Mapping[str, str]], tuple[int, str]],
+) -> tuple[uv_gate.Context, Path]:
+    """Return a context whose fake uv records the Git settings of each call."""
+    seen = tmp_path / "seen"
+    fake = tmp_path / "uv"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'echo "${GIT_CONFIG_NOSYSTEM:-0} ${GIT_CONFIG_VALUE_0:-none}" '
+        f">> {seen}\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    env = {"PATH": str(tmp_path)}
+    return uv_gate.Context(env, str(fake), tmp_path, run_git), seen
+
+
+def _prepare(context: uv_gate.Context) -> int:
+    """Run ``prepare`` with no options."""
+    return uv_gate.prepare(context, [])
+
+
+def _tool(context: uv_gate.Context) -> int:
+    """Run a pinned ``ruff`` through ``tool``."""
+    return uv_gate.tool(context, ["--from", "ruff==1"], ["ruff"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX fake uv")
+@pytest.mark.parametrize(
+    ("command", "fetched"),
+    [(_prepare, ["1 /trusted"]), (_tool, ["1 /trusted", "0 none"])],
+)
+def test_a_fetching_step_carries_what_git_trusts(
+    tmp_path: Path,
+    command: cabc.Callable[[uv_gate.Context], int],
+    fetched: list[str],
+) -> None:
+    """Each command's fetching step is isolated and keeps the trusted directory."""
+    context, seen = _recording_context(tmp_path, lambda _: (0, "/trusted\0"))
+    assert command(context) == 0, "the command failed"
+    assert seen.read_text(encoding="utf-8").splitlines() == fetched, "wrong settings"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX fake uv")
+@pytest.mark.parametrize(
+    "case",
+    [(_prepare, ["1 none"]), (_tool, ["1 none", "0 none"])],
+)
+def test_a_fetching_step_goes_on_when_git_fails(
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    case: tuple[cabc.Callable[[uv_gate.Context], int], list[str]],
+) -> None:
+    """The failure is named once, nothing is carried over and the command runs."""
+    command, fetched = case
+    context, seen = _recording_context(tmp_path, lambda _: (128, ""))
+    assert command(context) == 0, "the command did not go on"
+    assert seen.read_text(encoding="utf-8").splitlines() == fetched, "wrong settings"
+    said = capfd.readouterr().err
+    assert said.count("cannot read safe.directory") == 1, said
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX fake git")
 def test_prepare_goes_on_when_git_stalls(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """A silent Git is stopped and named, and the sync still runs, isolated."""
-    seen = tmp_path / "seen"
-    for name, script in (
-        ("git", "exec /bin/sleep 30"),
-        ("uv", f'echo "$GIT_CONFIG_NOSYSTEM ${{GIT_CONFIG_COUNT:-none}}" > {seen}'),
-    ):
-        fake = tmp_path / name
-        fake.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
-        fake.chmod(0o755)
-    context = uv_gate.Context({"PATH": str(tmp_path)}, str(tmp_path / "uv"), tmp_path)
-    context.run_git = lambda env, timeout=0.5: uv_gate._run_git(env, timeout)
+    git = tmp_path / "git"
+    git.write_text("#!/bin/sh\nexec /bin/sleep 30\n", encoding="utf-8")
+    git.chmod(0o755)
+    context, seen = _recording_context(
+        tmp_path, lambda env: uv_gate._run_git(env, timeout=0.5)
+    )
     started = time.monotonic()
     assert uv_gate.prepare(context, []) == 0, "the sync did not run"
     assert time.monotonic() - started < 10, "the query was waited for, not stopped"
     assert seen.read_text(encoding="utf-8") == "1 none\n", "expected isolation only"
     assert "cannot read safe.directory" in capfd.readouterr().err, "not reported"
+
+
+def test_a_host_without_git_has_no_trusted_directory(tmp_path: Path) -> None:
+    """No Git on ``PATH`` reads as an unset key, not as a failure."""
+    assert uv_gate._run_git({"PATH": str(tmp_path)}) == (1, ""), "expected unset"
+
+
+@pytest.mark.parametrize("spec", ["python@3.13", "pypy@3.11"])
+def test_an_interpreter_selector_reaches_the_probe_as_written(spec: str) -> None:
+    """``==`` would ask uv for something else than the command does."""
+    assert uv_gate._probe_options([], spec) == ["--from", spec], spec
+
+
+def test_the_reader_owns_its_pipe_until_end_of_file(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """An abandoned reader keeps its descriptor, and forwards nothing more."""
+    read_end, write_end = os.pipe()
+    stream = os.fdopen(read_end, "rb", buffering=0)
+    tail = bytearray()
+    exited = threading.Event()
+    exited.set()
+    reader = threading.Thread(target=uv_gate._pump, args=(stream, tail, exited))
+    reader.start()
+    os.write(write_end, b"late")
+    reader.join(0.2)
+    assert not stream.closed, "the descriptor was given up while the pipe was open"
+    os.close(write_end)
+    reader.join(5)
+    assert stream.closed, "the reader did not close its own pipe"
+    assert capfd.readouterr().err == "", "late output was forwarded"

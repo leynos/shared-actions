@@ -814,6 +814,10 @@ lint:
   `--cache-dir`, `--force-reinstall` and the flags it sets itself. A caller
   that passed `--cache-dir`, `--no-cache-dir` or `--force-reinstall` before
   0.2.5 must drop it.
+- After uv exits, the helper waits five seconds for standard error to close. If
+  a detached child still holds it, the helper carries on and prints
+  `stderr was not fully read after 5 s; it may be incomplete.`
+- Entries under `~/.lody` are removed from `PATH`, however they are spelt.
 - A literal `--` separates uv's options from the command, so
   `run -- --no-offline` names a command called `--no-offline`.
 - It drops inherited `UV_OFFLINE`, `UV_NO_CACHE`, tokens and `GIT_CONFIG_*`
@@ -828,7 +832,7 @@ lint:
   command with `uv-gate: metric uv-gate.<command>=<ok|failed|refused>`.
 
 Upgrading a vendored copy from 0.2.4 is described in
-[Migrating to uv_gate 0.2.5](./migrating-to-uv-gate-0-2-5.md).
+[`uv_gate` 0.2.5 migration guide](./uv-gate-v0-2-5-migration-guide.md).
 
 After editing the canonical file, every vendored copy must be refreshed to
 match its digest; see the developers' guide.

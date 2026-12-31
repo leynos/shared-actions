@@ -364,7 +364,7 @@ runs:
           ${{ runner.os }}-llvmcov-
     - name: Install cargo-llvm-cov
       if: steps.detect.outputs.lang == 'rust' || steps.detect.outputs.lang == 'mixed'
-      run: uv run --script "${{ github.action_path }}/scripts/install_cargo_llvm_cov.py"
+      run: uv run --script "${{ github.action_path }}/../../scripts/install_cargo_llvm_cov.py"
       shell: bash
     - name: Install cargo-nextest
       if: (steps.detect.outputs.lang == 'rust' || steps.detect.outputs.lang == 'mixed') && inputs.use-cargo-nextest == 'true'

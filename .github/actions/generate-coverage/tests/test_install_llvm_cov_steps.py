@@ -9,11 +9,15 @@ anywhere provisioning ``cargo-binstall``, and no cache path for it.
 
 from __future__ import annotations
 
+import os
 import pathlib
+import shutil
+import subprocess
 import typing as typ
 
 import pytest
 import yaml
+from _llvm_cov_test_support import _FAKE_BINARY
 
 ACTIONS_DIR = pathlib.Path(__file__).resolve().parents[2]
 ACTIONS = {
@@ -77,3 +81,41 @@ def test_generate_coverage_cargo_cache_omits_cargo_binstall() -> None:
     ]
     assert "~/.cargo/bin/cargo-binstall" not in paths
     assert "~/.cargo/bin/cargo-llvm-cov" in paths
+
+
+@pytest.mark.skipif(os.name == "nt", reason="local binary fixture is a POSIX script")
+@pytest.mark.parametrize("action", list(ACTIONS))
+def test_manifest_installer_reuses_local_binary(
+    action: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Both manifest commands resolve their own tree from an unrelated cwd."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("Bash is unavailable")
+    binary = tmp_path / "bin" / "cargo-llvm-cov"
+    binary.parent.mkdir()
+    binary.write_bytes(_FAKE_BINARY)
+    binary.chmod(0o755)
+    (step,) = _install_steps(action)
+    command = step["run"].replace("${{ github.action_path }}", "$GITHUB_ACTION_PATH")
+    env = {
+        **os.environ,
+        "GITHUB_ACTION_PATH": str(ACTIONS[action].parent),
+        "GITHUB_PATH": str(tmp_path / "path"),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        "CARGO_HOME": str(tmp_path),
+        "RUNNER_OS": "Linux",
+        "RUNNER_ARCH": "X64",
+    }
+    result = subprocess.run(  # noqa: S603,TID251 - exercise both shipped steps.
+        [bash, "-c", command],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
+    assert "cargo-llvm-cov.install=reused" in result.stdout
+    assert (tmp_path / "path").read_text().splitlines() == [str(binary.parent)]

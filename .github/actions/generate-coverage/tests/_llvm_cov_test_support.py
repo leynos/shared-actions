@@ -38,27 +38,16 @@ _WRONG_VERSION_BINARY = b"#!/bin/sh\necho 'cargo-llvm-cov 0.6.24'\n"
 
 ACTIONS_DIR = Path(__file__).resolve().parents[2]
 
-#: Both actions ship the installer; the suite runs against each copy so the
-#: ratchet-coverage one is executed rather than assumed identical.
-INSTALLER_COPIES = {
-    "generate-coverage": ACTIONS_DIR
-    / "generate-coverage"
-    / "scripts"
-    / "install_cargo_llvm_cov.py",
-    "ratchet-coverage": ACTIONS_DIR
-    / "ratchet-coverage"
-    / "scripts"
-    / "install_cargo_llvm_cov.py",
-}
+INSTALLER_PATH = ACTIONS_DIR.parent / "scripts" / "install_cargo_llvm_cov.py"
 
 
 def _load_installer(script: Path, name: str) -> ModuleType:
-    """Load one installer copy from ``script`` under module name ``name``."""
+    """Load one installer from ``script`` under module name ``name``."""
     spec = importlib.util.spec_from_file_location(name, script)
     if spec is None or spec.loader is None:
         # A helper raises rather than asserts: an assertion here would report
         # as a failing test in whichever module happened to request the
-        # fixture, rather than as the missing installer copy it is.
+        # fixture, rather than as the missing installer it is.
         message = f"could not load {name} from {script}"
         raise RuntimeError(message)
     module = importlib.util.module_from_spec(spec)

@@ -13,25 +13,18 @@ entry point in ``test_install_cargo_llvm_cov_entrypoint.py``.
 from __future__ import annotations
 
 import typing as typ
-from pathlib import Path
 
 import pytest
 import typer
 from _coverage_test_support import _exit_code
 from _llvm_cov_test_support import (
-    INSTALLER_COPIES,
     RUNNERS,
     _job_environment,
 )
 
 if typ.TYPE_CHECKING:
+    from pathlib import Path
     from types import ModuleType
-
-
-def test_both_actions_ship_the_same_installer() -> None:
-    """The two copies are byte-identical, so a fix in one cannot miss the other."""
-    contents = {name: path.read_bytes() for name, path in INSTALLER_COPIES.items()}
-    assert contents["generate-coverage"] == contents["ratchet-coverage"]
 
 
 @pytest.mark.parametrize("runner", list(RUNNERS.values()), ids=list(RUNNERS))
@@ -153,15 +146,11 @@ def test_resolve_tool_uses_an_injected_resolver(
     ``RESOLVER_PATH`` points at nothing for the duration, which would fail the
     call were the dependency still resolved from disk.
     """
+    resolver = install_llvm_cov_module.load_resolver(
+        install_llvm_cov_module.RESOLVER_PATH
+    )
     monkeypatch.setattr(
         install_llvm_cov_module, "RESOLVER_PATH", tmp_path / "absent.py"
-    )
-    resolver = install_llvm_cov_module.load_resolver(
-        Path(install_llvm_cov_module.__file__).resolve().parents[3]
-        / "actions"
-        / "install-tool"
-        / "scripts"
-        / "resolve_tool.py"
     )
 
     tool = install_llvm_cov_module.resolve_tool(

@@ -55,8 +55,8 @@ MANIFEST_UNREADABLE = "manifest-unreadable"
 RESOLVER_UNAVAILABLE = "resolver-unavailable"
 
 #: Where the manifest and the shared resolver live relative to this script:
-#: ``<repo>/.github/actions/<action>/scripts/<this file>``.
-_GITHUB_DIR = Path(__file__).resolve().parents[3]
+#: ``<repo>/.github/scripts/<this file>``.
+_GITHUB_DIR = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = _GITHUB_DIR / "tool-manifest.toml"
 RESOLVER_PATH = _GITHUB_DIR / "actions" / "install-tool" / "scripts" / "resolve_tool.py"
 

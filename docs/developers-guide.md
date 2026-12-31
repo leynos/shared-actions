@@ -2530,7 +2530,7 @@ script for tests does not replace the test process's own streams.
 ## `generate-coverage` and `ratchet-coverage` cargo-llvm-cov installation
 
 Both coverage actions install `cargo-llvm-cov` with the same script,
-`scripts/install_cargo_llvm_cov.py`, from the repository's tool manifest
+`.github/scripts/install_cargo_llvm_cov.py`, from the repository's tool manifest
 (`.github/tool-manifest.toml`). `CARGO_LLVM_COV_VERSION` in the script names
 the manifest entry; the resolver refuses a version the manifest does not list,
 so bumping the tool means adding the manifest entry first (every digest from an

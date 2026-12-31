@@ -57,22 +57,26 @@ def _keeps_link(root: Path, source: Path) -> bool:
     return source.resolve().is_relative_to(root.resolve())
 
 
-def _seed_entry(root: Path, source: Path, target: Path) -> bool:
-    """Copy one tracked entry, saying whether anything was written."""
-    if target.is_symlink() or target.exists():
-        return False
-    linked = source.is_symlink()
-    # A submodule that is not checked out is a directory with nothing to copy.
-    if not source.is_file() and not (linked and source.is_dir()):
-        return False
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if linked and _keeps_link(root, source):
+def _copy_entry(root: Path, source: Path, target: Path) -> None:
+    """Write *source* at *target*, as a link only where that is safe."""
+    if source.is_symlink() and _keeps_link(root, source):
         shutil.copy2(source, target, follow_symlinks=False)
     elif source.is_dir():
         # A link to a directory outside the tree is copied by content.
         shutil.copytree(source, target)
     else:
         shutil.copy2(source, target)
+
+
+def _seed_entry(root: Path, source: Path, target: Path) -> bool:
+    """Copy one tracked entry, saying whether anything was written."""
+    present = target.is_symlink() or target.exists()
+    # A submodule that is not checked out is a directory with nothing to copy.
+    absent = source.is_dir() and not source.is_symlink()
+    if present or absent or not source.exists():
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _copy_entry(root, source, target)
     return True
 
 

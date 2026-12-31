@@ -183,6 +183,12 @@ not block, so an unsupported tuple would not stop the shard. The value is the
 project's interpreter, not the 3.13 the shards use for the workflow's own
 scripts.
 
+## Suites that expect a denied lint
+
+Set `cap-lints: false` where the tests compile code and expect a denied lint, as
+`trybuild` and other UI tests do: with lints capped at warnings, the unmutated
+baseline fails.
+
 ## Empty change-scoped runs
 
 A scheduled run that finds no mutant in the changed files lists the whole tree

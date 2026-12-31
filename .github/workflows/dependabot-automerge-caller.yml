@@ -34,4 +34,4 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || github.actor == 'dependabot[bot]' }}
     uses: leynos/shared-actions/.github/workflows/dependabot-automerge.yml@dc7a1176b085b9db0b267098e4ada4879d66e1db
     with:
-      pull-request-number: ${{ inputs.pull-request-number || github.event.pull_request.number }}
+      pull-request-number: ${{ github.event.pull_request.number || fromJSON(github.event.inputs.pull-request-number) }}

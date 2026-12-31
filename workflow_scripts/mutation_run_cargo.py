@@ -82,6 +82,7 @@ import typing as typ
 
 from plumbum import local
 from plumbum.commands import CommandNotFound
+from plumbum.commands.processes import ProcessExecutionError
 
 if __package__:
     from .mutation_cargo_cli import create_app
@@ -130,6 +131,7 @@ if __package__:
     from .mutation_cargo_outcome import (
         require_allowance as require_allowance,
     )
+    from .mutation_cargo_reach import listing_arguments, unreached_files, whole_tree
     from .mutation_cargo_reporting import (
         render_outcome,
         report_command,
@@ -184,6 +186,7 @@ else:
     from mutation_cargo_outcome import (
         require_allowance as require_allowance,
     )
+    from mutation_cargo_reach import listing_arguments, unreached_files, whole_tree
     from mutation_cargo_reporting import (
         render_outcome,
         report_command,
@@ -261,6 +264,14 @@ def _run_invocation(
     code = execute_cargo_command(execution)
     inventory = acquire_inventory(code, output_dir)
     enumerated = inventory.enumerated if inventory is not None else None
+    scoped_and_empty = (
+        enumerated == 0
+        and bool(invocation.files)
+        and invocation.shard_count == 1
+        and not allow_no_mutants
+    )
+    if scoped_and_empty and _nothing_to_mutate(invocation, rustflags, context):
+        allow_no_mutants = True
     report_outcome(
         result=MutationResult(
             code=code, enumerated=enumerated, sharded=invocation.shard_count > 1
@@ -269,6 +280,36 @@ def _run_invocation(
         allow_no_mutants=allow_no_mutants,
         inventory=inventory,
     )
+
+
+def _nothing_to_mutate(
+    invocation: MutantsInvocation, rustflags: str, context: CargoContext
+) -> bool:
+    """Say whether an empty scoped run is expected, by listing the whole tree."""
+    execution = _prepare_invocation(
+        context.provider,
+        listing_arguments(build_arguments(whole_tree(invocation))),
+        rustflags,
+        context.working_directory,
+    )
+    root = execution.working_directory / invocation.target_dir
+    try:
+        with local.cwd(execution.working_directory):
+            unreached = unreached_files(root, invocation, execution.command())
+    except (ProcessExecutionError, OSError, ValueError) as error:
+        print(f"::warning::could not list the whole tree: {error}")
+        return False
+    if unreached:
+        print(
+            "::error::the filters never reach the package of "
+            f"{', '.join(unreached)}; widen them, or add --workspace to extra-args"
+        )
+        return False
+    print(
+        "::notice::the changed files hold nothing to mutate; "
+        "the filters do reach their packages"
+    )
+    return True
 
 
 def _prepare_invocation(

@@ -64,6 +64,7 @@ import collections
 import configparser
 import dataclasses
 import fnmatch
+import json
 import os
 import shlex
 import sys
@@ -73,7 +74,8 @@ import typing as typ
 from pathlib import Path, PurePosixPath
 
 from cyclopts import App, Parameter
-from plumbum import RETCODE, local
+from plumbum import local
+from plumbum.commands.modifiers import TEE
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -96,6 +98,12 @@ WORKFLOW_INPUT_ENV_PREFIX = "INPUT_"
 
 #: Statuses that indicate the suite failed to kill a runnable mutant.
 SURVIVOR_STATUSES: frozenset[str] = frozenset({"survived", "no tests"})
+
+#: What mutmut raises when the module globs select no mutant at all.
+NOTHING_MATCHES = "Filtered for specific mutants, but nothing matches"
+
+#: Returned by the runner for that case; no process exit status is negative here.
+NOTHING_MATCHED = -1000
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -468,9 +476,12 @@ def _mutation_child_environment(environ: cabc.Mapping[str, str]) -> dict[str, st
 def _run_mutation_process(command: list[str], env: dict[str, str]) -> int:
     """Run a command with an explicit child environment."""
     arguments = ["-i", *(f"{name}={value}" for name, value in env.items()), *command]
-    # pragma: RETCODE(FG=...) only toggles console streaming; the captured
-    # exit code is identical, so no in-process test can observe the change.
-    return local["env"][arguments] & RETCODE(FG=True)  # pragma: no mutate
+    # TEE streams the child's output and keeps a copy to read the message from.
+    command_line = local["env"][arguments]
+    code, stdout, stderr = command_line & TEE(retcode=None)  # pragma: no mutate
+    if code != 0 and NOTHING_MATCHES in f"{stdout}{stderr}":
+        return NOTHING_MATCHED
+    return code
 
 
 def _mutants_dir(project_root: Path) -> str:
@@ -496,8 +507,13 @@ def _run_mutation_testing(
     extra_args: str,
     *,
     runner: typ.Callable[[list[str], dict[str, str]], int] | None = None,
-) -> None:
+    nothing_expected: typ.Callable[[], bool] = lambda: False,
+) -> bool:
     """Run ``mutmut run``, propagating any non-zero exit code.
+
+    Returns ``False``, without failing, when the globs select no mutant and
+    *nothing_expected* confirms that there is none to select; ``True`` when
+    there are results to publish.
 
     mutmut exits 0 even when mutants survive, so a non-zero code means a
     failing baseline or a usage error; the step fails with mutmut's own
@@ -525,6 +541,14 @@ def _run_mutation_testing(
             "mutation_mutmut_run_duration_seconds",
             round(time.perf_counter() - started_at, 3),
         )
+    if code == NOTHING_MATCHED and nothing_expected():
+        emit("mutation_mutmut_outcome", "skipped_nothing_to_mutate")
+        print(
+            "::notice::the changed files hold nothing to mutate; "
+            "the filters do select mutants elsewhere"
+        )
+        return False
+    code = 1 if code == NOTHING_MATCHED else code
     emit("mutation_mutmut_outcome", "completed" if code == 0 else "failed")
     emit("mutation_mutmut_exit_code", code)
     if code != 0:
@@ -534,6 +558,21 @@ def _run_mutation_testing(
             stream=sys.stderr,
         )
         raise SystemExit(code)
+    return True
+
+
+def _holds_nothing_to_mutate(mutants_dir: Path, files: list[str]) -> bool:
+    """Say whether an empty selection of *files* is expected.
+
+    mutmut writes a ``.meta`` file for every source it walks. Each changed
+    file must have been walked, and the tree must have mutants somewhere,
+    or the filters are wrong.
+    """
+    walked = all((mutants_dir / f"{name}.meta").is_file() for name in files)
+    return walked and any(
+        json.loads(meta.read_text(encoding="utf-8")).get("exit_code_by_key")
+        for meta in mutants_dir.rglob("*.py.meta")
+    )
 
 
 def _open_utf8_file(path: str, mode: str) -> typ.TextIO:
@@ -625,8 +664,29 @@ def main(
             _write_no_source_summary(summary_env)
             return
 
-    _seed_sandbox(Path.cwd())
-    _run_mutation_testing(globs, mutmut_version, extra_args)
+    project_root = Path.cwd()
+    _seed_sandbox(project_root)
+    changed = (
+        [
+            name
+            for name in files.split()
+            if _module_glob_for(name, module_prefix_strip, scope) is not None
+        ]
+        if globs
+        else []
+    )
+    ran = _run_mutation_testing(
+        globs,
+        mutmut_version,
+        extra_args,
+        nothing_expected=lambda: _holds_nothing_to_mutate(
+            project_root / _mutants_dir(project_root), changed
+        ),
+    )
+    if not ran:
+        Path(results_file).write_text("", encoding="utf-8")
+        _write_no_source_summary(summary_env)
+        return
     _publish_results(mutmut_version, results_file, summary_env)
 
 

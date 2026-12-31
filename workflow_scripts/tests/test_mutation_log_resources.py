@@ -17,13 +17,13 @@ SCRIPT = Path(__file__).resolve().parents[2] / ".github/scripts/log_resources.sh
 def test_samples_while_the_command_runs_and_keeps_its_exit_code() -> None:
     """Figures are printed during the run, and the command's failure survives."""
     with local.env(RESOURCE_INTERVAL_SECONDS="0.2"):
-        status, out, _ = local["bash"][str(SCRIPT), "bash", "-c", "sleep 1; exit 7"].run(
-            retcode=None, timeout=30
-        )
+        command = local["bash"][str(SCRIPT), "bash", "-c", "sleep 1; exit 7"]
+        status, out, _ = command.run(retcode=None, timeout=30)
 
     assert status == 7
     assert out.count("resources: ") >= 3, out
-    assert "memory_available=" in out and "disk_free=" in out
+    assert "memory_available=" in out, out
+    assert "disk_free=" in out, out
 
 
 def test_returns_without_waiting_out_the_interval() -> None:

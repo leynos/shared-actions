@@ -6,6 +6,7 @@ caller's test suite in-process as its baseline and must not inherit ``INPUT_*``.
 
 from __future__ import annotations
 
+import json
 import os
 import typing as typ
 
@@ -182,3 +183,22 @@ class TestMainEntry:
         assert excinfo.value.code == 1, (
             "a missing GITHUB_STEP_SUMMARY should exit with code 1"
         )
+
+
+@pytest.mark.parametrize(
+    "walked",
+    [
+        pytest.param({}, id="filters-match-nothing"),
+        pytest.param({"src/pkg/other.py": {"a": 0}}, id="changed-file-not-walked"),
+    ],
+)
+def test_an_empty_selection_that_points_at_the_filters_is_not_expected(
+    tmp_path: Path, walked: dict[str, dict[str, int]]
+) -> None:
+    """No mutant anywhere, or a changed file never walked, stays a failure."""
+    for name, keys in walked.items():
+        meta = tmp_path / f"{name}.meta"
+        meta.parent.mkdir(parents=True, exist_ok=True)
+        meta.write_text(json.dumps({"exit_code_by_key": keys}), encoding="utf-8")
+
+    assert not run_mutmut._holds_nothing_to_mutate(tmp_path, ["src/pkg/mod.py"])

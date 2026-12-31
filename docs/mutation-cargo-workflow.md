@@ -183,6 +183,18 @@ not block, so an unsupported tuple would not stop the shard. The value is the
 project's interpreter, not the 3.13 the shards use for the workflow's own
 scripts.
 
+## Empty change-scoped runs
+
+A scheduled run that finds no mutant in the changed files lists the whole tree
+under the same filters. If each changed file's package has a mutant somewhere,
+the files held nothing to mutate and the run passes with a notice. If a package
+is never reached, as for a member of a root-package workspace mutated without
+`--workspace`, the run fails and names the files. Excluded files are left out
+of the judgement.
+
+Each mutants job logs memory and disk headroom every five minutes, so a runner
+that is lost still leaves the figures in the log.
+
 ## Notes
 
 - A day whose only Rust changes are test files skips the job. Change

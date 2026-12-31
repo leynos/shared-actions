@@ -167,3 +167,29 @@ def test_real_mutmut_skips_excluded_only_change(
     assert os.environ["INPUT_FILES"] == "src/pkg/tests/test_helper.py", (
         "the caller's environment should remain unchanged after the real run"
     )
+
+
+@pytest.mark.parametrize(
+    ("changed", "content"),
+    [
+        pytest.param("src/pkg/names.py", "NAME = 'x'\n", id="declarations-only"),
+        pytest.param("src/pkg/check_test.py", "import os\n", id="test-code-only"),
+    ],
+)
+def test_a_walked_file_with_nothing_to_mutate_is_a_notice(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    changed: str,
+    content: str,
+) -> None:
+    """The filters work, so selecting no mutant is not a failure."""
+    project = _create_project(tmp_path, monkeypatch)
+    (project.root / changed).write_text(content, encoding="utf-8")
+    monkeypatch.setenv("INPUT_FILES", changed)
+
+    _run_project(project, monkeypatch)
+
+    assert "::notice::the changed files hold nothing to mutate" in (
+        capsys.readouterr().out
+    )

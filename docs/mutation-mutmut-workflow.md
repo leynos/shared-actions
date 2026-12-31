@@ -208,6 +208,15 @@ jobs:
       preflight: true
 ```
 
+## Empty change-scoped runs
+
+When the changed modules select no mutant, the run passes with a notice if
+mutmut walked every changed file and generated mutants elsewhere in the tree.
+Otherwise the filters are wrong and the run fails.
+
+The job logs memory and disk headroom every five minutes, so a runner that is
+lost still leaves the figures in the log.
+
 ## Notes
 
 - The `mutmut-version` default is pinned because the results output and

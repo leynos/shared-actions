@@ -9,6 +9,7 @@ versions and paths they declare.
 
 from __future__ import annotations
 
+import json
 import shlex
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,6 +17,7 @@ from tempfile import TemporaryDirectory
 from workflow_scripts.tests.makefile_contract_support import (
     _MAKEUTIL_ACTION_INPUTS,
     _MAKEUTIL_ACTION_REFERENCE,
+    _TYPECHECK_COMMAND_PREFIX,
     _TYPECHECK_FIRST_RECIPE_TOKENS,
     _TYPECHECK_SECOND_RECIPE_TOKENS,
     _assert_gnu_make_installation,
@@ -54,10 +56,10 @@ class TestMakefileToolchainContract:
         )
 
     def test_typecheck_recipes_preserve_commands_paths_and_sources(self) -> None:
-        """Both Ty invocations must retain their configured search and source paths."""
+        """All Ty invocations must retain their configured search and source paths."""
         recipes = _recipe_tokens("typecheck")
-        assert len(recipes) == 2, (
-            "typecheck must have exactly two independent Ty recipe invocations"
+        assert len(recipes) == 3, (
+            "typecheck must have exactly three independent Ty recipe invocations"
         )
         assert recipes[0] == _TYPECHECK_FIRST_RECIPE_TOKENS, (
             "the primary typecheck invocation must use UV run ty check with every "
@@ -66,6 +68,27 @@ class TestMakefileToolchainContract:
         assert recipes[1] == _TYPECHECK_SECOND_RECIPE_TOKENS, (
             "the macOS typecheck invocation must use UV run ty check with its "
             "required search path and source path"
+        )
+
+        assert recipes[2] == (
+            *_TYPECHECK_COMMAND_PREFIX,
+            "--extra-search-path",
+            ".",
+            "--extra-search-path",
+            "workflow_scripts",
+            "--extra-search-path",
+            "workflow_scripts/tests",
+            "--baseline",
+            "workflow_scripts/ty-baseline-2026-12-29.json",
+            "workflow_scripts",
+        ), "check workflow scripts and tests without growing the baseline"
+
+    def test_workflow_diagnostic_budget_only_shrinks(self) -> None:
+        """Lower the budget whenever a workflow diagnostic is removed."""
+        baseline = Path(__file__).parents[1] / "ty-baseline-2026-12-29.json"
+        files = json.loads(baseline.read_text(encoding="utf-8"))["files"]
+        assert sum(map(len, files.values())) == 68, (
+            "remove fixed diagnostics and lower the budget, never add exemptions"
         )
 
     def test_makeutil_target_reports_a_missing_parser_executable(self) -> None:

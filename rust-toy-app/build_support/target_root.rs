@@ -76,3 +76,25 @@ fn find_profile_dir<'a>(out_dir: &'a Path, profile: &str) -> Option<&'a Path> {
         .find(|dir| is_profile_build_dir(dir, out_dir, profile))
         .and_then(Path::parent)
 }
+
+/// Prefer Cargo's explicit target directory before inspecting the build layout.
+///
+/// # Errors
+///
+/// Returns an error if no override exists and the layout cannot be resolved.
+pub fn resolve_target_root(
+    configured: Option<PathBuf>,
+    out_dir: &Path,
+    target: &str,
+    profile: &str,
+) -> std::io::Result<PathBuf> {
+    if let Some(root) = configured {
+        return Ok(root);
+    }
+    derive_target_root(
+        &out_dir.canonicalize()?,
+        target,
+        profile,
+        &std::env::current_exe()?.canonicalize()?,
+    )
+}

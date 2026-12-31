@@ -14,7 +14,7 @@ mod cli;
 #[path = "build_support/target_root.rs"]
 mod target_root;
 
-use target_root::derive_target_root;
+use target_root::resolve_target_root;
 
 /// Generates the `rust-toy-app.1` man page and writes it to the stable
 /// `target/generated-man/<TARGET>/<PROFILE>/` directory so that the
@@ -33,15 +33,12 @@ fn main() -> std::io::Result<()> {
 
     // Prefer the explicit target directory set by cross / CARGO_TARGET_DIR.
     // Fall back to deriving the root from OUT_DIR's ancestor structure.
-    let target_root: PathBuf = match env::var_os("CARGO_TARGET_DIR") {
-        Some(cargo_target_dir) => PathBuf::from(cargo_target_dir),
-        None => derive_target_root(
-            &out_dir.canonicalize()?,
-            &target,
-            &profile,
-            &env::current_exe()?.canonicalize()?,
-        )?,
-    };
+    let target_root = resolve_target_root(
+        env::var_os("CARGO_TARGET_DIR").map(PathBuf::from),
+        &out_dir,
+        &target,
+        &profile,
+    )?;
 
     let man_dir = target_root
         .join("generated-man")

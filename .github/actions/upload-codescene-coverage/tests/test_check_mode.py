@@ -121,6 +121,7 @@ def _run_gate_check(
     )
     cli.write_text(
         "#!/usr/bin/env bash\n"
+        "printf '%s\\0' call \"$@\" >> calls.bin\n"
         "printf 'arguments: %s\\n' \"$*\"\n"
         "printf 'detailed gate diagnostic\\n'\n"
         f"{stderr_diagnostic}"
@@ -216,6 +217,13 @@ def test_gate_success_streams_diagnostic_without_verbose(
     result = _run_gate_check(tmp_path, exit_status=0)
 
     assert result.returncode == 0
+    assert (tmp_path / "calls.bin").read_bytes().split(b"\0") == [
+        b"call",
+        b"check",
+        b"--coverage-files",
+        b"coverage.xml",
+        b"",
+    ], "expected exactly one check with the selected coverage file"
     assert "arguments: check --coverage-files coverage.xml" in result.stdout
     assert "detailed gate diagnostic" in result.stdout
     assert result.stderr == ""

@@ -302,14 +302,14 @@ jobs:
         # SHA, so its cache-save post hook survives workflow-src relocation.
         # Pin a revision whose action.yml declares every input forwarded
         # below; advance it when this step starts using a newer action input.
-        uses: leynos/shared-actions/.github/actions/setup-rust@dc7a1176b085b9db0b267098e4ada4879d66e1db
+        uses: leynos/shared-actions/.github/actions/setup-rust@62a957a438b6de45c1b7dc797b9289043b7b5daa
         with:
           install-mold: ${{ inputs.install-mold }}
           install-clang-lld: ${{ inputs.install-clang-lld }}
 
       - name: Install mdtablefix
         if: ${{ inputs.install-mdtablefix == 'true' }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@dc7a1176b085b9db0b267098e4ada4879d66e1db
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@62a957a438b6de45c1b7dc797b9289043b7b5daa
         with:
           version: ${{ inputs.mdtablefix-version }}
           sha256: ${{ inputs.mdtablefix-sha256 }}

@@ -3,6 +3,10 @@
 Validate that the Git tag triggering a release workflow matches the version in
 one or more Cargo manifests.
 
+Namespaced release tags must end in a valid SemVer version. The action compares
+the full version text, including build metadata. A malformed suffix such as
+`v01.2.3` or `v1.2.3-rc..1` leaves the prefix-stripped ref unchanged.
+
 ## Inputs
 
 | Name         | Required | Default      | Description                                                                                                                                                                                                                                 |

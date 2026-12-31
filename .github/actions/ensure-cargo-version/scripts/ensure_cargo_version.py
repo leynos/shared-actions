@@ -3,6 +3,7 @@
 # requires-python = ">=3.13"
 # dependencies = [
 #   "cyclopts>=3.24,<4.0",
+#   "semver>=3.0,<4",
 #   "syspath-hack>=0.4.0,<0.5.0",
 # ]
 # ///
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import cyclopts
 from cyclopts import App, Parameter
+from semver import Version
 from syspath_hack import prepend_project_root
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
@@ -124,12 +126,14 @@ def _tag_from_ref(prefix: str) -> str:
     if prefix and ref_name.startswith(prefix):
         ref_name = ref_name[len(prefix) :]
 
-    match = re.search(
-        r"(?:^|[-_/])v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$",
-        ref_name,
-    )
-    if match:
-        return match.group(1)
+    # Only the namespace boundary is action policy. SemVer owns the suffix.
+    for boundary in re.finditer(r"(?:^|[-_/])v?(?=[0-9])", ref_name):
+        candidate = ref_name[boundary.end() :]
+        try:
+            Version.parse(candidate)
+        except ValueError:
+            continue
+        return candidate
 
     return ref_name
 

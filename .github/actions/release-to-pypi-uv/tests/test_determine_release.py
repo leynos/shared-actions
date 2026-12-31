@@ -6,6 +6,7 @@ import os
 import typing as typ
 from pathlib import Path
 
+import pytest
 from plumbum import local
 from shared_actions_conftest import REQUIRES_UV
 
@@ -146,11 +147,14 @@ def test_accepts_prerelease_and_build_tags(tmp_path: Path) -> None:
     assert outputs["version"] == "1.2.3-rc.1+build.5"
 
 
-def test_rejects_invalid_tag(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "tag", ["release-1.0.0", "1.2.3", "v01.2.3", "v1.2.3-rc..1", "v1.2.3-01"]
+)
+def test_rejects_invalid_tag(tmp_path: Path, tag: str) -> None:
     """Reject release tags that do not follow the expected SemVer format."""
     env = base_env(tmp_path)
     env["GITHUB_REF_TYPE"] = "tag"
-    env["GITHUB_REF_NAME"] = "release-1.0.0"
+    env["GITHUB_REF_NAME"] = tag
 
     script = Path(__file__).resolve().parents[1] / "scripts" / "determine_release.py"
     result = run_script(script, env=env)

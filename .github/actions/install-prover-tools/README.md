@@ -18,18 +18,19 @@ proves.
 
 ## Inputs
 
-| Input               | Default           | Meaning                                              |
-| ------------------- | ----------------- | ---------------------------------------------------- |
-| `tools`             | required          | Any of `kani`, `verus`, `z3`; `verus` adds `z3`.     |
-| `prover-tools-sha`  | `74b3faf3…`       | Full 40-character SHA; a tag or branch is refused.   |
-| `repo-root`         | `.`               | Where `tools/*/VERSION` are read and `.verus` lives. |
-| `runner-image`      | required          | Image label, carried in the cache key.               |
-| `cache`             | `true`            | `false` restores and saves no cache.                 |
-| `kani-install-dir`  | `$CARGO_HOME/bin` | Where `cargo-kani` and `kani` land; put on `PATH`.   |
-| `verus-install-dir` | `.verus`          | Parent of the version-named Verus directory.         |
-| `z3-install-dir`    | `.verus/z3`       | Z3 binary directory.                                 |
-| `kani-snapshot`     | `auto`            | `auto`, `true` or `false`; see Kani snapshots.       |
-| `github-token`      | `github.token`    | For `gh`, in the snapshot install step only.         |
+| Input               | Default           | Meaning                                                     |
+| ------------------- | ----------------- | ----------------------------------------------------------- |
+| `tools`             | required          | Any of `kani`, `verus`, `z3`; `verus` adds `z3` by default. |
+| `verus-bundles-z3`  | `false`           | Skip implicit Z3 installation for Verus.                    |
+| `prover-tools-sha`  | `74b3faf3…`       | Full 40-character SHA; a tag or branch is refused.          |
+| `repo-root`         | `.`               | Where `tools/*/VERSION` are read and `.verus` lives.        |
+| `runner-image`      | required          | Image label, carried in the cache key.                      |
+| `cache`             | `true`            | `false` restores and saves no cache.                        |
+| `kani-install-dir`  | `$CARGO_HOME/bin` | Where `cargo-kani` and `kani` land; put on `PATH`.          |
+| `verus-install-dir` | `.verus`          | Parent of the version-named Verus directory.                |
+| `z3-install-dir`    | `.verus/z3`       | Z3 binary directory.                                        |
+| `kani-snapshot`     | `auto`            | `auto`, `true` or `false`; see Kani snapshots.              |
+| `github-token`      | `github.token`    | For `gh`, in the snapshot install step only.                |
 
 A relative install directory is read from `repo-root`, as the tool reads it,
 not from the job's working directory.
@@ -46,6 +47,11 @@ this path.
 
 Outputs: `verus-bin`, `z3-path` (for `VERUS_Z3_PATH`), `cache-hit`,
 `kani-snapshot` and `kani-snapshot-pin`.
+
+For a Verus release with its own solver, set `verus-bundles-z3: 'true'` and
+`tools: verus`. The action skips the separate Z3 cache and install and leaves
+`z3-path` empty. Leave `VERUS_Z3_PATH` unset so Verus uses its bundled solver.
+An explicit `z3` in `tools` still requests the separate solver.
 
 ## Kani snapshots
 

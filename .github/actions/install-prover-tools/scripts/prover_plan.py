@@ -58,16 +58,19 @@ class Request:
     z3_install_dir: str = ""
     cache: str = "true"
     kani_snapshot: str = "auto"
+    verus_bundles_z3: str = "false"
 
 
-def _select(tools: str) -> tuple[str, ...]:
-    """Return the requested tools in canonical order, adding Z3 for Verus."""
+def _select(tools: str, *, bundled: str) -> tuple[str, ...]:
+    """Return the requested tools in canonical order, adding Z3 for unbundled Verus."""
     words = tools.split()
     unknown = sorted(set(words) - set(TOOLS))
     if unknown or not words:
         _refuse(f"tools must name some of {', '.join(TOOLS)}; got {tools!r}")
     wanted = set(words)
-    if "verus" in wanted:
+    if bundled not in {"true", "false"}:
+        _refuse(f"verus-bundles-z3 must be true or false, got {bundled!r}")
+    if "verus" in wanted and bundled == "false":
         wanted.add("z3")
     return tuple(tool for tool in TOOLS if tool in wanted)
 
@@ -189,7 +192,7 @@ def plan(request: Request) -> dict[str, str]:
     _check_inputs(request)
     if request.cache not in {"true", "false"}:
         _refuse(f"cache must be true or false, got {request.cache!r}")
-    selected = _select(request.tools)
+    selected = _select(request.tools, bundled=request.verus_bundles_z3)
     # Absolute, because the tool resolves a relative install directory against
     # the repository root and a path that already names it would be doubled.
     root = request.repo_root.resolve()
@@ -226,6 +229,7 @@ def _emit(outputs: cabc.Mapping[str, str], stream: typ.TextIO) -> None:
 def main(argv: cabc.Sequence[str] | None = None) -> int:
     """Resolve the plan and append it to ``$GITHUB_OUTPUT`` (or stdout)."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verus-bundles-z3", default="false")
     parser.add_argument("--tools", required=True)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--repo-root", type=Path, required=True)
@@ -240,6 +244,7 @@ def main(argv: cabc.Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     request = Request(
         tools=args.tools,
+        verus_bundles_z3=args.verus_bundles_z3,
         sha=args.sha,
         repo_root=args.repo_root,
         runner_image=args.runner_image,

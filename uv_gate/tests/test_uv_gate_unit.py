@@ -658,8 +658,17 @@ def test_cache_resolution_does_not_create_directories(tmp_path: Path) -> None:
     assert cache.is_dir()
 
 
-@pytest.mark.parametrize("flag", ["--no-cache-dir", "--no-cache-dir=true"])
+@pytest.mark.parametrize(
+    "flag",
+    [
+        "--no-cache-dir",
+        "--no-cache-dir=true",
+        "--cache-dir",
+        "--cache-dir=.uv-cache",
+        "--force-reinstall",
+    ],
+)
 def test_refuse_cache_alias(flag: str) -> None:
-    """The long alias must not bypass the cache policy."""
+    """A cache location, or an alias of a refused flag, must not get through."""
     with pytest.raises(uv_gate.GateError, match="not allowed"):
         uv_gate.validate_request("prepare", [flag])

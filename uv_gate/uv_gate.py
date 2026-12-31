@@ -80,6 +80,8 @@ STRIPPED_PREFIXES = ("GIT_CONFIG_", "UV_REFRESH", "UV_UPGRADE")
 # fmt: off
 FORBIDDEN_FLAGS = (
     "--no-offline", "--no-cache", "--no-cache-dir", "--no-frozen", "--no-locked",
+    "--cache-dir",  # the helper chooses the cache; the flag would override it
+    "--force-reinstall",  # uv's hidden alias of --reinstall
     "--locked", "--frozen", "--offline",
 )
 # fmt: on

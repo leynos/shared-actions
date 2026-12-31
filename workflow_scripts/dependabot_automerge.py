@@ -391,7 +391,10 @@ def _snapshot_from_event(
     """
     pr = event.get("pull_request")
     if not isinstance(pr, dict):
-        fail("Event payload does not include pull_request data.")
+        fail(
+            "Dry-run requires an event with pull_request data. "
+            "workflow_dispatch is unsupported because dry-run makes no API calls."
+        )
     pr_number = _parse_pr_number(pr)
     author = pr.get("user", {}).get("login")
     author_login = author if isinstance(author, str) else ""

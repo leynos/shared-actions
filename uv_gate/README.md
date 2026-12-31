@@ -77,6 +77,13 @@ configuration files; `GIT_CONFIG_*` variables are removed from every step. The
 [users' guide](../docs/users-guide.md) says what this means for private
 sources, proxies and certificate authorities.
 
+### What gets reported
+
+A detached child can keep standard error open. The gate waits five seconds
+after uv exits and then says `stderr was not fully read`; the output may be
+incomplete. When the command that `tool` executes fails, the gate adds no
+failure class: uv's output and the `uv-gate.tool=failed` metric report it.
+
 ## Failure classes
 
 uv's own output is passed through unchanged. After a failure, the helper prints

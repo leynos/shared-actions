@@ -5165,10 +5165,11 @@ helper never runs `uv lock`.
   `isolated_git_environment` cuts the fetching steps off from global and system
   Git configuration. The command that `run` or `tool` executes is not cut off,
   because a test suite needs the caller's identity. `safe_directories` reads
-  the one setting carried over, at the start of a fetching step, so that a
-  build in a container can still ask Git for its version. The cost: credential
-  helpers, proxy and certificate authority settings and `url.insteadOf` from
-  those files do not apply to fetches.
+  the one setting carried over when `prepare` or `tool` starts, and raises
+  instead of printing a failure, so that a build in a container can still ask
+  Git for its version. The cost: credential helpers, proxy and certificate
+  authority settings, and `url.insteadOf` from those files do not apply to
+  fetches.
 - **Bounded retry.** One offline attempt, then at most one online attempt, and
   only after a `cache-miss`, an `offline-resolution`, a `missing-python` or a
   `missing-git-source` failure (see the retry rule above).

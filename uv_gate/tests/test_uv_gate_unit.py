@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import pathlib
 import stat
+import subprocess  # exceptions only; nothing is run
 import sys
 import threading
 import time
@@ -13,12 +14,13 @@ import typing as typ
 
 import pytest
 from _harness import fixture_text, other_device_dir
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 import uv_gate
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     from pathlib import Path
 
 SEP = os.pathsep
@@ -685,30 +687,54 @@ def test_clean_environment_drops_lody_spelt_another_way(tmp_path: Path) -> None:
     assert env["PATH"].split(SEP) == ["/usr/bin", "/bin"], env["PATH"].split(SEP)
 
 
+def _raising(error: Exception) -> typ.NoReturn:
+    """Raise ``error`` from inside a lambda."""
+    raise error
+
+
 @pytest.mark.parametrize(
-    "case",
+    ("answer", "values"),
+    [((0, "/a\0/b c\0"), ["/a", "/b c"]), ((1, ""), [])],
+)
+def test_the_safe_directory_query_returns_the_values(
+    capsys: pytest.CaptureFixture[str],
+    answer: tuple[int, str],
+    values: list[str],
+) -> None:
+    """Set values come back in order, an unset key as none; nothing is printed."""
+    assert uv_gate.safe_directories({}, lambda _: answer) == values, answer
+    assert capsys.readouterr() == ("", ""), "the query printed something"
+
+
+@pytest.mark.parametrize(
+    ("run_git", "said"),
     [
-        ("exec /bin/sleep 30", "did not answer"),
-        ("exit 128", "exited with status 128"),
+        (lambda _: (128, ""), "exited with status 128"),
+        (lambda _: _raising(OSError("denied")), "failed: denied"),
+        (lambda _: _raising(subprocess.TimeoutExpired("git", 60)), "timed out"),
     ],
 )
-@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX fake git")
-def test_an_unreadable_git_setting_is_reported_and_passed_over(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_failed_safe_directory_query_raises(
     capsys: pytest.CaptureFixture[str],
-    case: tuple[str, str],
+    run_git: cabc.Callable[[cabc.Mapping[str, str]], tuple[int, str]],
+    said: str,
 ) -> None:
-    """A query that hangs or fails is stopped and named, and stops nothing else."""
-    script, said = case
+    """A failed query is told apart from an unset key, and prints nothing."""
+    with pytest.raises(uv_gate.GateError, match=said):
+        uv_gate.safe_directories({}, run_git)
+    assert capsys.readouterr() == ("", ""), "the query printed something"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX fake git")
+def test_a_git_that_hangs_is_stopped(tmp_path: Path) -> None:
+    """The default runner kills a silent Git instead of waiting for it."""
     fake = tmp_path / "git"
-    fake.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+    fake.write_text("#!/bin/sh\nexec /bin/sleep 30\n", encoding="utf-8")
     fake.chmod(0o755)
-    monkeypatch.setattr(uv_gate, "CACHE_QUERY_SECONDS", 0.5)
     started = time.monotonic()
-    assert uv_gate.safe_directories({"PATH": str(tmp_path)}) == [], script
+    with pytest.raises(subprocess.TimeoutExpired):
+        uv_gate._run_git({"PATH": str(tmp_path)}, timeout=0.5)
     assert time.monotonic() - started < 10, "the query was waited for, not stopped"
-    assert said in capsys.readouterr().err, "the cause is not named"
 
 
 @given(st.lists(st.text(st.characters(exclude_characters="\0", codec="utf-8"))))
@@ -742,6 +768,9 @@ def test_no_spelling_of_the_lody_directory_stays_on_path(
 
 
 @given(st.lists(st.binary(min_size=1, max_size=6000), max_size=6))
+@example([b"a" * uv_gate.TAIL_BYTES])
+@example([b"a" * uv_gate.TAIL_BYTES, b"b"])
+@example([bytes([n]) * 6000 for n in range(40)])
 def test_the_stderr_tail_is_the_end_of_the_stream(chunks: list[bytes]) -> None:
     """However the output is split, the tail holds its last bytes and no more."""
     read_end, write_end = os.pipe()

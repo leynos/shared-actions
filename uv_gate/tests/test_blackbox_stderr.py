@@ -115,6 +115,9 @@ def test_a_descendant_holding_stderr_cannot_hang_the_helper(harness: Harness) ->
     holder = {**response(0, "done\n"), "holds_stderr": 25}
     started = time.monotonic()
     result = harness.run(["run", "--", "serve"], [rule(["run"], holder)])
-    assert result.status == 0, result.stderr
-    assert "done" in result.stderr, result.stderr
+    assert result.status == 0, f"expected status 0: {result.stderr!r}"
+    assert "done" in result.stderr, f"expected `done` forwarded: {result.stderr!r}"
+    assert "stderr was not fully read" in result.stderr, (
+        f"expected the cut-off to be reported: {result.stderr!r}"
+    )
     assert time.monotonic() - started < 20, f"took {time.monotonic() - started:.1f} s"

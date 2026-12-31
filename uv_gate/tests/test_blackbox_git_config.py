@@ -57,11 +57,11 @@ def test_the_tool_probe_is_isolated_and_its_command_is_not(harness: Harness) -> 
 def test_safe_directory_still_reaches_a_fetching_step(harness: Harness) -> None:
     """A build in a repository owned by someone else can still ask Git."""
     git_env = {"HOME": str(harness.home), "PATH": "/usr/bin:/bin"}
-    init = subprocess.Popen(  # noqa: S603  # fixed argv, test-only
+    subprocess.run(  # noqa: S603,TID251  # fixed argv; checked, test-only
         ["git", "init", "-q", str(harness.repo)],  # noqa: S607  # found on PATH
         env=git_env,
+        check=True,
     )
-    assert init.wait() == 0, "git init failed"
     foreign = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
     rules = [rule(["sync"], response(0))]
 
@@ -79,3 +79,26 @@ def test_safe_directory_still_reaches_a_fetching_step(harness: Harness) -> None:
     assert trusted["git_status"].strip() == ".git", (
         "the listed directory was not trusted"
     )
+
+
+def test_unreadable_git_settings_are_reported_and_stop_nothing(
+    harness: Harness,
+) -> None:
+    """A broken global configuration is named, and the sync still runs."""
+    (harness.home / ".gitconfig").write_text("[broken\n", encoding="utf-8")
+    result = harness.run(["prepare"], [rule(["sync"], response(0))])
+    assert result.status == 0, result.stderr
+    assert "cannot read safe.directory" in result.stderr, result.stderr
+    assert "exited with status" in result.stderr, result.stderr
+
+
+def test_a_refused_credential_is_blamed_on_isolation_only_when_fetching(
+    harness: Harness,
+) -> None:
+    """``run`` keeps the caller's credential helper, so it must not say otherwise."""
+    failure = response(1, fixture_text("auth_missing_repo"))
+    fetch = harness.run(["prepare"], [rule(["sync"], failure)])
+    assert "credential helper" in fetch.stderr, fetch.stderr
+    ran = harness.run(["run", "--", "pytest"], [rule(["run"], failure)])
+    assert "uv-gate: auth:" in ran.stderr, ran.stderr
+    assert "credential helper" not in ran.stderr, ran.stderr

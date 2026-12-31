@@ -209,6 +209,9 @@ def test_run_needs_a_command(harness: Harness) -> None:
 
 def test_uv_sees_a_cleaned_environment(harness: Harness) -> None:
     """Tokens, Git configuration and uv locations never reach uv."""
+    (harness.home / ".gitconfig").write_text(
+        "[safe]\n\tdirectory = /trusted\n", encoding="utf-8"
+    )
     lody = harness.home / ".lody"
     path = os.pathsep.join([str(harness.bin), str(lody / "bin"), "/usr/bin", "/bin"])
     result = harness.run(
@@ -229,10 +232,10 @@ def test_uv_sees_a_cleaned_environment(harness: Harness) -> None:
     assert seen["env"]["GH_TOKEN"] is None
     assert seen["env"]["GITHUB_TOKEN"] is None
     assert seen["env"]["BASH_ENV"] is None
-    # The only Git settings a fetching step is given are trusted directories.
-    assert seen["env"]["GIT_CONFIG_KEY_0"] in (None, "safe.directory"), seen["env"][
-        "GIT_CONFIG_KEY_0"
-    ]
+    # A trusted directory is the one Git setting a fetching step is given.
+    assert seen["env"]["GIT_CONFIG_KEY_0"] == "safe.directory", seen["env"]
+    assert seen["env"]["GIT_CONFIG_GLOBAL"] == os.devnull, seen["env"]
+    assert seen["env"]["GIT_CONFIG_NOSYSTEM"] == "1", seen["env"]
     assert seen["env"]["UV_TOOL_DIR"] is None
     assert seen["env"]["GIT_TERMINAL_PROMPT"] == "0"
     assert seen["env"]["UV_CACHE_DIR"] == str(harness.cache), "the global cache"

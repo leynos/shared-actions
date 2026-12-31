@@ -821,11 +821,14 @@ lint:
 - The steps that may fetch (`prepare`, the `tool` probe and each online retry)
   read no global or system Git configuration, apart from `safe.directory`. A
   private Git source that needs a credential helper from there fails as `auth`,
-  and proxy, certificate authority and `url.insteadOf` settings there do not
+  and proxy, certificate authority, and `url.insteadOf` settings there do not
   apply. The command that `run` or `tool` executes reads the caller's global
   and system configuration files.
 - It never logs a tool specification, only the package name, and ends each
   command with `uv-gate: metric uv-gate.<command>=<ok|failed|refused>`.
+
+Upgrading a vendored copy from 0.2.4 is described in
+[Migrating to uv_gate 0.2.5](./migrating-to-uv-gate-0-2-5.md).
 
 After editing the canonical file, every vendored copy must be refreshed to
 match its digest; see the developers' guide.

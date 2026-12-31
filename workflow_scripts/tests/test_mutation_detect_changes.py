@@ -142,6 +142,21 @@ class TestMatrices:
         assert extra[0].files == "", "extra crates run unscoped (empty files)"
         assert extra[0].shard == 0, "single-shard extras use shard index 0"
 
+    def test_scoped_shards_share_the_nested_workspace(self) -> None:
+        """A large scoped batch keeps every shard relative to the primary manifest."""
+        names = [f"src/file{i}.rs" for i in range(detect.SCOPED_FILES_PER_SHARD + 1)]
+        entries = detect.scoped_run_matrix(
+            {".": [f"rust/{name}" for name in names]}, shard_count=3, root_dir="rust"
+        )
+        assert [(entry.shard, entry.shard_count) for entry in entries] == [
+            (0, 2),
+            (1, 2),
+        ]
+        for entry in entries:
+            assert entry.slug == "root"
+            assert entry.dir == "rust"
+            assert entry.files.split() == names
+
     def test_scoped_run_strips_extra_dir_prefix(self) -> None:
         """Scoped entries carry files relative to their target directory."""
         buckets = {
@@ -285,6 +300,28 @@ class TestMainEntry:
         matrix = json.loads(outputs["matrix"])
         assert [entry["shard"] for entry in matrix["include"]] == [0, 1]
         assert outputs["root_files"] == ""
+
+    @pytest.mark.parametrize(
+        ("event", "expected_files"),
+        [("schedule", ["src/lib.rs"]), ("workflow_dispatch", ["", ""])],
+    )
+    def test_nested_workspace(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        git_repo: Path,
+        event: str,
+        expected_files: list[str],
+    ) -> None:
+        """Both modes run inside the workspace with crate-relative filters."""
+        _commit_file(git_repo, "rust/src/lib.rs")
+        _commit_file(git_repo, "src/outside.rs")
+        monkeypatch.setenv("INPUT_ROOT_DIR", "rust/")
+        monkeypatch.setenv("INPUT_PATHS", "rust/src/,src/")
+        outputs = self._run_main(tmp_path, monkeypatch, event_name=event, repo=git_repo)
+        matrix = json.loads(outputs["matrix"])["include"]
+        assert [entry["files"] for entry in matrix] == expected_files
+        assert {(item["dir"], item["slug"]) for item in matrix} == {("rust", "root")}
 
     def test_schedule_without_changes_skips(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git_repo: Path

@@ -352,7 +352,7 @@ jobs:
           fi
           python3 "${WORKFLOW_DIR}/workflow_scripts/mutation_capture.py" \
             --output-dir mutation-mutmut-diagnostics \
-            bash "${WORKFLOW_DIR}/.github/scripts/log_resources.sh" \
+            -- bash "${WORKFLOW_DIR}/.github/scripts/log_resources.sh" \
               uv run --script "${WORKFLOW_DIR}/workflow_scripts/mutation_run_mutmut.py"
 
       - name: Verify mutation failure diagnostics

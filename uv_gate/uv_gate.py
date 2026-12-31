@@ -63,6 +63,9 @@ TAIL_BYTES = 65536
 # The cache query is short and fixed; the commands uv runs for the caller are
 # bounded only by the caller's own job timeout, since a test suite may be slow.
 CACHE_QUERY_SECONDS = 60
+# How long to keep forwarding standard error after uv exits. A detached child
+# can hold the pipe open for ever, so end of file is not waited for.
+DRAIN_SECONDS = 5
 
 # Inherited uv switches that would override the gate's own policy: offline or
 # no-cache state defeats the online step and the global cache, and the
@@ -580,9 +583,10 @@ def _run_streaming(argv: list[str], env: dict[str, str]) -> tuple[int, str]:
         while chunk := os.read(stream.fileno(), 4096):
             tail.extend(chunk)
             del tail[:-TAIL_BYTES]
-            forwarding = forwarding and _forward_stderr(chunk)
+            forwarding = forwarding and not exited.is_set() and _forward_stderr(chunk)
 
-    reader = threading.Thread(target=pump)
+    exited = threading.Event()
+    reader = threading.Thread(target=pump, daemon=True)
     reader.start()
     try:
         status = process.wait()
@@ -590,8 +594,9 @@ def _run_streaming(argv: list[str], env: dict[str, str]) -> tuple[int, str]:
         process.terminate()
         raise
     finally:
-        reader.join()
-    return status, tail.decode("utf-8", errors="replace")
+        reader.join(DRAIN_SECONDS)
+        exited.set()
+    return status, bytes(tail).decode("utf-8", errors="replace")
 
 
 def _online_allowed(env: cabc.Mapping[str, str]) -> bool:

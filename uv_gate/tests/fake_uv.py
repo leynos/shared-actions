@@ -10,6 +10,7 @@ from the JSON scenario in ``FAKE_UV_SCENARIO``: a list of rules, each with a
 import json
 import os
 import shutil
+import subprocess  # noqa: S404 - test-only, fixed argv
 import sys
 from pathlib import Path
 
@@ -65,6 +66,13 @@ for rule in rules:
         index = sum(1 for call in previous if matches(call, rule))
         responses = rule["responses"]
         response = responses[min(index, len(responses) - 1)]
+        if response.get("holds_stderr"):
+            # A detached descendant that keeps the helper's stderr pipe open.
+            subprocess.Popen(  # noqa: S603  # fixed argv, test-only
+                ["/bin/sleep", str(response["holds_stderr"])],
+                stdout=subprocess.DEVNULL,
+                start_new_session=True,
+            )
         sys.stdout.write(response.get("stdout", ""))
         sys.stderr.write(response.get("stderr", ""))
         sys.exit(response.get("rc", 0))

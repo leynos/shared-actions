@@ -4,6 +4,29 @@ All notable changes to `uv_gate` will be documented in this file.
 
 ## Unreleased
 
+## 0.2.5
+
+- `tool` resolves the pinned environment with a no-op probe and then runs the
+  command once, so a failing command can no longer run twice.
+- Keep a literal `--` between uv's options and the command in `run` and `tool`.
+  Before, `run -- --no-offline` switched uv online.
+- Refuse `--cache-dir`, `--no-cache-dir` and `--force-reinstall`.
+- Stop forwarding standard error five seconds after uv exits, so a detached
+  child that keeps the pipe cannot hang the gate.
+- Compare normalized paths when dropping `~/.lody` from `PATH`.
+- Ignore system and global Git configuration, except `safe.directory`, in every
+  step that may fetch. A private Git source that needs a credential helper
+  there is not supported through the gate, and proxy or certificate authority
+  settings in Git configuration are ignored. The command that `run` or `tool`
+  executes reads the caller's global and system configuration files;
+  `GIT_CONFIG_*` variables are removed from every step.
+- Keep an abandoned standard-error reader's pipe open, so a later child cannot
+  be given its descriptor, and report a `safe.directory` value that cannot be
+  decoded instead of failing.
+- Say when standard error is abandoned because a detached child holds it open.
+- Separate cache selection from creation and spell the short option set as
+  individual flags.
+
 ## 0.2.4
 
 - Read the cache location without colour: `uv --no-config cache dir` runs with

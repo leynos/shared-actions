@@ -802,17 +802,38 @@ lint:
   `uv sync --locked` only after a `cache-miss`, an `offline-resolution`, a
   `missing-python` or a `missing-git-source` failure.
 - `run` runs `uv run --frozen --offline` and never goes online.
-- `tool` runs a pinned tool with `uv tool run --offline`, warming it online
-  once after one of the same four failures. The spec must be `name==VERSION`,
-  `name@VERSION` or `git+URL@<full 40-character commit SHA>`, or
-  `name[extra] @ git+URL@<full commit SHA>`.
+- `tool` first builds the pinned tool's environment with a no-op
+  `python -I -c pass` probe, offline, and repeats only the probe online after
+  one of the same four failures. It then runs the requested command once, with
+  `uv tool run --offline`; a failure there is final. The spec must be
+  `name==VERSION`, `name@VERSION` or `git+URL@<full 40-character commit SHA>`,
+  or `name[extra] @ git+URL@<full commit SHA>`.
 - Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 - The helper refuses (exit status 2) any `--refresh*`, `--upgrade*` or
-  `--reinstall*` flag, `-U`, `-P`, `-n`, `--no-cache` and the flags it sets
-  itself. It drops inherited `UV_OFFLINE`, `UV_NO_CACHE`, tokens and Git
-  configuration, so a runner's environment cannot defeat the gate.
+  `--reinstall*` flag, `-U`, `-P`, `-n`, `--no-cache`, `--no-cache-dir`,
+  `--cache-dir`, `--force-reinstall` and the flags it sets itself. A caller
+  that passed `--cache-dir`, `--no-cache-dir` or `--force-reinstall` before
+  0.2.5 must drop it.
+- After uv exits, the helper waits five seconds for standard error to close. If
+  a detached child still holds it, the helper carries on and prints
+  `stderr was not fully read after 5 s; it may be incomplete.`
+- Entries under `~/.lody` are removed from `PATH`, including those written with
+  dot components or doubled separators. Symlinks are not resolved.
+- A literal `--` separates uv's options from the command, so
+  `run -- --no-offline` names a command called `--no-offline`.
+- It drops inherited `UV_OFFLINE`, `UV_NO_CACHE`, tokens and `GIT_CONFIG_*`
+  variables, so a runner's environment cannot defeat the gate.
+- The steps that may fetch (`prepare`, the `tool` probe and each online retry)
+  read no global or system Git configuration, apart from `safe.directory`. A
+  private Git source that needs a credential helper from there fails as `auth`,
+  and proxy, certificate authority, and `url.insteadOf` settings there do not
+  apply. The command that `run` or `tool` executes reads the caller's global
+  and system configuration files.
 - It never logs a tool specification, only the package name, and ends each
   command with `uv-gate: metric uv-gate.<command>=<ok|failed|refused>`.
+
+Upgrading a vendored copy from 0.2.4 is described in
+[`uv_gate` 0.2.5 migration guide](./uv-gate-v0-2-5-migration-guide.md).
 
 After editing the canonical file, every vendored copy must be refreshed to
 match its digest; see the developers' guide.

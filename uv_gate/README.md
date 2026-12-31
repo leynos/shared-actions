@@ -34,6 +34,13 @@ Pass the same groups, extras and Python version to `prepare` and to every `run`.
 or `git+URL@<full 40-character commit SHA>`; the same Git URL as a PEP 508
 direct reference, `name[extra] @ git+URL@<full commit SHA>`, is also a pin.
 
+The tool helper first requests the pinned environment with a no-op
+`python -I -c pass` probe. Only the probe can be repeated online. Once it
+succeeds, the requested command runs once through offline uv. A failure in the
+command itself is final, even if its diagnostics resemble a cache miss. Both
+`--no-cache` and `--no-cache-dir` are refused before resolution. The offline
+switch governs uv resolution. Tools keep their network behaviour.
+
 Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 
 ## What every command does first
@@ -46,7 +53,9 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
    `UV_NO_CACHE`, `UV_FROZEN`, `UV_LOCKED` and `UV_REFRESH*` and `UV_UPGRADE*`
    (inherited uv switches that would override the gate's own policy), removes
    `~/.lody` and its children from `PATH`, sets `GIT_TERMINAL_PROMPT=0`, and
-   puts a one-file shim directory first on `PATH` so `git` is `/usr/bin/git`.
+   isolates the fetching steps from system and global Git configuration (see
+   below), and puts a one-file shim directory first on `PATH` so `git` is
+   `/usr/bin/git`.
 3. Finds `uv` on that cleaned `PATH`.
 4. Selects the global cache, creates it, and sets `UV_CACHE_DIR` to it. On
    GitHub Actions (`GITHUB_ACTIONS=true`) an absolute `UV_CACHE_DIR` provided by
@@ -58,6 +67,22 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 5. Compares the cache's device with the project's virtual environment
    (`UV_PROJECT_ENVIRONMENT` or `.venv`, symlinks resolved; the repository when
    it does not exist yet) and sets `UV_LINK_MODE=copy` when they differ.
+
+### Git configuration and fetching
+
+The steps that may fetch (`prepare`, the `tool` probe and each online retry)
+read no global or system Git configuration, apart from `safe.directory`. The
+command that `run` or `tool` executes reads the caller's global and system
+configuration files; `GIT_CONFIG_*` variables are removed from every step. The
+[users' guide](../docs/users-guide.md) says what this means for private
+sources, proxies and certificate authorities.
+
+### What gets reported
+
+A detached child can keep standard error open. The gate waits five seconds
+after uv exits and then says `stderr was not fully read`; the output may be
+incomplete. When the command that `tool` executes fails, the gate adds no
+failure class: uv's output and the `uv-gate.tool=failed` metric report it.
 
 ## Failure classes
 
@@ -84,9 +109,10 @@ directory that cannot be created, an unpinned tool, a forbidden flag
 (`--refresh*`, `--upgrade*` and `--reinstall*` as whole families, so
 `--refresh-package` is refused too; the short aliases `-U`, `-P` and `-n`,
 alone or inside a cluster such as `-qU` (a value glued to a short option, such
-as `-pPyPy`, is refused too; write `-p PyPy`); `--no-cache`, `--no-offline`,
-`--locked`, `--frozen`, `--offline`), a failed comparison of the cache and
-project filesystems, a missing command, and usage errors.
+as `-pPyPy`, is refused too; write `-p PyPy`); `--no-cache`, `--cache-dir`,
+`--force-reinstall`, `--no-offline`, `--locked`, `--frozen`, `--offline`), a
+failed comparison of the cache and project filesystems, a missing command, and
+usage errors.
 
 Logs never carry a tool specification: a refusal or a warming notice names the
 package only (or "a git+ URL"), because a Git URL can hold credentials. Each

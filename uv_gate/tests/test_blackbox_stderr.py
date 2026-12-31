@@ -14,6 +14,7 @@ import pathlib
 import signal
 import subprocess
 import sys
+import time
 
 from _harness import (
     OFFLINE_SYNC,
@@ -107,3 +108,16 @@ def test_a_broken_standard_error_does_not_stall_the_child() -> None:
         os.close(write_end)
     assert process.returncode == 0
     assert stdout == "0 END"
+
+
+def test_a_descendant_holding_stderr_cannot_hang_the_helper(harness: Harness) -> None:
+    """Once uv has exited, a detached child that keeps the pipe is not waited for."""
+    holder = {**response(0, "done\n"), "holds_stderr": 25}
+    started = time.monotonic()
+    result = harness.run(["run", "--", "serve"], [rule(["run"], holder)])
+    assert result.status == 0, f"expected status 0: {result.stderr!r}"
+    assert "done" in result.stderr, f"expected `done` forwarded: {result.stderr!r}"
+    assert "stderr was not fully read" in result.stderr, (
+        f"expected the cut-off to be reported: {result.stderr!r}"
+    )
+    assert time.monotonic() - started < 20, f"took {time.monotonic() - started:.1f} s"

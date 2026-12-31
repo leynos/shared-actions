@@ -5139,8 +5139,9 @@ cached:
 - `prepare` runs `uv sync --locked --offline`. On a `cache-miss`, an
   `offline-resolution`, a `missing-python` or a `missing-git-source` failure it
   runs one `uv sync --locked`.
-- `tool` runs `uv tool run --offline` and, on the same four classes, warms the
-  tool with one online run.
+- `tool` probes the pinned environment with `python -I -c pass` under
+  `uv tool run --offline` and, on the same four classes, repeats the probe once
+  online. It then runs the requested command once, offline, and never again.
 - `run` never goes online and never retries.
 - Authentication failures, stale or missing locks, missing packages and
   revisions, and anything unrecognized are reported once and never retried.
@@ -5156,17 +5157,40 @@ helper never runs `uv lock`.
   that may be failing, so the helper is a single standard-library file that
   each repository vendors byte-for-byte as `scripts/uv_gate.py`. The concordat
   rule compares its digest with the canonical copy's.
-- **Environment and cache.** The helper cleans inherited state (tokens, Git
-  configuration, `BASH_ENV`, and the uv switches that override its policy),
-  uses the global uv cache and selects `UV_LINK_MODE=copy` across filesystems.
+- **Environment and cache.** The helper cleans inherited state (tokens,
+  `GIT_CONFIG_*` variables, `BASH_ENV`, and the uv switches that override its
+  policy), uses the global uv cache and selects `UV_LINK_MODE=copy` across
+  filesystems.
+- **Git isolation per step.** A source must resolve alike on every machine, so
+  `isolated_git_environment` cuts the fetching steps off from global and system
+  Git configuration. The command that `run` or `tool` executes is not cut off,
+  because a test suite needs the caller's identity. One setting is carried over,
+  `safe.directory`, so that a build in a container can still ask Git for its
+  version. `safe_directories` reads it and raises when it cannot. `prepare` and
+  `tool` ask through `_carried_directories`, which reports the failure and
+  carries none over. The cost: credential helpers, proxy and certificate
+  authority settings, and `url.insteadOf` from those files do not apply to
+  fetches.
 - **Bounded retry.** One offline attempt, then at most one online attempt, and
   only after a `cache-miss`, an `offline-resolution`, a `missing-python` or a
   `missing-git-source` failure (see the retry rule above).
 - **Narrow adapters.** `build_context` composes small steps: `_locate_uv`,
-  `_query_cache_dir` (with a timeout), `_ensure_cache`, `probe_link_paths`
-  (resolves paths, refusing on `OSError`), `needs_copy_mode` (a pure device
-  comparison over resolved paths, with `device` injected) and `_with_git_shim`.
-  Every environmental failure becomes a `GateError`.
+  `_cache_location` (which only resolves the cache path, asking
+  `_query_cache_dir` with a timeout), `_ensure_cache` (which alone creates it),
+  `probe_link_paths` (resolves paths, refusing on `OSError`), `needs_copy_mode`
+  (a pure device comparison over resolved paths, with `device` injected) and
+  `_with_git_shim`. Every environmental failure becomes a `GateError`.
+- **Context.** `Context(env, uv, cache, run_git)` holds what a command needs.
+  `run_git`, of type `RunGit`, is how Git is asked; tests inject it.
+  `Context.with_env` returns a context for one step in another environment,
+  with the same uv, cache and runner; the original keeps the Git shim. The
+  `fetching` argument of `_report` adds the note about credential helpers, and
+  `_probe_options` gives the `tool` probe its `--from` requirement.
+- **Bounded standard error.** `_pump` forwards uv's standard error and keeps
+  its tail; `_drain` waits `DRAIN_SECONDS` (5) after uv exits, because a
+  detached child can hold the pipe open, and says so if it gives up. Output
+  that arrives later is not seen by `classify`, so such a failure is `unknown`
+  and gets no online retry.
 - **Validate, then touch the world.** `validate_request` checks forbidden
   flags, the command and the tool pin with no environment or filesystem access.
   Only then does `build_context` query uv for the cache directory and compare
@@ -5184,6 +5208,10 @@ The patterns in `SIGNATURES` match output recorded from a real uv, kept under
 update the fixture and the pattern together, and keep the black-box call-list
 tests: they are what prove that no failure class gains a retry. After a change
 to the helper, the digest every vendored copy must match changes too.
+`holds_stderr` in `uv_gate/tests/fake_uv.py` and `ALL_FAILURES` in
+`uv_gate/tests/_harness.py` are internals of the tests.
+`uv_gate/tests/test_real_uv.py` needs a POSIX `uv` on `PATH` and is skipped
+without one.
 
 ## Tested documentation examples
 

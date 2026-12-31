@@ -10,6 +10,7 @@ from the JSON scenario in ``FAKE_UV_SCENARIO``: a list of rules, each with a
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +20,8 @@ WATCHED = (
     "BASH_ENV",
     "GIT_CONFIG_COUNT",
     "GIT_CONFIG_KEY_0",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_NOSYSTEM",
     "UV_CACHE_DIR",
     "UV_TOOL_DIR",
     "UV_LINK_MODE",
@@ -27,6 +30,29 @@ WATCHED = (
     "UV_NO_CACHE",
     "UV_REFRESH",
 )
+
+
+def _git(*args: str) -> str:
+    """Return what Git says in the environment uv was given."""
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}
+    }
+    git = "/usr/bin/git" if Path("/usr/bin/git").exists() else "git"
+    try:
+        query = subprocess.Popen(  # noqa: S603  # fixed argv, test-only
+            [git, *args],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            errors="replace",
+        )
+    except OSError:
+        return ""  # no Git here: the tests that read this then say what is missing
+    return query.communicate()[0]
+
 
 argv = sys.argv[1:]
 log = Path(os.environ["FAKE_UV_LOG"])
@@ -40,6 +66,8 @@ entry = {
     "env": {key: os.environ.get(key) for key in WATCHED},
     "path": os.environ.get("PATH", ""),
     "git": os.path.realpath(shutil.which("git") or ""),
+    "git_config": _git("config", "--list"),
+    "git_status": _git("-C", ".", "rev-parse", "--git-dir"),
 }
 with log.open("a", encoding="utf-8") as handle:
     handle.write(json.dumps(entry) + "\n")
@@ -65,6 +93,13 @@ for rule in rules:
         index = sum(1 for call in previous if matches(call, rule))
         responses = rule["responses"]
         response = responses[min(index, len(responses) - 1)]
+        if response.get("holds_stderr"):
+            # A detached descendant that keeps the helper's stderr pipe open.
+            subprocess.Popen(  # noqa: S603  # fixed argv, test-only
+                ["/bin/sleep", str(response["holds_stderr"])],
+                stdout=subprocess.DEVNULL,
+                start_new_session=True,
+            )
         sys.stdout.write(response.get("stdout", ""))
         sys.stderr.write(response.get("stderr", ""))
         sys.exit(response.get("rc", 0))

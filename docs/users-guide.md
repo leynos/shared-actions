@@ -1709,6 +1709,19 @@ configuration file.
 
 ## Mutation testing and workspace shape
 
+Use [mutation-cargo.yml](mutation-cargo-workflow.md) for Rust with
+cargo-mutants or [mutation-mutmut.yml](mutation-mutmut-workflow.md) for
+uv-managed Python with mutmut. Both workflows run on the caller's schedule and
+skip quiet days when the change window contains no relevant files. They report
+surviving mutants in job summaries and downloadable artefacts. Survivors
+highlight gaps in test coverage without blocking pull requests. A failed
+baseline still fails the run.
+
+The linked guides give caller examples, inputs and required permissions
+(`contents: read` and `id-token: write`).
+
+### Rust mutation testing with cargo-mutants
+
 `cargo mutants` selects packages the way Cargo does. When started in a
 workspace root that has a root package, it mutates that package and no other
 member unless `--workspace` or another package selector is given. So a scoped

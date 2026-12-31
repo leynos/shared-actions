@@ -57,6 +57,10 @@ These are scripts that a repository copies, not published actions.
 
 ## Reusable workflows
 
+See
+[mutation testing and workspace shape](docs/users-guide.md#mutation-testing-and-workspace-shape)
+to choose a mutation workflow.
+
 | Name                             | Path                                         | Guide                                                                          |
 | -------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------ |
 | Dependabot auto-merge            | `.github/workflows/dependabot-automerge.yml` | [docs/dependabot-automerge-workflow.md](docs/dependabot-automerge-workflow.md) |

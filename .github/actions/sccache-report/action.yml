@@ -28,6 +28,12 @@ inputs:
     description: Path the human-readable statistics are written to.
     required: false
     default: sccache-stats.txt
+  artifact-name:
+    description: >-
+      Optional prefix for the uploaded statistics. The job and a unique
+      suffix distinguish matrix jobs. Empty disables upload.
+    required: false
+    default: ''
   summary:
     description: >-
       "true" (the default) appends the statistics to the job summary. Anything
@@ -57,6 +63,7 @@ runs:
         SR_BACKEND: ${{ inputs.backend }}
         SR_STATS_FILE: ${{ inputs.stats-file }}
         SR_TEXT_FILE: ${{ inputs.text-file }}
+        SR_ARTIFACT: ${{ inputs.artifact-name }}
         SR_SUMMARY: ${{ inputs.summary }}
       run: |
         set -euo pipefail
@@ -121,3 +128,24 @@ runs:
         echo "reported=true" >> "$GITHUB_OUTPUT"
         echo "stats-file=${SR_STATS_FILE}" >> "$GITHUB_OUTPUT"
         echo "metric sccache-report.outcome=reported"
+
+        # Upload fixed filenames from a private directory. Caller paths may
+        # contain glob syntax that upload-artifact would otherwise expand.
+        if [[ -n "${SR_ARTIFACT:-}" ]]; then
+          archive="$(mktemp -d "$RUNNER_TEMP/sccache-stats.XXXXXXXX")"
+          cp -- "$SR_STATS_FILE" "$archive/stats.json"
+          cp -- "$SR_TEXT_FILE" "$archive/stats.txt"
+          printf 'suffix=%s\n' "${archive##*.}" >> "$GITHUB_OUTPUT"
+          if [[ "${RUNNER_OS:-}" == Windows ]]; then
+            archive="$(cygpath -m "$archive")"
+          fi
+          printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Archive sccache statistics
+      if: ${{ !cancelled() && steps.report.outputs.archive != '' }}
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: ${{ inputs.artifact-name }}-${{ github.job }}-${{ steps.report.outputs.suffix }}
+        path: ${{ steps.report.outputs.archive }}
+        if-no-files-found: error

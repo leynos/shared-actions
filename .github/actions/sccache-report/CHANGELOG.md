@@ -5,6 +5,8 @@ file.
 
 ## Unreleased
 
+- Allow callers to archive the JSON and text statistics per job.
+
 - Add the action. It prints sccache's statistics (text and JSON), appends them
   to the job summary under the backend `setup-rust` chose, and stands down,
   with a notice and `reported=false`, when `setup-rust` reports `sccache-status`

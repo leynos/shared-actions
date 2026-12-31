@@ -163,6 +163,7 @@ Known limitations:
 | cucumber-rs-args       | Extra arguments for cucumber                                                                                                                                                                                                                                           | no       |                             |
 | extra-cargo-args       | Shell-parsed arguments passed to `cargo llvm-cov`; package selectors suppress the default `--workspace`.                                                                                                                                                               | no       |                             |
 | pytest-workers         | Value passed to pytest-xdist's `-n` flag. Accepts a positive integer, `auto`, `logical`, or `""` (empty) to disable parallelism.                                                                                                                                       | no       | `auto`                      |
+| python-coverage-omit   | Comma- or newline-separated glob patterns passed to Slipcover as one `--omit` value.                                                                                                                                                                                   | no       |                             |
 | python-source          | Optional comma-separated Python source scope passed unchanged to Slipcover as one `--source` argument.                                                                                                                                                                 | no       |                             |
 | python-version         | Interpreter for the Python coverage venv. Empty uses `UV_PYTHON`, then `.python-version`, then the `python3` on `PATH`. Its major.minor keys the Python ratchet baseline.                                                                                              | no       |                             |
 | cache-provider         | Use the built-in `github` Cargo and uv caches, or `external` when the caller mounts one cache owner.                                                                                                                                                                   | no       | `github`                    |
@@ -839,6 +840,10 @@ Python coverage runs through `pytest-xdist` by default
 transparently. Set `pytest-workers` to a positive integer for a fixed worker
 count, to `logical` to use the logical central processing unit (CPU) count, or
 to `""` to keep the historical serial behaviour.
+
+Set `python-coverage-omit` to a comma-separated list or a multiline YAML
+string, for example `"*/tests/*,*/generated/*"`. Empty values leave `--omit`
+unset. Set `pytest-workers: ""` for reliable exclusions on Slipcover 1.0.18.
 
 > [!WARNING]
 > **Co-located tests + `--omit` regression in slipcover xdist workers.**

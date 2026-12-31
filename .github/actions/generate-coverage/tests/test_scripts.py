@@ -3908,3 +3908,34 @@ def test_run_python_integration_child_resolves_through_the_coverage_environment(
         "the coverage interpreter's child could not resolve an executable from "
         "the coverage environment's scripts directory"
     )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", []),
+        ("  ", []),
+        ("*/tests/*,*/generated/*", ["--omit", "*/tests/*,*/generated/*"]),
+        ("*/tests/*\r\n*/with space/*\n", ["--omit", "*/tests/*,*/with space/*"]),
+    ],
+)
+def test_python_omit_reaches_slipcover(
+    raw: str,
+    expected: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_python_module: ModuleType,
+) -> None:
+    """The optional input reaches Slipcover as one argument before pytest."""
+    assert _python_step_env_contract()["INPUT_PYTHON_COVERAGE_OMIT"] == (
+        "${{ inputs.python-coverage-omit }}"
+    )
+    monkeypatch.setenv("INPUT_PYTHON_COVERAGE_OMIT", raw)
+    argv = _run_main_with_inputs(
+        tmp_path,
+        monkeypatch,
+        run_python_module,
+        _MainInputs("", python_source="src"),
+    )
+    index = argv.index("--source")
+    assert argv[index + 1 : argv.index("--branch")] == ["src", *expected]

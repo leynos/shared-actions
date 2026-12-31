@@ -380,6 +380,9 @@ def parse_outputs(lines: list[str]) -> dict[str, str]:
             while index < len(lines) and lines[index] != delimiter:
                 collected.append(lines[index])
                 index += 1
+            if index == len(lines):
+                message = f"Unterminated multiline output for {name!r}"
+                raise ValueError(message)
             outputs[name] = "\n".join(collected)
             index += 1
             continue

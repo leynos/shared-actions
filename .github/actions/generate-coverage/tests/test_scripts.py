@@ -791,39 +791,73 @@ def test_nextest_config_preserves_existing(
     assert config_path.read_text(encoding="utf-8") == "[profile.default]\n"
 
 
-def test_nextest_config_respects_env_path(
-    tmp_path: Path, run_rust_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("source", ["custom", "xdg", "home", "workspace"])
+def test_nextest_config_at_execution(
+    tmp_path: Path,
+    run_rust_module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
 ) -> None:
-    """NEXTEST_CONFIG is respected when provided."""
-    config_path = tmp_path / "custom" / "nextest.toml"
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text("[profile.default]\n", encoding="utf-8")
-    monkeypatch.setenv("NEXTEST_CONFIG", str(config_path))
-
-    with run_rust_module.ensure_nextest_config() as path:
-        assert path.resolve() == config_path
-        assert path.read_text(encoding="utf-8") == "[profile.default]\n"
-
-    assert config_path.exists()
-
-
-def test_nextest_config_prefers_xdg_when_present(
-    tmp_path: Path, run_rust_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """XDG config is preferred when it exists and no env override is set."""
-    xdg_home = tmp_path / "xdg"
-    config_path = xdg_home / "nextest" / "config.toml"
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text("[profile.default]\n", encoding="utf-8")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg_home))
+    """Nextest sees workspace policy independently of user preferences."""
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("NEXTEST_PROFILE", "ci")
     monkeypatch.delenv("NEXTEST_CONFIG", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    workspace = tmp_path / "crate"
+    workspace.mkdir()
+    config = workspace / ".config/nextest.toml"
+    original = {
+        "custom": tmp_path / "custom.toml",
+        "xdg": tmp_path / "xdg/nextest/config.toml",
+        "home": tmp_path / ".config/nextest/config.toml",
+        "workspace": config,
+    }[source]
+    if source == "custom":
+        monkeypatch.setenv("NEXTEST_CONFIG", str(original))
+    if source == "xdg":
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    original.parent.mkdir(parents=True, exist_ok=True)
+    policy = "[profile.ci]\n"
+    original.write_text(policy)
+    expected = (
+        policy if source == "workspace" else run_rust_module.NEXTEST_DEFAULT_CONFIG
+    )
 
-    with run_rust_module.ensure_nextest_config() as path:
-        assert path.resolve() == config_path
-        assert path.read_text(encoding="utf-8") == "[profile.default]\n"
+    def observe(args: list[str], **_kwargs: object) -> str:
+        """Inspect the discovered repository config while Cargo runs."""
+        assert list(args[:2]) == ["llvm-cov", "nextest"]
+        assert "--config-file" not in args
+        manifest = Path(args[args.index("--manifest-path") + 1])
+        assert (manifest.parent / ".config/nextest.toml").read_text() == expected
+        assert os.environ["NEXTEST_PROFILE"] == "ci"
+        return "observed"
 
-    assert config_path.exists()
+    monkeypatch.setattr(run_rust_module, "_run_cargo", observe)
+    targets = run_rust_module.CoverageTargets(
+        tmp_path / "report",
+        "rust",
+        "lcov",
+        workspace / "Cargo.toml",
+        tmp_path / "output",
+        None,
+    )
+    selection = run_rust_module.FeatureSelection(
+        features="",
+        with_default=True,
+        use_nextest=True,
+        all_features=False,
+        all_targets=False,
+        doctests=False,
+        allow_no_tests=False,
+    )
+    cucumber = run_rust_module.CucumberSelection(enabled=False, features="", args="")
+    assert (
+        run_rust_module._run_primary_coverage(targets, selection, cucumber)
+        == "observed"
+    )
+    assert original.read_text() == policy
+    assert config.exists() == (source == "workspace")
 
 
 def test_run_cargo_windows(

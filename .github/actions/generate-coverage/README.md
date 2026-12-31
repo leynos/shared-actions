@@ -309,6 +309,14 @@ A reused, already-verified binary instead reports
 `cargo-nextest.binary-digest=ok` and `cargo-nextest.install=reused`, without a
 download or a fresh archive-digest check.
 
+### Nextest repository configuration
+
+Nextest discovers `.config/nextest.toml` in the workspace. The action preserves
+that file and supplies a temporary timeout profile beside the selected
+workspace manifest when the file is absent. User preferences in XDG or home
+directories and `NEXTEST_CONFIG` do not select a repository profile. Set
+`NEXTEST_PROFILE` to choose a profile defined by the project.
+
 ### Selecting the coverage language
 
 By default (`language: auto`) the action infers the scope from the manifests

@@ -21,6 +21,10 @@ SHA-256 digests. Neither has a Cargo source-build fallback. If both
 configuration files are present, coverage is run for each language and the
 Cobertura reports are merged using `uvx merge-cobertura`.
 
+Both measured and stored percentages must lie between 0 and 100 inclusive
+before rounding. If a numeric baseline falls outside that range, restore the
+named file from a verified measurement before rerunning the action.
+
 ## Flow
 
 ```mermaid

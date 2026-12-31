@@ -17,6 +17,7 @@ import dataclasses as dc
 import os
 import re
 import sys
+import tempfile
 import typing as typ
 from pathlib import Path
 
@@ -106,7 +107,7 @@ def _keys(request: Request, root: Path, selected: tuple[str, ...]) -> dict[str, 
         version = _read_version(root, tool) if tool in _VERSION_FILES else "pinned"
         outputs[f"{tool}-version"] = version
         outputs[f"{tool}-key"] = (
-            f"prover-tools-v1-{request.lane}-{request.runner_image}"
+            f"prover-tools-v2-{request.lane}-{request.runner_image}"
             f"-{tool}-{version}-{short}"
         )
     return outputs
@@ -223,6 +224,20 @@ def _emit(outputs: cabc.Mapping[str, str], stream: typ.TextIO) -> None:
         stream.write(f"{key}={value}\n")
 
 
+def _prepare_archives(root: Path, outputs: dict[str, str]) -> None:
+    """Give restores empty stable paths without deleting earlier files."""
+    for tool in ("kani", "z3"):
+        if outputs[f"{tool}-cached"] != "true":
+            continue
+        if root.is_symlink():
+            _refuse("the archive cache root must not be a symlink")
+        directory = root / tool
+        if directory.exists() or directory.is_symlink():
+            previous = Path(tempfile.mkdtemp(dir=root, prefix="previous-"))
+            directory.rename(previous / tool)
+        directory.mkdir(parents=True)
+
+
 def main(argv: cabc.Sequence[str] | None = None) -> int:
     """Resolve the plan and append it to ``$GITHUB_OUTPUT`` (or stdout)."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -253,6 +268,7 @@ def main(argv: cabc.Sequence[str] | None = None) -> int:
     )
     try:
         outputs = plan(request)
+        _prepare_archives(request.cache_root, outputs)
     except PlanError as error:
         print(f"::error title=install-prover-tools::{error}", file=sys.stderr)
         return 1

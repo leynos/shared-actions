@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import os
 import re
 import ssl
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import typing as typ
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -30,6 +32,21 @@ from trusted_cli import (
 _VERSION = re.compile(
     r"cs-coverage version (?P<version>[^\s]+) \((?P<build>[0-9a-f]{40})\)"
 )
+
+
+class _TemporaryDownloadError(InstallError):
+    """Report a transient transport failure to the shared shell retry policy."""
+
+
+def _is_temporary(error: BaseException) -> bool:
+    """Distinguish transport interruptions from permanent trust or disk errors."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in {408, 429, 500, 502, 503, 504}
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+    return isinstance(
+        error, (ConnectionError, TimeoutError, http.client.IncompleteRead)
+    )
 
 
 class _RejectRedirect(urllib.request.HTTPRedirectHandler):
@@ -137,8 +154,10 @@ def _download_archive(request: urllib.request.Request, target: Path) -> str:
         ):
             _validate_download_url(response.geturl())
             return _copy_and_hash(response, output)
-    except OSError as error:
+    except (OSError, http.client.IncompleteRead) as error:
         message = f"cannot download CLI archive: {error}"
+        if _is_temporary(error):
+            raise _TemporaryDownloadError(message) from error
         raise InstallError(message) from error
 
 
@@ -255,7 +274,9 @@ def main() -> None:
             verify_version(args.binary, release)
     except InstallError as error:
         print(f"cs-coverage installation refused: {error}", file=sys.stderr)
-        raise SystemExit(1) from error
+        raise SystemExit(
+            75 if isinstance(error, _TemporaryDownloadError) else 1
+        ) from error
 
 
 if __name__ == "__main__":

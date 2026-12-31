@@ -56,15 +56,15 @@ runs:
           exit 1
         fi
 
+        # Keep the token in memory and emit only a complete response. A
+        # partial body written to stdout would corrupt the next attempt.
         oidc_json="$(
-          curl -sSf \
-            --connect-timeout 10 \
-            --max-time 60 \
-            --retry 3 \
-            --retry-delay 2 \
-            --retry-all-errors \
-            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=github"
+          bash "$GITHUB_ACTION_PATH/../../scripts/run_with_retries.sh" bash -c '
+            body="$(curl -sSf --connect-timeout 10 --max-time 60 \
+              -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=github")" &&
+              printf "%s" "$body"
+          '
         )"
 
         # Assigning the substitution to a variable first (rather than

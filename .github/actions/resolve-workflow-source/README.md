@@ -55,3 +55,9 @@ short-circuit and the OIDC fail-fast branches through the
 `test-resolve-workflow-source.yml` wrapper under act. The OIDC happy path
 cannot run outside real GitHub infrastructure; it is validated by every real
 run of the dependabot-automerge and mutation-testing reusable workflows.
+
+## Request retries
+
+The action makes up to three token requests, waiting two and then four seconds
+after a failed request. It discards partial responses in memory. An invalid
+successful response fails validation immediately.

@@ -2,7 +2,7 @@
 
 # Run a command up to three times, pausing 2 and then 4 seconds.
 #
-# Usage: run_with_retries.sh COMMAND [ARGUMENT...]
+# Usage: run_with_retries.sh [--temporary-errors-only] COMMAND [ARGUMENT...]
 #
 # Use this for a download that may fail for a passing reason, in place of
 # `curl --retry`, which has no safe combination of options:
@@ -17,6 +17,14 @@
 
 set -uo pipefail
 
+# For a downloader which reports a temporary failure as EX_TEMPFAIL (75),
+# never retry a permanent error such as a failed checksum.
+temporary_only=false
+if [[ "${1:-}" == --temporary-errors-only ]]; then
+  temporary_only=true
+  shift
+fi
+
 attempts=3
 attempt=1
 while true; do
@@ -29,6 +37,9 @@ while true; do
     exit 0
   else
     status=$?
+  fi
+  if [[ "$temporary_only" == true && "$status" != 75 ]]; then
+    exit "$status"
   fi
   if [ "$attempt" -ge "$attempts" ]; then
     echo "$1 failed after ${attempts} attempts" >&2

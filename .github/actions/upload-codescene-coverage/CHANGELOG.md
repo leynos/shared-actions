@@ -110,3 +110,5 @@
 - Skip a coverage report that has no records with a `CodeScene upload skipped`
   notice, instead of failing on a repository with no code yet. A report whose
   records do not match the repository still fails.
+- Retry interrupted CodeScene archive transfers up to three attempts. A digest
+  mismatch or rejected redirect still fails immediately.

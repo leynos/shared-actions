@@ -313,3 +313,23 @@ def test_main_warns_for_unknown_field(
     # Verify known field was still exported
     contents = output_file.read_text(encoding="utf-8")
     assert "name=test-pkg" in contents
+
+
+def test_invalid_inherited_version_stops_export(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: PathType
+) -> None:
+    """A blank workspace version must never reach either GitHub file."""
+    _write_manifest(tmp_path / "Cargo.toml", '[workspace.package]\nversion = "   "\n')
+    member = tmp_path / "member"
+    member.mkdir()
+    _write_manifest(
+        member / "Cargo.toml", '[package]\nname = "demo"\nversion.workspace = true\n'
+    )
+    output, env = _setup_github_env(monkeypatch, tmp_path)
+    with pytest.raises(SystemExit) as error:
+        read_manifest_mod.main(
+            manifest_path="member/Cargo.toml", fields="version", export_to_env="true"
+        )
+    assert error.value.code == 1
+    for path in (output, env):
+        assert not path.exists() or not path.read_bytes()

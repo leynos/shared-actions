@@ -348,3 +348,24 @@ members = ["member"]
 
         with pytest.raises(ManifestError, match=r"package\.version is missing"):
             resolve_version(manifest, manifest_path)
+
+
+@pytest.mark.parametrize("inherited", [False, True])
+@pytest.mark.parametrize("value", ["", "   ", 42, " 1.2.3 "])
+def test_version_validation(
+    tmp_path: Path, *, inherited: bool, value: str | int
+) -> None:
+    """Validate and trim versions at their declaring manifest."""
+    root = tmp_path / "Cargo.toml"
+    member = tmp_path / "member" / "Cargo.toml"
+    member.parent.mkdir()
+    root.write_text(f"[workspace.package]\nversion = {value!r}\n", encoding="utf-8")
+    manifest = {"package": {"version": {"workspace": True} if inherited else value}}
+    if value == " 1.2.3 ":
+        assert resolve_version(manifest, member) == "1.2.3"
+        return
+    with pytest.raises(ManifestError) as error:
+        resolve_version(manifest, member)
+    assert error.value.path == (root if inherited else member)
+    field = "workspace.package.version" if inherited else "package.version"
+    assert field in str(error.value)

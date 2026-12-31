@@ -343,6 +343,7 @@ jobs:
           INPUT_MUTMUT_VERSION: ${{ inputs.mutmut-version }}
           INPUT_MODULE_PREFIX_STRIP: ${{ inputs.module-prefix-strip }}
           INPUT_EXTRA_ARGS: ${{ inputs.extra-args }}
+          INPUT_EVIDENCE_FILE: mutation-execution.json
           INPUT_RESULTS_FILE: mutation-mutmut-results.txt
           WORKFLOW_DIR: ${{ steps.relocate-workflow-source.outputs.workflow_dir }}
         run: |
@@ -380,5 +381,6 @@ jobs:
           name: mutation-report-mutmut
           path: |
             mutation-mutmut-results.txt
+            mutation-execution.json
             mutants/mutmut-stats.json
           if-no-files-found: warn

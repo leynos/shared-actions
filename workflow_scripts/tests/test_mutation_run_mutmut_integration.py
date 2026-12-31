@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import sys
 import typing as typ
@@ -74,6 +75,7 @@ def _create_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MutmutPr
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_path))
     monkeypatch.setenv("INPUT_MODULE_PREFIX_STRIP", "src/")
     monkeypatch.setenv("INPUT_RESULTS_FILE", str(results_path))
+    monkeypatch.setenv("INPUT_EVIDENCE_FILE", str(root / "execution.json"))
     # Beside the project, not in this repository: other tests copy the whole
     # repository while this one runs.
     environment = tmp_path / "environment"
@@ -105,6 +107,9 @@ def test_real_mutmut_scopes_source_change_to_configured_module(
     _run_project(project, monkeypatch)
 
     mutant_names = _mutant_names(project.results_path)
+    evidence = json.loads((project.root / "execution.json").read_text(encoding="utf-8"))
+    assert sorted(mutant_names) == evidence["expected_ids"]
+    assert evidence["status"] == "complete"
     assert mutant_names, "a scoped real mutmut run should produce mutants"
     assert all(name.startswith("pkg.calc.") for name in mutant_names), (
         f"only the configured source module should be mutated: {mutant_names}"
@@ -126,6 +131,8 @@ def test_real_mutmut_skips_excluded_only_change(
     assert project.results_path.read_text(encoding="utf-8") == "", (
         "an excluded-only change should replace results with an empty file"
     )
+    evidence = json.loads((project.root / "execution.json").read_text(encoding="utf-8"))
+    assert evidence["status"] == "skipped"
     summary = project.summary_path.read_text(encoding="utf-8")
     assert "changed files contain no mutable source" in summary, (
         "an excluded-only change should record the no-source skip"

@@ -164,6 +164,7 @@ def test_existing_result_upload_and_workflow_limits_are_preserved(
     ), "Expected existing result upload and workflow limits are preserved."
     assert _text(result_upload_inputs, "path").splitlines() == [
         "mutation-mutmut-results.txt",
+        "mutation-execution.json",
         "mutants/mutmut-stats.json",
     ], "Expected existing result upload and workflow limits are preserved."
     assert _text(result_upload_inputs, "if-no-files-found") == "warn", (

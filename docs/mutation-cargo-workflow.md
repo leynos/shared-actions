@@ -199,19 +199,15 @@ scripts.
   staged. Set `allow-no-mutants: true` where an empty run is genuinely
   expected; the outcome still reports that nothing was found, so the lane
   cannot be mistaken for a working one.
-- The check reads the mutant inventory cargo-mutants writes to
-  `mutants.out/mutants.json`. A missing or unreadable inventory is treated as
-  unknown rather than empty, so a tool version that stops writing it does not
-  fail every caller at once. Sharded runs are exempt: sharding splits the
-  inventory after enumeration, so a project with fewer mutants than shards
-  leaves some shards legitimately empty. An `--output` directory passed through
-  `extra-args` is honoured when locating the inventory, since reading the
-  default location regardless would find nothing and hand the empty run back
-  its clean pass.
-- An unreadable inventory is announced, not merely tolerated. The
-  step emits a warning naming the path and a `mutation_cargo_inventory` metric,
-  so a cargo-mutants change that stops writing the file appears in the series
-  instead of quietly restoring the vacuous pass everywhere at once.
+- The summary checks downloaded reports against the exact matrix from
+  detection. Each shard records the source revision, workflow revision,
+  configuration digest and worker outcome in `execution.json`. A missing
+  report, unreadable inventory, unsuccessful baseline or missing mutant outcome
+  fails the summary even if another shard succeeded. A timeout marks execution
+  as partial. Survivors remain informational.
+- An empty shard requires an explicit empty `mutants.json`. The pinned tool
+  writes no outcomes when it finds nothing. A missing inventory still triggers
+  a worker warning and now fails reconciliation.
 - A run in which *every* shard is empty still fails. The
   per-shard exemption would otherwise leave exactly the vacuity being fixed, so
   the summary job, which is the only place holding all the shards at once, sums

@@ -33,15 +33,22 @@ class TestMatchCandidatePath:
 
         assert result == target
 
-    def test_a_literal_name_with_glob_magic_is_found(self, tmp_path: Path) -> None:
-        """A literal path containing glob metacharacters resolves directly."""
+    def test_literal_wins_over_character_class(self, tmp_path: Path) -> None:
+        """Prefer the literal module even when the pattern also matches a file."""
         target = tmp_path / "[1]" / "module.psm1"
         target.parent.mkdir()
         target.write_text("module", encoding="utf-8")
 
+        alternative = tmp_path / "1" / "module.psm1"
+        alternative.parent.mkdir()
+        alternative.write_text("alternative", encoding="utf-8")
+
         result = match_candidate_path(tmp_path, "[1]/module.psm1")
 
         assert result == target
+
+        target.unlink()
+        assert match_candidate_path(tmp_path, "[1]/module.psm1") == alternative
 
     def test_returns_none_for_no_match(self, tmp_path: Path) -> None:
         """Returns None when no file matches."""

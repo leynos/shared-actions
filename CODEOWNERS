@@ -11,3 +11,4 @@
 .github/actions/fresh-consumer/ @leynos
 .github/actions/fresh-consumer-admit/ @leynos
 uv_gate/ @leynos
+.github/actions/msrv-check/ @leynos

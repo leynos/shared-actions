@@ -69,6 +69,7 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
     ("rust-toy-app.yml", "build-release"): "build",
     ("test-config-only-changes.yml", "test-config-only-changes"): "assertion",
     ("test-determine-release-modes.yml", "test-determine-modes"): "assertion",
+    ("test-msrv-check.yml", "checks-the-fixture-crate-on-its-msrv"): "install",
     ("test-export-cargo-metadata.yml", "test-export-metadata"): "assertion",
     (
         "test-export-ubicloud-cache-credentials.yml",

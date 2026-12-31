@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import re
 import typing as typ
 from decimal import ROUND_HALF_UP, Decimal
@@ -29,80 +28,65 @@ if typ.TYPE_CHECKING:  # pragma: no cover - import for type hints only
     from pathlib import Path
 
 
+def _count(value: str | None, field: str) -> int:
+    """Require a non-negative integer attribute."""
+    if value is None or re.fullmatch(r"[0-9]+", value) is None:
+        message = f"missing or invalid {field}"
+        raise ValueError(message)
+    return int(value)
+
+
+def _line_counts(xml_file: Path) -> tuple[int, int]:
+    """Prefer class line detail over the optional Cobertura summary."""
+    root = etree.parse(str(xml_file)).getroot()
+    if root.tag != "coverage":
+        message = "expected a coverage root"
+        raise ValueError(message)
+    total = covered = 0
+    for line in root.iterfind(".//class/lines/line"):
+        total += 1
+        covered += _count(line.get("hits"), "hits") > 0
+    if total:
+        return covered, total
+    return (
+        _count(root.get("lines-covered"), "lines-covered"),
+        _count(root.get("lines-valid"), "lines-valid"),
+    )
+
+
+def _format_percent(covered: int, total: int) -> str:
+    """Round half up to hundredths without an intermediate floating point."""
+    if not 0 <= covered <= total:
+        message = "invalid line counts"
+        raise ValueError(message)
+    hundredths = (20000 * covered + total) // (2 * total) if total else 0
+    whole, fraction = divmod(hundredths, 100)
+    return f"{whole}.{fraction:02d}"
+
+
 def get_line_coverage_percent_from_cobertura(xml_file: Path) -> str:
-    """Return the overall line coverage percentage from a Cobertura XML file.
+    """Read overall line coverage from a Cobertura XML file.
 
     Parameters
     ----------
     xml_file : Path
-        Path to the coverage file to read.
+        Report with class line hits or explicit summary counts.
 
     Returns
     -------
     str
-        The coverage percentage with two decimal places. ``"0.00"`` is returned
-        if the file cannot be read or parsed.
+        Percentage with two decimal places, including 0.00 for zero lines.
+
+    Raises
+    ------
+    typer.Exit
+        If the report is unreadable, malformed or contains impossible counts.
     """
     try:
-        root = etree.parse(str(xml_file)).getroot()
-    except FileNotFoundError as exc:
-        typer.echo(f"Coverage file not found: {xml_file}", err=True)
+        return _format_percent(*_line_counts(xml_file))
+    except (OSError, etree.XMLSyntaxError, ValueError) as exc:
+        typer.echo(f"Invalid Cobertura file {xml_file}: {exc}", err=True)
         raise typer.Exit(1) from exc
-    except PermissionError as exc:
-        typer.echo(f"Permission denied reading coverage file: {xml_file}", err=True)
-        raise typer.Exit(1) from exc
-    except etree.XMLSyntaxError as exc:
-        typer.echo(f"Invalid XML in coverage file {xml_file}: {exc}", err=True)
-        raise typer.Exit(1) from exc
-    except Exception as exc:  # pragma: no cover - unexpected failures
-        typer.echo(f"Failed to parse coverage file {xml_file}: {exc}", err=True)
-        raise typer.Exit(1) from exc
-
-    def num_or_zero(expr: str) -> int:
-        """Return an XPath expression's numeric value as an int, or 0.
-
-        The expression is wrapped in ``number()``. Returns 0 if the query raises or
-        the result is NaN. Otherwise the value is truncated towards zero. An
-        infinite result raises ``OverflowError`` from ``int()``.
-        """
-        try:
-            n = typ.cast("float", root.xpath(f"number({expr})"))
-        except Exception:  # noqa: BLE001 - defensive
-            return 0
-        else:
-            return 0 if math.isnan(n) else int(n)
-
-    def lines_from_detail() -> tuple[int, int]:
-        """Return ``(covered, total)`` line counts from the per-class line detail.
-
-        Counts the ``//class/lines/line`` elements, and those whose ``hits`` is above
-        zero. Returns ``(0, 0)`` if an XPath query raises.
-        """
-        try:
-            total = int(typ.cast("float", root.xpath("count(//class/lines/line)")))
-            covered = int(
-                typ.cast(
-                    "float",
-                    root.xpath("count(//class/lines/line[number(@hits) > 0])"),
-                )
-            )
-        except Exception:  # noqa: BLE001 - defensive
-            return 0, 0
-        else:
-            return covered, total
-
-    covered, total = lines_from_detail()
-    if total == 0:
-        covered = num_or_zero("/coverage/@lines-covered")
-        total = num_or_zero("/coverage/@lines-valid")
-
-    if total == 0:
-        return "0.00"
-
-    percent = (Decimal(covered) / Decimal(total) * 100).quantize(
-        QUANT, rounding=ROUND_HALF_UP
-    )
-    return f"{percent}"
 
 
 def get_line_coverage_percent_from_lcov(lcov_file: Path) -> str:

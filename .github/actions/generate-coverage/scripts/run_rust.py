@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import os
-import re
 import selectors
 import shlex
 import subprocess
@@ -30,6 +29,7 @@ from _build_only import (
     parse_show_env,
 )
 from _cargo_runner import _run_cargo
+from _coverage_counts import read_llvm_summary
 from _cranelift import _CARGO_COVERAGE_ENV_UNSETS, get_cargo_coverage_env
 from _rust_commands import (  # noqa: F401 - re-exported for callers and tests
     FeatureOverrides,
@@ -161,19 +161,6 @@ def run_doctests(
     )
 
 
-def extract_percent(output: str) -> str:
-    """Return the coverage percentage extracted from ``output``."""
-    match = re.search(
-        r"(?:coverage|Coverage).*?([0-9]+(?:\.[0-9]+)?)%",
-        output,
-        re.MULTILINE | re.IGNORECASE,
-    )
-    if not match:
-        typer.echo("Could not parse coverage percent", err=True)
-        raise typer.Exit(1)
-    return match[1]
-
-
 def _merge_lcov(base: Path, extra: Path) -> None:
     """Merge two lcov files ensuring they end with ``end_of_record``."""
     try:
@@ -299,13 +286,20 @@ def _resolve_nextest_config_path() -> Path:
     return NEXTEST_CONFIG_PATH
 
 
-def _compute_coverage_percent(fmt: str, out: Path, stdout: str) -> str:
+def _compute_coverage_percent(fmt: str, out: Path) -> str:
     """Return the coverage percentage for the given output format."""
     if fmt == "lcov":
         return get_line_coverage_percent_from_lcov(out)
     if fmt == "cobertura":
         return get_line_coverage_percent_from_cobertura(out)
-    return extract_percent(stdout)
+    if fmt == "json":
+        try:
+            return read_llvm_summary(out)
+        except (OSError, ValueError) as exc:
+            typer.echo(f"Invalid cargo-llvm-cov summary: {exc}", err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(f"Unsupported Rust coverage format: {fmt}", err=True)
+    raise typer.Exit(1)
 
 
 def _report_coverage(
@@ -512,8 +506,8 @@ def _publish_run(
         build_instrumented_tests(targets, selection)
         return
     targets.out.parent.mkdir(parents=True, exist_ok=True)
-    stdout = _produce_report(command, targets, selection, cucumber)
-    percent = _compute_coverage_percent(targets.fmt, targets.out, stdout)
+    _produce_report(command, targets, selection, cucumber)
+    percent = _compute_coverage_percent(targets.fmt, targets.out)
     previous = read_previous_coverage(targets.baseline_file)
     _report_coverage(percent, previous, targets.github_output, targets.out)
 

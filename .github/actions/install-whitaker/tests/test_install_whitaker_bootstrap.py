@@ -152,12 +152,13 @@ class TestBootstrapContract:
         assert "GITHUB_ENV" not in text, "the action must not write the job environment"
 
     def test_the_verification_runs_after_the_installer(self) -> None:
-        """The proof of what was installed comes last."""
+        """Verify the installation before exposing it and reporting the outcome."""
         names = [step["name"] for step in manifest_steps()]
-        assert names[-2:] == [
+        assert names[-3:] == [
             "Verify Whitaker bootstrap",
             "Expose the Whitaker installer to the wrapper",
-        ], "expected: names[-2:] == ['Verify Whitaker bootstrap', 'Expose the W"
+            "Report installer outcome",
+        ], "Verify before exposing the installer and reporting the outcome."
         assert names.index("Run Whitaker installer") < names.index(
             "Verify Whitaker bootstrap"
         ), "expected: names.index('Run Whitaker installer') < names.index('Veri"

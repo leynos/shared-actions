@@ -324,6 +324,10 @@ def test_env_overrides_normalize_inputs(
                 job="install-whitaker-failure",
                 expected_patterns=[
                     (
+                        r"DF12_ACTION_V1 install-whitaker .* failure=installer",
+                        "Missing bounded installer failure record",
+                    ),
+                    (
                         r"Whitaker installer failed.*exit-code=33",
                         "Whitaker failure annotation not found in logs",
                     ),
@@ -411,6 +415,8 @@ def test_simple_workflow_validation(
     )
 
     _assert_log_patterns(logs, test_case.expected_patterns, flags=re.IGNORECASE)
+    if test_case.job == "install-whitaker":
+        assert "DF12_ACTION_V1 install-whitaker cache=" not in logs
 
 
 @skip_unless_act

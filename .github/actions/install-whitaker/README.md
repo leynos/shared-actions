@@ -54,6 +54,12 @@ and fails the job when resolution recorded an error.
 of those actions and nothing else. The staging directory lives under
 `RUNNER_TEMP` and is removed once the installer is in place.
 
+## Action telemetry
+
+Set `telemetry: "true"` to emit a bounded
+[outcome](../../../docs/action-telemetry.md) to the job log. Transfer
+diagnostics remain independent.
+
 ## Transfer telemetry
 
 The archive transfer and the `.sha256` sidecar transfer each report one bounded
@@ -80,18 +86,19 @@ home would otherwise keep serving an installer built for an older version.
 
 ## Inputs
 
-| Name                     | Type   | Description                                                     | Required | Default        |
-| ------------------------ | ------ | --------------------------------------------------------------- | -------- | -------------- |
-| `cargo-home`             | string | Cargo home holding the cached installer binary                  | no       | `~/.cargo`     |
-| `installer-version`      | string | Version of `whitaker-installer`, 0.2.9 or later                 | no       | `0.2.12`       |
-| `installer-sha256`       | string | Digest for an asset the manifest does not pin                   | no       | `""`           |
-| `bootstrap-cache-salt`   | string | Text mixed into the bootstrap cache key, for tests pairing runs | no       | `""`           |
-| `clippy-snapshot-sha256` | string | Digest for a snapshot bundle the manifest does not pin          | no       | `""`           |
-| `suite-version`          | string | Refused: any non-empty value fails the step                     | no       | `""`           |
-| `cache-provider`         | string | Built-in `github` or caller-owned `external`                    | no       | `github`       |
-| `ci-mode`                | string | Check the published assets before the installer                 | no       | `true`         |
-| `cranelift`              | string | Also add rustc-codegen-cranelift for the suite toolchain        | no       | `false`        |
-| `github-token`           | string | Read the rolling release without the anon limit                 | no       | `github.token` |
+| Name                     | Type    | Description                                                     | Required | Default        |
+| ------------------------ | ------- | --------------------------------------------------------------- | -------- | -------------- |
+| `telemetry`              | boolean | Report the installer outcome                                    | no       | `false`        |
+| `cargo-home`             | string  | Cargo home holding the cached installer binary                  | no       | `~/.cargo`     |
+| `installer-version`      | string  | Version of `whitaker-installer`, 0.2.9 or later                 | no       | `0.2.12`       |
+| `installer-sha256`       | string  | Digest for an asset the manifest does not pin                   | no       | `""`           |
+| `bootstrap-cache-salt`   | string  | Text mixed into the bootstrap cache key, for tests pairing runs | no       | `""`           |
+| `clippy-snapshot-sha256` | string  | Digest for a snapshot bundle the manifest does not pin          | no       | `""`           |
+| `suite-version`          | string  | Refused: any non-empty value fails the step                     | no       | `""`           |
+| `cache-provider`         | string  | Built-in `github` or caller-owned `external`                    | no       | `github`       |
+| `ci-mode`                | string  | Check the published assets before the installer                 | no       | `true`         |
+| `cranelift`              | string  | Also add rustc-codegen-cranelift for the suite toolchain        | no       | `false`        |
+| `github-token`           | string  | Read the rolling release without the anon limit                 | no       | `github.token` |
 
 ## The Dylint bootstrap (installer 0.2.11 and later)
 

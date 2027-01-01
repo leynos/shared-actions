@@ -5,6 +5,8 @@ file.
 
 ## v1.0.0 (Unreleased)
 
+- Add opt-in installer outcome telemetry to the job log.
+
 - Default to `whitaker-installer` 0.2.12 (whitaker issue #565). 0.2.12 prunes
   every staged lint library it was not asked for, by staged file name rather
   than by a compiled-in crate list, so a library for a crate it does not know

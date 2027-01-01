@@ -18,6 +18,7 @@ from plumbum import local
 from test_support.cyclopts_app_support import _invoke_cyclopts_successfully
 from workflow_scripts import mutation_run_cargo as run_cargo
 from workflow_scripts import mutation_summarize_cargo as summarize
+from workflow_scripts.mutation_cargo_reach import unreached_files
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -177,3 +178,30 @@ def test_an_unconfirmed_empty_report_fails_the_summary(
         _summarise(tmp_path, monkeypatch)
 
     assert failure.value.code == 1
+
+
+@pytest.mark.parametrize(
+    ("glob", "excluded"),
+    [
+        pytest.param("lib.rs", True, id="file-name-at-any-depth"),
+        pytest.param("*.rs", True, id="pattern-at-any-depth"),
+        pytest.param("member", True, id="directory-and-its-contents"),
+        pytest.param("member/src/*.rs", True, id="whole-path"),
+        pytest.param("member/**", True, id="any-depth-below"),
+        pytest.param("**/lib.rs", True, id="any-depth-above"),
+        pytest.param("member/*.rs", False, id="star-stays-in-one-component"),
+        pytest.param("src/*.rs", False, id="anchored-at-the-root"),
+    ],
+)
+def test_excluded_files_are_matched_as_cargo_mutants_matches_them(
+    tmp_path: Path, glob: str, *, excluded: bool
+) -> None:
+    """An excluded change is no reason to fail an empty run."""
+    root = _workspace(tmp_path, _ROOT_LISTING)
+    invocation = run_cargo.MutantsInvocation(
+        files=("member/src/lib.rs",), exclude_globs=(glob,)
+    )
+
+    unreached = unreached_files(root, invocation, json.dumps(_ROOT_LISTING))
+
+    assert (unreached == []) is excluded

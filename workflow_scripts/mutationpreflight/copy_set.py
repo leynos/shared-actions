@@ -31,11 +31,14 @@ class CopyContract:
         ``source_paths`` and ``also_copy`` entries.
     globs : tuple[str, ...]
         Root-level globs the release adds to that set.
+    mutants_dir : str
+        The configured sandbox directory, whose contents are never seeded.
 
     """
 
     paths: tuple[str, ...]
     globs: tuple[str, ...]
+    mutants_dir: str = "mutants"
 
 
 def copy_contract(version: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
@@ -165,4 +168,8 @@ def mutmut_copy_set(
     if escapes:
         return None, escapes
     defaults, globs = known
-    return CopyContract((*defaults, *entries), globs), ()
+    configured = table.get("mutants_dir")
+    mutants_dir = (
+        configured if isinstance(configured, str) and configured else "mutants"
+    )
+    return CopyContract((*defaults, *entries), globs, mutants_dir), ()

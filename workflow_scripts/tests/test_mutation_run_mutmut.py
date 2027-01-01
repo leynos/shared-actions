@@ -208,8 +208,12 @@ def test_metadata_left_by_an_earlier_run_is_not_evidence(tmp_path: Path) -> None
     """A stale sandbox cannot make a wrong filter look expected."""
     meta = tmp_path / "src/pkg/mod.py.meta"
     meta.parent.mkdir(parents=True)
-    meta.write_text(json.dumps({"exit_code_by_key": {"a": 0}}), encoding="utf-8")
+    # An earlier run saw no mutant in the changed file; only this run's
+    # metadata, which covers another file, may speak.
+    meta.write_text(json.dumps({"exit_code_by_key": {}}), encoding="utf-8")
     os.utime(meta, (1_000_000_000, 1_000_000_000))
+    other = tmp_path / "src/pkg/other.py.meta"
+    other.write_text(json.dumps({"exit_code_by_key": {"a": 0}}), encoding="utf-8")
 
     assert not run_mutmut._holds_nothing_to_mutate(
         tmp_path, ["src/pkg/mod.py"], 2_000_000_000.0
@@ -241,3 +245,25 @@ def test_the_sandbox_follows_the_configured_directory(tmp_path: Path) -> None:
     )
 
     assert run_mutmut._mutants_dir(tmp_path) == "sandbox"
+
+
+@pytest.mark.parametrize(
+    ("elsewhere", "expected"),
+    [
+        pytest.param({}, False, id="no-mutant-anywhere"),
+        pytest.param({"a": 0}, True, id="mutants-elsewhere"),
+    ],
+)
+def test_an_empty_changed_file_is_expected_only_beside_mutants(
+    tmp_path: Path, elsewhere: dict[str, int], *, expected: bool
+) -> None:
+    """A tree with no mutant at all points at the filters."""
+    (tmp_path / "src").mkdir()
+    for name, keys in (("changed", {}), ("other", elsewhere)):
+        (tmp_path / f"src/{name}.py.meta").write_text(
+            json.dumps({"exit_code_by_key": keys}), encoding="utf-8"
+        )
+
+    result = run_mutmut._holds_nothing_to_mutate(tmp_path, ["src/changed.py"])
+
+    assert result is expected

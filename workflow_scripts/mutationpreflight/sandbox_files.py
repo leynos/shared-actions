@@ -43,7 +43,7 @@ class SandboxMaterializer:
             refused = self._copy_contract(root, contract, destination)
             if refused is None:
                 # The mutmut lane seeds its sandbox the same way.
-                seed_tree(root, destination)
+                seed_tree(root, destination, contract.mutants_dir)
         except (OSError, ProcessExecutionError) as error:
             problems = [f"the check sandbox could not be materialized: {error}"]
             left = self.discard(destination)

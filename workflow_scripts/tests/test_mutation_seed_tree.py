@@ -8,9 +8,10 @@ import typing as typ
 
 import pytest
 from plumbum import local
+from plumbum.commands.processes import ProcessExecutionError
 
 from workflow_scripts.mutation_seed_tree import seed_tree, tracked_files
-from workflow_scripts.mutationpreflight.copy_set import CopyContract
+from workflow_scripts.mutationpreflight.copy_set import CopyContract, mutmut_copy_set
 from workflow_scripts.mutationpreflight.sandbox_files import SandboxMaterializer
 
 if typ.TYPE_CHECKING:
@@ -121,3 +122,91 @@ def test_a_link_that_leaves_the_tree_and_returns_is_copied(tmp_path: Path) -> No
 
     assert not (sandbox / "alias").is_symlink()
     assert (sandbox / "alias").read_text(encoding="utf-8") == "data\n"
+
+
+def _git(root: Path, *arguments: str) -> None:
+    """Run git in *root* with an identity of its own."""
+    local["git"][
+        "-C",
+        str(root),
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "protocol.file.allow=always",
+        *arguments,
+    ]()
+
+
+def test_a_submodule_is_seeded_only_where_it_is_checked_out(tmp_path: Path) -> None:
+    """A checked-out submodule arrives whole; an absent one is passed over."""
+    library, project, clone = (tmp_path / n for n in ("library", "project", "clone"))
+    for root in (library, project):
+        root.mkdir()
+        _git(root, "init", "--quiet")
+    (library / "data.txt").write_text("data\n", encoding="utf-8")
+    _git(library, "add", "data.txt")
+    _git(library, "commit", "--quiet", "-m", "data")
+    _git(project, "submodule", "add", "--quiet", str(library), "vendor")
+    _git(project, "commit", "--quiet", "-m", "vendor")
+    _git(tmp_path, "clone", "--quiet", str(project), str(clone))
+
+    seed_tree(project, tmp_path / "checked-out")
+    seed_tree(clone, tmp_path / "absent")
+
+    assert (tmp_path / "checked-out/vendor/data.txt").is_file()
+    assert (tmp_path / "absent/.gitmodules").is_file()
+    assert not (tmp_path / "absent/vendor").exists()
+
+
+def test_a_linked_python_file_is_copied_by_content(tmp_path: Path) -> None:
+    """A write by mutmut goes through the path, so it must not be a link."""
+    _git(tmp_path, "init", "--quiet")
+    (tmp_path / "module.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (tmp_path / "alias.py").symlink_to("module.py")
+    _git(tmp_path, "add", "module.py", "alias.py")
+    sandbox = tmp_path / "mutants"
+
+    seed_tree(tmp_path, sandbox)
+
+    assert not (sandbox / "alias.py").is_symlink()
+    assert (sandbox / "alias.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+
+
+def test_an_absolute_sandbox_directory_is_not_seeded_into_itself(
+    tmp_path: Path,
+) -> None:
+    """A tracked file under the sandbox is left out however it is named."""
+    _git(tmp_path, "init", "--quiet")
+    (tmp_path / "sandbox").mkdir()
+    (tmp_path / "sandbox/tracked.txt").write_text("x", encoding="utf-8")
+    (tmp_path / "kept.txt").write_text("x", encoding="utf-8")
+    _git(tmp_path, "add", "sandbox/tracked.txt", "kept.txt")
+    destination = tmp_path / "copy"
+
+    seed_tree(tmp_path, destination, str(tmp_path / "sandbox"))
+
+    assert (destination / "kept.txt").is_file()
+    assert not (destination / "sandbox").exists()
+
+
+def test_a_broken_repository_is_not_taken_for_a_plain_directory(
+    tmp_path: Path,
+) -> None:
+    """Any other git failure must be heard, not seed nothing."""
+    _git(tmp_path, "init", "--quiet")
+    (tmp_path / ".git/config").write_text("[broken\n", encoding="utf-8")
+
+    with pytest.raises(ProcessExecutionError):
+        seed_tree(tmp_path, tmp_path / "mutants")
+
+
+def test_the_copy_contract_carries_the_configured_sandbox() -> None:
+    """The preflight seeds around the same directory mutmut will use."""
+    table = {"source_paths": ["src/"], "mutants_dir": "sandbox"}
+
+    contract, _ = mutmut_copy_set("3.10.0", table, None)
+
+    assert contract is not None
+    assert contract.mutants_dir == "sandbox"

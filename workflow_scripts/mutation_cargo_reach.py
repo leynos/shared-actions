@@ -15,6 +15,7 @@ import fnmatch
 import json
 import tomllib
 import typing as typ
+from pathlib import PurePosixPath
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -44,6 +45,19 @@ def _package_of(root: Path, name: str) -> str | None:
                 return package.get("name")
         directory = directory.parent
     return None
+
+
+def _is_excluded(name: str, glob: str) -> bool:
+    """Match *glob* as cargo-mutants matches ``--exclude``.
+
+    A glob without a slash names a file or directory at any depth. One with a
+    slash matches the whole path, where ``*`` stays within one component and
+    ``**`` spans any number.
+    """
+    path = PurePosixPath(name)
+    if "/" not in glob:
+        return any(fnmatch.fnmatchcase(part, glob) for part in path.parts)
+    return path.full_match(glob)
 
 
 def unreached_files(
@@ -80,6 +94,6 @@ def unreached_files(
     return [
         name
         for name in invocation.files
-        if not any(fnmatch.fnmatch(name, glob) for glob in invocation.exclude_globs)
+        if not any(_is_excluded(name, glob) for glob in invocation.exclude_globs)
         and _package_of(root, name) not in reached
     ]

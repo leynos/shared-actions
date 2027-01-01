@@ -15,9 +15,9 @@ import os
 import pathlib
 import shutil
 import typing as typ
-from pathlib import PurePosixPath
 
 from plumbum import local
+from plumbum.commands.processes import ProcessExecutionError
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -37,11 +37,21 @@ def tracked_files(root: Path) -> list[str]:
         The tracked paths, or an empty list when *root* is not in a git work
         tree. A submodule that is not checked out appears as its directory.
 
+    Raises
+    ------
+    ProcessExecutionError
+        If git fails for any other reason, so that a sandbox is never left
+        unseeded in silence.
+
     """
     git = local["git"]["-C", str(root)]
-    status, _, _ = git["rev-parse", "--is-inside-work-tree"].run(retcode=None)
+    # The C locale, so the one expected failure can be told by its message.
+    probe = git["rev-parse", "--is-inside-work-tree"].with_env(LC_ALL="C")
+    status, stdout, stderr = probe.run(retcode=None)
     if status != 0:
-        return []
+        if "not a git repository" in stderr:
+            return []
+        raise ProcessExecutionError(probe.formulate(), status, stdout, stderr)
     listing = git["ls-files", "-z", "--recurse-submodules"]()
     return [name for name in listing.split("\0") if name]
 
@@ -111,8 +121,10 @@ def seed_tree(root: Path, destination: Path, mutants_dir: str = "mutants") -> in
 
     """
     written = 0
+    # Joined to the root, so a relative and an absolute setting compare alike.
+    sandbox = root / mutants_dir
     for name in tracked_files(root):
-        if PurePosixPath(name).is_relative_to(mutants_dir):
+        if (root / name).is_relative_to(sandbox):
             continue
         written += _seed_entry(root, root / name, destination / name)
     return written

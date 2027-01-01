@@ -183,3 +183,36 @@ def test_a_failed_online_preparation_stops_the_script(harness: Harness) -> None:
     result = harness.run(["script", "--", "job.py"], rules)
     assert result.status == 4, result.stderr
     assert [argv[0] for argv in result.argvs()] == ["sync", "sync"], result.argvs()
+
+
+def test_a_forbidden_online_step_leaves_the_script_unrun(harness: Harness) -> None:
+    """With the online step off, a cache miss is final."""
+    _write(harness, PINNED)
+    rules = [rule(["sync"], response(1, fixture_text("cache_miss")))]
+    result = harness.run(
+        ["script", "--", "job.py"], rules, env={"UV_GATE_ALLOW_ONLINE": "0"}
+    )
+    assert result.status == 1, result.stderr
+    assert result.argvs() == [["sync", "--script", "job.py", "--offline"]]
+
+
+@pytest.mark.parametrize("option", [["-p", "3.13"], ["--python=3.13"]])
+def test_either_interpreter_spelling_reaches_both_commands(
+    harness: Harness, option: list[str]
+) -> None:
+    """The preparation and the run must use one interpreter."""
+    _write(harness, PINNED)
+    result = harness.run(["script", *option, "--", "job.py"], OK)
+    assert result.status == 0, result.stderr
+    assert result.argvs() == [
+        ["sync", "--script", "job.py", *option, "--offline"],
+        ["run", "--offline", *option, "--script", "--", "job.py"],
+    ], result.argvs()
+
+
+def test_python_without_a_value_is_refused(harness: Harness) -> None:
+    """The option cannot swallow the separator."""
+    _write(harness, PINNED)
+    result = harness.run(["script", "--python", "--", "job.py"], OK)
+    assert result.status == 2, result.stderr
+    assert result.argvs() == [], result.argvs()

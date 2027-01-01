@@ -72,6 +72,7 @@ DOCTEST_PATHS ?= bool_utils.py cargo_utils.py cmd_utils.py composite_fragments.p
 	.github/actions/fresh-consumer/scripts/fc_toolchain.py \
 	.github/actions/generate-coverage/scripts/resolve_python.py \
 	.github/actions/generate-coverage/scripts/run_python.py \
+	.github/actions/install-whitaker/scripts/verify_rolling_assets.py \
 	.github/actions/linux-packages/scripts/additional_files.py \
 	.github/actions/linux-packages/scripts/man_pages.py \
 	.github/actions/linux-packages/scripts/package_contents.py \

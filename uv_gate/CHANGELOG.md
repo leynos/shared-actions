@@ -4,6 +4,11 @@ All notable changes to `uv_gate` will be documented in this file.
 
 ## Unreleased
 
+## 0.2.7
+
+- A missing managed Python is recognized whatever list of search locations uv
+  prints, so `script` retries online instead of failing as `unknown`.
+
 ## 0.2.6
 
 - Add `script [--python VERSION] -- SCRIPT.py [ARGS...]` for PEP 723 scripts:

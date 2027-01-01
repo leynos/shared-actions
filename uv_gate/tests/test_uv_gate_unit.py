@@ -35,13 +35,15 @@ SEP = os.pathsep
         ("missing_revision", uv_gate.Kind.MISSING_REVISION),
         ("auth_missing_repo", uv_gate.Kind.AUTH),
         ("missing_python", uv_gate.Kind.MISSING_PYTHON),
+        ("missing_python_script", uv_gate.Kind.MISSING_PYTHON),
+        ("missing_python_only_managed", uv_gate.Kind.MISSING_PYTHON),
         ("missing_git_source", uv_gate.Kind.MISSING_GIT_SOURCE),
     ],
 )
 def test_classify_recognises_recorded_uv_output(
     fixture: str, kind: uv_gate.Kind
 ) -> None:
-    """Each class is recognized from output recorded from uv 0.9.21."""
+    """Each class is recognized from output recorded from uv."""
     assert uv_gate.classify(fixture_text(fixture)) is kind
 
 
@@ -558,9 +560,9 @@ def test_the_version_is_reported(flag: str, capsys: pytest.CaptureFixture[str]) 
     """Either switch prints exactly the helper's version, nothing else, and exits 0."""
     assert uv_gate.main([flag]) == 0
     captured = capsys.readouterr()
-    assert captured.out == "uv_gate 0.2.6\n", captured.out
+    assert captured.out == "uv_gate 0.2.7\n", captured.out
     assert captured.err == ""
-    assert uv_gate.VERSION == "0.2.6", uv_gate.VERSION
+    assert uv_gate.VERSION == "0.2.7", uv_gate.VERSION
 
 
 SHA = "0123456789abcdef0123456789abcdef01234567"

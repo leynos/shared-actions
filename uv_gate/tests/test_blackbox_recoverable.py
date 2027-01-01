@@ -22,6 +22,7 @@ from _harness import (
 RECOVERABLE = [
     ("missing_python", "missing-python"),
     ("missing_git_source", "missing-git-source"),
+    ("missing_python_script", "missing-python"),
 ]
 
 

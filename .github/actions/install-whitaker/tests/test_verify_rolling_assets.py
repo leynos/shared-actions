@@ -43,12 +43,15 @@ MANIFEST = {"git_sha": SHA, "toolchain": TOOLCHAIN, "target": TARGET}
 
 
 def _responses(
-    monkeypatch: pytest.MonkeyPatch, pages: cabc.Sequence[tuple[str, ...] | Exception]
+    monkeypatch: pytest.MonkeyPatch,
+    pages: cabc.Sequence[tuple[str, ...] | Exception],
+    requested: list[str] | None = None,
 ) -> list[int]:
     """Serve one release listing per attempt, and a fixed manifest.
 
     Returns a single-element list holding the number of listings served, so a
-    test can assert the retry stopped rather than ran to its bound.
+    test can assert the retry stopped rather than ran to its bound. Every URL
+    asked for is appended to ``requested`` when the caller supplies it.
     """
     served = [0]
 
@@ -59,6 +62,8 @@ def _responses(
         exhausted, and a queued exception is raised instead of returned. The token is
         ignored.
         """
+        if requested is not None:
+            requested.append(url)
         if url.endswith(".json"):
             return json.dumps(MANIFEST).encode()
         index = min(served[0], len(pages) - 1)
@@ -166,18 +171,46 @@ def test_a_manifest_without_a_toolchain_is_an_error(
     assert "git_sha or toolchain" in str(error.value)
 
 
+@pytest.mark.parametrize(
+    ("installer_version", "manifest"),
+    [
+        pytest.param("0.4.1", f"manifest-{TOOLCHAIN}-{TARGET}.json", id="named"),
+        pytest.param("0.2.12", f"manifest-{TARGET}.json", id="older"),
+    ],
+)
 def test_the_command_line_reports_the_toolchain(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    installer_version: str,
+    manifest: str,
 ) -> None:
-    """The caller reads the nightly from stdout, so it must be alone there."""
-    _responses(monkeypatch, [COMPLETE])
+    """The caller reads the nightly from stdout, so it must be alone there.
+
+    The manifest fetched on the way must be the one this installer reads.
+    """
+    requested: list[str] = []
+    _responses(monkeypatch, [COMPLETE], requested)
 
     exit_code = verify_rolling_assets.main(
-        ["--target", TARGET, "--attempts", "1", "--interval", "0"]
+        [
+            "--target",
+            TARGET,
+            "--attempts",
+            "1",
+            "--interval",
+            "0",
+            "--installer-version",
+            installer_version,
+            "--toolchain",
+            TOOLCHAIN,
+        ]
     )
 
     assert exit_code == 0
     assert capsys.readouterr().out.strip() == TOOLCHAIN
+    assert [url.rsplit("/", 1)[1] for url in requested if url.endswith(".json")] == [
+        manifest
+    ]
 
 
 def test_the_command_line_fails_closed(
@@ -214,3 +247,25 @@ def test_retry_diagnostics_stay_off_stdout(
     assert exit_code == 0
     assert captured.out.strip() == TOOLCHAIN
     assert "retrying" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("installer_version", "toolchain", "expected"),
+    [
+        pytest.param("0.2.12", TOOLCHAIN, f"manifest-{TARGET}.json", id="older"),
+        pytest.param(
+            "0.4.0", TOOLCHAIN, f"manifest-{TOOLCHAIN}-{TARGET}.json", id="first"
+        ),
+        pytest.param(
+            "1", TOOLCHAIN, f"manifest-{TOOLCHAIN}-{TARGET}.json", id="one-part"
+        ),
+        pytest.param("0.4.1", "", f"manifest-{TARGET}.json", id="no-toolchain"),
+    ],
+)
+def test_the_manifest_read_is_the_one_the_installer_reads(
+    installer_version: str, toolchain: str, expected: str
+) -> None:
+    """Checking another generation's manifest would pass on the wrong assets."""
+    name = verify_rolling_assets.manifest_name(TARGET, installer_version, toolchain)
+
+    assert name == expected

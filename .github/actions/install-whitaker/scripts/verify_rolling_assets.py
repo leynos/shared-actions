@@ -70,9 +70,44 @@ def _asset_names(token: str | None) -> set[str]:
     return {asset["name"] for asset in payload.get("assets", [])}
 
 
-def _manifest(target: str, token: str | None) -> dict[str, typ.Any]:
-    """Return the per-target manifest the installer will read."""
-    url = f"{DOWNLOAD_BASE}/manifest-{target}.json"
+def manifest_name(target: str, installer_version: str, toolchain: str) -> str:
+    """Return the name of the manifest the installer will read.
+
+    From 0.4.0 the installer asks for the manifest of the toolchain compiled
+    into it. Older installers ask for the name without a toolchain, which
+    follows the toolchain Whitaker currently builds with.
+
+    Parameters
+    ----------
+    target : str
+        The Rust target triple the runner needs.
+    installer_version : str
+        One to three numeric components, as the action has validated them.
+    toolchain : str
+        The toolchain of the installer's Clippy snapshot, or empty for an
+        installer that has none.
+
+    Returns
+    -------
+    str
+        The manifest's asset name.
+
+    Examples
+    --------
+    >>> manifest_name("t", "0.4.1", "nightly-2026-05-28")
+    'manifest-nightly-2026-05-28-t.json'
+    >>> manifest_name("t", "0.2.12", "nightly-2026-05-28")
+    'manifest-t.json'
+    """
+    parts = [int(part) for part in installer_version.split(".") if part]
+    if toolchain and [*parts, 0, 0][:2] >= [0, 4]:
+        return f"manifest-{toolchain}-{target}.json"
+    return f"manifest-{target}.json"
+
+
+def _manifest(name: str, token: str | None) -> dict[str, typ.Any]:
+    """Return one manifest from the rolling release."""
+    url = f"{DOWNLOAD_BASE}/{name}"
     return typ.cast("dict[str, typ.Any]", json.loads(_read(url, token)))
 
 
@@ -99,7 +134,12 @@ def _missing(target: str, names: set[str], manifest: dict[str, typ.Any]) -> list
     return missing
 
 
-def verify(target: str, attempts: Attempt, token: str | None) -> str:
+def verify(
+    target: str,
+    attempts: Attempt,
+    token: str | None,
+    manifest_asset: str | None = None,
+) -> str:
     """Return the manifest's toolchain once every needed asset is published.
 
     Parameters
@@ -110,6 +150,8 @@ def verify(target: str, attempts: Attempt, token: str | None) -> str:
         How many times to look, and how long to wait between looks.
     token : str | None
         A GitHub token, used only to avoid the unauthenticated rate limit.
+    manifest_asset : str or None
+        The manifest to read; the name without a toolchain when omitted.
 
     Returns
     -------
@@ -121,11 +163,12 @@ def verify(target: str, attempts: Attempt, token: str | None) -> str:
     AssetsUnavailableError
         If the release still cannot satisfy the target after every attempt.
     """
+    name = manifest_asset or f"manifest-{target}.json"
     last: str = "no attempt was made"
     for attempt in range(1, attempts.count + 1):
         try:
             names = _asset_names(token)
-            manifest = _manifest(target, token)
+            manifest = _manifest(name, token)
         except (urllib.error.URLError, json.JSONDecodeError, OSError) as error:
             last = f"could not read the rolling release: {error}"
         else:
@@ -158,6 +201,8 @@ def parse_args(argv: cabc.Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--target", required=True, help="Rust target triple")
     parser.add_argument("--attempts", type=int, default=5)
     parser.add_argument("--interval", type=float, default=6.0)
+    parser.add_argument("--installer-version", default="")
+    parser.add_argument("--toolchain", default="")
     return parser.parse_args(argv)
 
 
@@ -169,7 +214,12 @@ def main(argv: cabc.Sequence[str] | None = None) -> int:
         return 2
     token = os.environ.get("GITHUB_TOKEN") or None
     try:
-        toolchain = verify(args.target, Attempt(args.attempts, args.interval), token)
+        toolchain = verify(
+            args.target,
+            Attempt(args.attempts, args.interval),
+            token,
+            manifest_name(args.target, args.installer_version, args.toolchain),
+        )
     except AssetsUnavailableError as error:
         print(f"::error title=Whitaker rolling assets::{error}", file=sys.stderr)
         return 1

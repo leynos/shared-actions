@@ -1,0 +1,4 @@
+error: No interpreter found for Python >=3.14, <3.15 in virtual environments, managed installations, or search path
+
+hint: A managed Python download is available for Python >=3.14, <3.15, but uv is set to offline mode
+

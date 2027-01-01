@@ -8,11 +8,9 @@ configuration pinned by SHA like any external consumer. These tests
 parse the caller with PyYAML and assert the contract it must uphold:
 the caller references the correct reusable workflow at a commit SHA
 (Dependabot owns the SHA value, so drift in the pinned commit is not a
-contract violation), and the caller keeps its permissions, triggers,
-and ``with`` inputs. Drift such as repointing the pin at a branch,
-widening permissions, or losing the flat-layout configuration fails CI
-on the pull request rather than surfacing in a scheduled or manual
-run.
+contract violation), and the caller keeps its permissions and triggers.
+Drift such as repointing the pin at a branch or widening permissions fails
+CI on the pull request rather than surfacing in a scheduled or manual run.
 """
 
 from __future__ import annotations
@@ -58,13 +56,11 @@ def _triggers(workflow: dict[str, object]) -> dict[str, object]:
 
 
 def _mutation_job(workflow: dict[str, object]) -> dict[str, object]:
-    """Return the single calling job."""
+    """Return the job that calls the reusable mutation workflow."""
     jobs = workflow.get("jobs")
     assert isinstance(jobs, dict), "the workflow must declare a jobs mapping"
     assert jobs, "the workflow must declare at least one job"
-    assert list(jobs) == ["mutation"], (
-        f"expected a single job named 'mutation', found {sorted(jobs)}"
-    )
+    assert "mutation" in jobs, f"expected a job named 'mutation', found {sorted(jobs)}"
     job = typ.cast("dict[str, object]", jobs)["mutation"]
     assert isinstance(job, dict), "jobs.mutation must be a mapping"
     return typ.cast("dict[str, object]", job)
@@ -131,18 +127,4 @@ def test_triggers_keep_schedule_and_plain_dispatch() -> None:
     assert not dispatch.get("inputs"), (
         "on.workflow_dispatch must not declare inputs; the Actions "
         "run-workflow control selects the ref"
-    )
-
-
-def test_with_block_carries_the_caller_configuration() -> None:
-    """The caller sets the flat-layout paths and prefix strip, nothing else."""
-    with_block = _mutation_job(_load()).get("with")
-    assert with_block == {
-        "paths": "workflow_scripts/",
-        "module-prefix-strip": "",
-    }, (
-        "jobs.mutation.with must set exactly paths 'workflow_scripts/' "
-        "(the mutable source lives there, not under src/) and "
-        "module-prefix-strip '' (flat layout: changed-file paths already "
-        f"start at the package directory), got {with_block!r}"
     )

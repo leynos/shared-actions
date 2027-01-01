@@ -5,6 +5,10 @@ file.
 
 ## v1.0.0 (Unreleased)
 
+- The `ci-mode` asset check now reads the manifest the installer reads. From
+  0.4.0 that is `manifest-<toolchain>-<target>.json`, named for the toolchain
+  of the installer's Clippy snapshot; older installers still read
+  `manifest-<target>.json`.
 - Default to `whitaker-installer` 0.4.1. The 0.4.1 archive digests are pinned
   from the release assets, and `clippy-snapshots.tsv` maps 0.4.1 to the Clippy
   commit, Dylint release and toolchain in that tag's

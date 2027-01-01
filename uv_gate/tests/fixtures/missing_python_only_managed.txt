@@ -1,0 +1,4 @@
+error: No interpreter found for Python ==3.9.* in virtual environments or managed installations
+
+hint: A managed Python download is available for Python ==3.9.*, but uv is set to offline mode
+

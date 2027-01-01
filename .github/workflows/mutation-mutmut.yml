@@ -223,7 +223,7 @@ jobs:
         # so the preflight's command phase resolves the parser the baseline
         # will use. The action appends its bin directory to GITHUB_PATH.
         if: ${{ inputs.install-makeutil && steps.detect.outputs.has_changes == 'true' }}
-        uses: leynos/shared-actions/.github/actions/install-makeutil@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/install-makeutil@c2e4f1e8a443f4a92a21b79b8bdedd9127612e5b
         with:
           # Outside ``~/.local/bin`` on purpose: the action caches the
           # executable itself and appends this directory to GITHUB_PATH, and

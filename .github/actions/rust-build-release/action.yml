@@ -180,7 +180,7 @@ runs:
       # runner cannot execute, which is the Windows exit 103 failure.
       # tests/test_setup_rust_reference.py reads the pinned revision and checks
       # the forwarded inputs and both controls against it.
-      uses: leynos/shared-actions/.github/actions/setup-rust@62a957a438b6de45c1b7dc797b9289043b7b5daa
+      uses: leynos/shared-actions/.github/actions/setup-rust@c2e4f1e8a443f4a92a21b79b8bdedd9127612e5b
       with:
         toolchain: ${{ env.RBR_TOOLCHAIN }}
         cache-provider: ${{ inputs.cache-provider }}

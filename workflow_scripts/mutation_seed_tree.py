@@ -11,6 +11,8 @@ newer than its source as already mutated, and would generate nothing for it.
 
 from __future__ import annotations
 
+import os
+import pathlib
 import shutil
 import typing as typ
 from pathlib import PurePosixPath
@@ -49,10 +51,14 @@ def _keeps_link(root: Path, source: Path) -> bool:
 
     mutmut writes mutated sources through whatever is at the sandbox path, so a
     link is recreated only when it stays inside the sandbox: relative, with a
-    target inside *root*. A linked Python file is copied by content, as mutmut
-    itself would copy it.
+    target inside *root* that is reached without leaving it (a route out and
+    back in would dangle from the sandbox). A linked Python file is copied by
+    content, as mutmut itself would copy it.
     """
     if source.suffix == ".py" or source.readlink().is_absolute():
+        return False
+    route = os.path.normpath(source.parent.relative_to(root) / source.readlink())
+    if pathlib.Path(route).parts[:1] == ("..",):
         return False
     return source.resolve().is_relative_to(root.resolve())
 

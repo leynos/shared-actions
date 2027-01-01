@@ -187,7 +187,8 @@ scripts.
 
 Set `cap-lints: false` where the tests compile code and expect a denied lint, as
 `trybuild` and other UI tests do: with lints capped at warnings, the unmutated
-baseline fails.
+baseline fails. A `cap_lints = true` in the repository's `.cargo/mutants.toml`
+still applies then; pass `extra-args: "--cap-lints=false"` to override it.
 
 ## Empty change-scoped runs
 

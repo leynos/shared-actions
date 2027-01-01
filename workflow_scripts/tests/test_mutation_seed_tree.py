@@ -105,3 +105,19 @@ def test_the_preflight_sandbox_holds_the_tracked_tree(tmp_path: Path) -> None:
     assert (sandbox / "docs/guide.md").is_file()
     assert not (sandbox / "untracked.txt").exists()
     assert SandboxMaterializer().discard(sandbox) is None
+
+
+def test_a_link_that_leaves_the_tree_and_returns_is_copied(tmp_path: Path) -> None:
+    """Recreated as it stands, such a link would dangle in the sandbox."""
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "data.txt").write_text("data\n", encoding="utf-8")
+    (root / "alias").symlink_to("../project/data.txt")
+    local["git"]["-C", str(root), "init", "--quiet"]()
+    local["git"]["-C", str(root), "add", "data.txt", "alias"]()
+    sandbox = root / "mutants"
+
+    seed_tree(root, sandbox)
+
+    assert not (sandbox / "alias").is_symlink()
+    assert (sandbox / "alias").read_text(encoding="utf-8") == "data\n"

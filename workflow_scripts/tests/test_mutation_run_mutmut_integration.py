@@ -229,3 +229,22 @@ def test_a_flat_layout_package_builds_beside_the_seeded_sandbox(
     _run_project(project, monkeypatch)
 
     assert _mutant_names(project.results_path), "the flat package should be mutated"
+
+
+def test_globs_that_miss_a_file_with_mutants_fail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Filters that miss the change must not pass as nothing to mutate."""
+    project = _create_project(tmp_path, monkeypatch)
+    # Without the prefix the globs name ``src.pkg.calc``, which no mutant is.
+    monkeypatch.setenv("INPUT_MODULE_PREFIX_STRIP", "")
+    monkeypatch.setenv("INPUT_FILES", "src/pkg/calc.py")
+
+    with pytest.raises(SystemExit) as failure:
+        _run_project(project, monkeypatch)
+
+    assert failure.value.code == 1
+    output = capsys.readouterr().out
+    assert "::notice::the changed files hold nothing to mutate" not in output

@@ -101,3 +101,33 @@ def test_a_package_the_filters_never_reach_fails(
 
     assert failure.value.code == 1
     assert f"never reach the package of {changed}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("listing_script", "reason"),
+    [
+        pytest.param("exit 1", "could not list the whole tree", id="listing-fails"),
+        pytest.param("echo '{}'", "must be a JSON list", id="not-a-list"),
+    ],
+)
+def test_an_unreadable_listing_fails_the_empty_run(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    listing_script: str,
+    reason: str,
+) -> None:
+    """An empty run that cannot be judged must not pass."""
+    root = _workspace(tmp_path, _ROOT_LISTING)
+    cargo = tmp_path / "bin" / "cargo"
+    cargo.write_text(
+        cargo.read_text(encoding="utf-8").replace(
+            f'cat "{tmp_path / "bin"}/listing.json"', listing_script
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SystemExit) as failure:
+        _run(tmp_path, root, "src/types.rs")
+
+    assert failure.value.code == 1
+    assert reason in capsys.readouterr().out

@@ -214,3 +214,30 @@ def test_metadata_left_by_an_earlier_run_is_not_evidence(tmp_path: Path) -> None
     assert not run_mutmut._holds_nothing_to_mutate(
         tmp_path, ["src/pkg/mod.py"], 2_000_000_000.0
     )
+
+
+@pytest.mark.parametrize(
+    ("document", "built"),
+    [
+        pytest.param('[project]\nname = "a"\n', False, id="virtual"),
+        pytest.param("[build-system]\nrequires = []\n", True, id="build-system"),
+        pytest.param("[tool.uv]\npackage = true\n", True, id="uv-package"),
+        pytest.param("not toml [", False, id="unreadable"),
+    ],
+)
+def test_only_built_projects_are_synced_first(
+    tmp_path: Path, document: str, *, built: bool
+) -> None:
+    """The flat-layout failure only arises where uv builds the project."""
+    (tmp_path / "pyproject.toml").write_text(document, encoding="utf-8")
+
+    assert run_mutmut._is_built(tmp_path) is built
+
+
+def test_the_sandbox_follows_the_configured_directory(tmp_path: Path) -> None:
+    """A configured ``mutants_dir`` is where the metadata is looked for."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.mutmut]\nmutants_dir = "sandbox"\n', encoding="utf-8"
+    )
+
+    assert run_mutmut._mutants_dir(tmp_path) == "sandbox"

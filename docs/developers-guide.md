@@ -3281,6 +3281,17 @@ Internals for maintainers:
   `outcomes.json` artefacts and renders the job summary), and
   `mutation_run_mutmut.py` (module-glob scoping, results parsing, and summary
   in one pass — mutmut has no shard support).
+- `mutation_cargo_reach.py` judges a change-scoped run that found no mutant:
+  the run passes only where the filters do reach the changed files' packages.
+  `mutation_seed_tree.py` copies every tracked file into mutmut's sandbox
+  before mutmut starts, preserving modification times, and recreates a link
+  only where it stays inside the checkout.
+- `.github/scripts/log_resources.sh` wraps both run steps and prints free memory
+  and disk to the log while the command runs, because a lost runner uploads
+  nothing.
+- The Cargo workflow's `cap-lints` input (default `true`) passes
+  `--cap-lints=true`, so a denied lint does not leave a mutant untested. The
+  mutmut workflow defaults to mutmut 3.10.0.
 - Python callers pass target settings as the frozen `MutantsInvocation` value:
 
   ```python

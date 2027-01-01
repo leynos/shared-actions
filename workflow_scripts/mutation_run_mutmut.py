@@ -488,8 +488,9 @@ def _mutants_dir(project_root: Path) -> str:
     """Return the configured sandbox directory, ``mutants`` by default."""
     try:
         configured = _load_mutmut_settings(project_root).get("mutants_dir")
-    except (configparser.Error, OSError, TypeError, ValueError):
+    except (configparser.Error, OSError, TypeError, ValueError) as error:
         # mutmut reports the configuration error itself when it starts.
+        print(f"::warning::could not read mutants_dir, using 'mutants': {error}")
         return "mutants"
     return configured if isinstance(configured, str) and configured else "mutants"
 
@@ -561,24 +562,28 @@ def _run_mutation_testing(
     return True
 
 
+def _has_mutants(meta: Path) -> bool:
+    """Say whether mutmut's metadata records any mutant."""
+    return bool(json.loads(meta.read_text(encoding="utf-8")).get("exit_code_by_key"))
+
+
 def _holds_nothing_to_mutate(
     mutants_dir: Path, files: list[str], since: float = 0.0
 ) -> bool:
     """Say whether an empty selection of *files* is expected.
 
     mutmut writes a ``.meta`` file for every source it walks. Each changed
-    file must have been walked, and the tree must have mutants somewhere,
-    or the filters are wrong. Metadata older than *since* is left over from an
-    earlier run and says nothing about this one.
+    file must have been walked and hold no mutant, and the tree must have
+    mutants somewhere, or the filters are wrong. Metadata older than *since*
+    is left over from an earlier run and says nothing about this one.
     """
     fresh = {
         meta for meta in mutants_dir.rglob("*.py.meta") if meta.stat().st_mtime >= since
     }
-    walked = all(mutants_dir / f"{name}.meta" in fresh for name in files)
-    return walked and any(
-        json.loads(meta.read_text(encoding="utf-8")).get("exit_code_by_key")
-        for meta in fresh
-    )
+    changed = [mutants_dir / f"{name}.meta" for name in files]
+    if not all(meta in fresh and not _has_mutants(meta) for meta in changed):
+        return False
+    return any(_has_mutants(meta) for meta in fresh)
 
 
 def _is_built(project_root: Path) -> bool:
@@ -586,7 +591,8 @@ def _is_built(project_root: Path) -> bool:
     try:
         text = (project_root / "pyproject.toml").read_text(encoding="utf-8")
         document = tomllib.loads(text)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as error:
+        print(f"::warning::could not read pyproject.toml, not syncing first: {error}")
         return False
     packaged = document.get("tool", {}).get("uv", {}).get("package")
     return bool(packaged) if packaged is not None else "build-system" in document
@@ -602,7 +608,11 @@ def _sync_project(mutmut_version: str) -> None:
     command = local["uv"][
         "run", "--with", f"mutmut=={mutmut_version}", "python", "-c", "pass"
     ]
-    command.with_env(**_mutation_child_environment(os.environ)).run(retcode=None)
+    bound = command.with_env(**_mutation_child_environment(os.environ))
+    status, _, stderr = bound.run(retcode=None)
+    if status != 0:
+        cause = (stderr.strip().splitlines() or ["no output"])[-1]
+        print(f"::warning::uv could not sync the project (exit {status}): {cause}")
 
 
 def _run_in_seeded_sandbox(

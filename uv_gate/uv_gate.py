@@ -1175,7 +1175,8 @@ def _refuse_uv_settings(script: Path, metadata: cabc.Mapping[str, typ.Any]) -> N
     # release-date cut-off cannot.
     settings = _uv_settings(metadata)
     if not isinstance(settings, dict) or set(settings) - {"exclude-newer"}:
-        message = f"{script} has [tool.uv] settings that can replace a pin; {_pin_fix(script)}"
+        fix = _pin_fix(script)
+        message = f"{script} has [tool.uv] settings that can replace a pin; {fix}"
         raise GateError(message)
 
 

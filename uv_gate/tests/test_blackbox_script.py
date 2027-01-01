@@ -9,7 +9,7 @@ PINNED = (
     "# /// script\n"
     '# requires-python = ">=3.12"\n'
     "# dependencies = [\n"
-    '#   "packaging==24.2",\n'
+    '#   "packaging (== 24.2)",\n'
     "#   \"tomli == 2.0.1; python_version < '3.11'\",\n"
     "# ]\n"
     "# ///\n"
@@ -22,6 +22,14 @@ SOURCED = (
     '# tool = { git = "https://example.invalid/t.git", branch = "main" }\n'
     "# ///\n"
 )
+OVERRIDDEN = (
+    "# /// script\n"
+    '# dependencies = ["tool==1.0"]\n'
+    "# [tool.uv]\n"
+    '# override-dependencies = ["tool>=0"]\n'
+    "# ///\n"
+)
+NOT_A_LIST = "# /// script\n# dependencies = 1\n# ///\n"
 OK = [rule(["sync"], response(0)), rule(["run"], response(0))]
 
 
@@ -96,7 +104,13 @@ def test_a_failing_script_runs_only_once(harness: Harness) -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "named"), [(RANGED, "cyclopts"), (SOURCED, "tool.uv.sources")]
+    ("text", "named"),
+    [
+        (RANGED, "cyclopts"),
+        (SOURCED, "[tool.uv]"),
+        (OVERRIDDEN, "[tool.uv]"),
+        (NOT_A_LIST, "not a list"),
+    ],
 )
 def test_an_unlocked_unpinned_script_is_refused(
     harness: Harness, text: str, named: str

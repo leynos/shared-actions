@@ -1089,6 +1089,21 @@ def tool(
     return status
 
 
+def _script_block(script: Path, text: str) -> str:
+    """Return the TOML of the one PEP 723 ``script`` block in ``text``."""
+    blocks = [m for m in SCRIPT_BLOCK.finditer(text) if m["type"] == "script"]
+    if len(blocks) != 1:
+        message = (
+            f"{script} needs exactly one PEP 723 `script` block; "
+            "use `run` for a script without inline metadata"
+        )
+        raise GateError(message)
+    return "".join(
+        line[2:] if line.startswith("# ") else line[1:]
+        for line in blocks[0]["content"].splitlines(keepends=True)
+    )
+
+
 def _script_metadata(script: Path) -> dict[str, typ.Any]:
     """Return the parsed PEP 723 ``script`` block of an unlocked script."""
     try:
@@ -1100,19 +1115,7 @@ def _script_metadata(script: Path) -> dict[str, typ.Any]:
         )
         raise GateError(message) from exc
     try:
-        text = script.read_text(encoding="utf-8")
-        blocks = [m for m in SCRIPT_BLOCK.finditer(text) if m["type"] == "script"]
-        if len(blocks) != 1:
-            message = (
-                f"{script} needs exactly one PEP 723 `script` block; "
-                "use `run` for a script without inline metadata"
-            )
-            raise GateError(message)
-        content = "".join(
-            line[2:] if line.startswith("# ") else line[1:]
-            for line in blocks[0]["content"].splitlines(keepends=True)
-        )
-        return tomllib.loads(content)
+        return tomllib.loads(_script_block(script, script.read_text(encoding="utf-8")))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         message = f"cannot read the inline metadata of {script}: {exc}"
         raise GateError(message) from exc
@@ -1125,8 +1128,38 @@ def _is_pinned_requirement(requirement: object) -> bool:
     # A marker follows `;`; in a URL requirement it needs the space before it.
     spec = requirement.split(" ;" if "git+" in requirement else ";")[0].strip()
     if "git+" not in spec:
+        # PEP 508 also allows `name (==1.0)`.
+        spec = re.sub(r"\s*\(\s*(==[^()]*?)\s*\)$", r"\1", spec)
         spec = re.sub(r"\s*(==|@)\s*", r"\1", spec)
     return is_pinned(spec)
+
+
+def _uv_settings(metadata: cabc.Mapping[str, typ.Any]) -> object:
+    """Return the block's ``[tool.uv]`` table, or whatever stands in its place."""
+    tool_table = metadata.get("tool", {})
+    if not isinstance(tool_table, dict):
+        return tool_table
+    return tool_table.get("uv", {})
+
+
+def _refuse_unpinned(script: Path, metadata: cabc.Mapping[str, typ.Any]) -> None:
+    """Refuse inline metadata that does not fix every direct dependency."""
+    fix = f"pin it exactly, or run `uv lock --script {script}` and commit the lock"
+    dependencies = metadata.get("dependencies", [])
+    if not isinstance(dependencies, list):
+        message = f"`dependencies` of {script} is not a list; {fix}"
+        raise GateError(message)
+    for requirement in dependencies:
+        if not _is_pinned_requirement(requirement):
+            shown = describe_spec(str(requirement))
+            message = f"dependency {shown} of {script} is not pinned; {fix}"
+            raise GateError(message)
+    # Sources, overrides and the like can replace a checked pin; only the
+    # release-date cut-off cannot.
+    settings = _uv_settings(metadata)
+    if not isinstance(settings, dict) or set(settings) - {"exclude-newer"}:
+        message = f"{script} has [tool.uv] settings that can replace a pin; {fix}"
+        raise GateError(message)
 
 
 def script_is_locked(script: Path) -> bool:
@@ -1145,24 +1178,15 @@ def script_is_locked(script: Path) -> bool:
     Raises
     ------
     GateError
-        When the script is missing, or it has no lock and a dependency in its
-        inline block is not pinned exactly.
+        When the script is missing, or it has no lock and its inline block does
+        not fix every direct dependency.
     """
     if not script.is_file():
         message = f"script {script} does not exist"
         raise GateError(message)
     if script.with_name(f"{script.name}.lock").is_file():
         return True
-    metadata = _script_metadata(script)
-    fix = f"pin it exactly, or run `uv lock --script {script}` and commit the lock"
-    for requirement in metadata.get("dependencies", []):
-        if not _is_pinned_requirement(requirement):
-            shown = describe_spec(str(requirement))
-            message = f"dependency {shown} of {script} is not pinned; {fix}"
-            raise GateError(message)
-    if metadata.get("tool", {}).get("uv", {}).get("sources"):
-        message = f"{script} overrides package sources in [tool.uv.sources]; {fix}"
-        raise GateError(message)
+    _refuse_unpinned(script, _script_metadata(script))
     return False
 
 
@@ -1303,23 +1327,28 @@ def validate_request(subcommand: str, rest: cabc.Sequence[str]) -> None:
     if subcommand == "script":
         _refuse_script_options(before)
     if subcommand == "tool":
-        words = list(before)
-        if "--with-requirements=-" in words or any(
-            words[index : index + 2] == ["--with-requirements", "-"]
-            for index in range(len(words))
-        ):
-            message = (
-                "`--with-requirements -` is refused: the probe would consume "
-                "standard input; name a requirements file"
-            )
-            raise GateError(message)
-        spec = tool_spec(before, after)
-        if not is_pinned(spec):
-            message = (
-                f"tool spec for {describe_spec(spec)} is not pinned; use "
-                "name==VERSION, name@VERSION or git+URL@<full commit SHA>"
-            )
-            raise GateError(message)
+        _validate_tool(before, after)
+
+
+def _validate_tool(before: cabc.Sequence[str], after: cabc.Sequence[str]) -> None:
+    """Refuse a ``tool`` request that is unpinned or would read standard input."""
+    words = list(before)
+    if "--with-requirements=-" in words or any(
+        words[index : index + 2] == ["--with-requirements", "-"]
+        for index in range(len(words))
+    ):
+        message = (
+            "`--with-requirements -` is refused: the probe would consume "
+            "standard input; name a requirements file"
+        )
+        raise GateError(message)
+    spec = tool_spec(before, after)
+    if not is_pinned(spec):
+        message = (
+            f"tool spec for {describe_spec(spec)} is not pinned; use "
+            "name==VERSION, name@VERSION or git+URL@<full commit SHA>"
+        )
+        raise GateError(message)
 
 
 def _dispatch(

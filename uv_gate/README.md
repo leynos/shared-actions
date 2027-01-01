@@ -52,10 +52,10 @@ Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 `script` runs a PEP 723 script: `$(UV_GATE) script -- scripts/job.py --flag`.
 When `scripts/job.py.lock` exists (`uv lock --script scripts/job.py`), the
 preparation adds `--locked` and the run adds `--frozen`. Without a lock, every
-dependency in the inline block must be an exact pin, and `[tool.uv.sources]`
-overrides are refused. Checking pins needs Python 3.11 or later; a locked
-script does not. Only `--python` may precede `--`. A project that holds nothing
-but such scripts needs no `prepare` step.
+dependency in the inline block must be an exact pin, and any `[tool.uv]`
+setting other than `exclude-newer` is refused. Checking pins needs Python 3.11
+or later; a locked script does not. Only `--python` may precede `--`. A project
+that holds nothing but such scripts needs no `prepare` step.
 
 ## What every command does first
 

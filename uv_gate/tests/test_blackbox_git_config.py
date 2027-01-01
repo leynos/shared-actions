@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import typing as typ
 
@@ -124,6 +125,7 @@ def test_an_inherited_repository_cannot_widen_trust(
     tmp_path: Path, variable: str
 ) -> None:
     """The trust query reads global and system settings only."""
+    assert shutil.which("git", path="/usr/bin:/bin"), "this test needs Git"
     repository = tmp_path / "other"
     for directory in ("objects", "refs"):
         (repository / ".git" / directory).mkdir(parents=True)

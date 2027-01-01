@@ -71,13 +71,14 @@ def test_a_script_lock_is_enforced(harness: Harness) -> None:
     ], result.argvs()
 
 
-def test_a_cache_miss_prepares_online_once(harness: Harness) -> None:
+@pytest.mark.parametrize("miss", ["cache_miss", "missing_python_script"])
+def test_a_recoverable_miss_prepares_online_once(harness: Harness, miss: str) -> None:
     """Only the preparation goes online; the run stays offline."""
     _write(harness, PINNED)
     rules = [
         rule(
             ["sync", "--script", "job.py", "--offline"],
-            response(1, fixture_text("cache_miss")),
+            response(1, fixture_text(miss)),
         ),
         rule(["sync"], response(0), without=("--offline",)),
         rule(["run"], response(0)),

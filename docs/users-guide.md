@@ -1005,10 +1005,9 @@ it. From installer 0.4.0 a restored driver is reused, because Whitaker
 identifies a ready driver by its content; earlier installers rebuild it once on
 a new runner. The `clippy-snapshot-sha256` input supplies a digest for a bundle
 the action does not pin, `bootstrap-cache-salt` isolates the cache for tests
-that pair runs,
-and the `clippy-snapshot`, `driver-directory` and `bootstrap-cache-state`
-outputs report the result. Installers before 0.2.11 have no bootstrap and run
-as before.
+that pair runs, and the `clippy-snapshot`, `driver-directory` and
+`bootstrap-cache-state` outputs report the result. Installers before 0.2.11
+have no bootstrap and run as before.
 
 The optional `installer-version` input selects the `whitaker-installer` version
 and defaults to `0.4.1`; the action refuses any version before 0.2.9, because

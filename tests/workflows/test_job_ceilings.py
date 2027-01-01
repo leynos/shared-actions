@@ -155,8 +155,7 @@ JOB_TIERS: typ.Final[cabc.Mapping[tuple[str, str], str]] = {
 #: Jobs in reusable workflows that other repositories call. Their run
 #: history lives in those repositories, so this repository cannot size a
 #: ceiling for them from evidence and does not pretend to. They are
-#: outside the ceiling contract; their placement is still governed by
-#: `reading.HOSTED_LINUX_EXEMPTIONS`.
+#: outside the ceiling contract.
 CONSUMER_OWNED_JOBS: typ.Final[frozenset[tuple[str, str]]] = frozenset(
     {
         ("mutation-cargo.yml", "detect"),

@@ -38,9 +38,12 @@ jobs:
     # cannot have and queue until it timed out. The head repository is what
     # says whether the branch is ours. A dispatch has no pull request, so the
     # first clause carries it.
+    # Skipped while the repository variable UBICLOUD_RUNNERS is 'off': the job
+    # needs an Ubicloud runner.
     if: >-
-      github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository
+      vars.UBICLOUD_RUNNERS != 'off'
+      && (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
     # dependabot-runner: exempt. This job proves the Ubicloud cache proxy, which a
     # GitHub-hosted runner cannot show, so Dependabot's pull requests stay here.
     runs-on: ubicloud-standard-2
@@ -161,9 +164,12 @@ jobs:
     # and expect-cache: ubicloud so that a runner without the proxy fails here
     # rather than passing on local disk. The rebuild proves the read path: its
     # hit can only come from Ubicloud's store.
+    # Skipped while the repository variable UBICLOUD_RUNNERS is 'off': the job
+    # needs an Ubicloud runner.
     if: >-
-      github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository
+      vars.UBICLOUD_RUNNERS != 'off'
+      && (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
     # dependabot-runner: exempt. This job proves the Ubicloud cache proxy, which a
     # GitHub-hosted runner cannot show, so Dependabot's pull requests stay here.
     runs-on: ubicloud-standard-2

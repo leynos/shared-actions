@@ -27,19 +27,22 @@ jobs:
           - platform: linux
             runner: >-
               ${{ (github.event.pull_request.head.repo.fork
-              || github.event.pull_request.user.login == 'dependabot[bot]')
+              || github.event.pull_request.user.login == 'dependabot[bot]'
+              || vars.UBICLOUD_RUNNERS == 'off')
               && 'ubuntu-latest' || 'ubicloud-standard-2' }}
             target: x86_64-unknown-linux-gnu
           - platform: linux
             runner: >-
               ${{ (github.event.pull_request.head.repo.fork
-              || github.event.pull_request.user.login == 'dependabot[bot]')
+              || github.event.pull_request.user.login == 'dependabot[bot]'
+              || vars.UBICLOUD_RUNNERS == 'off')
               && 'ubuntu-latest' || 'ubicloud-standard-2' }}
             target: aarch64-unknown-linux-gnu
           - platform: linux
             runner: >-
               ${{ (github.event.pull_request.head.repo.fork
-              || github.event.pull_request.user.login == 'dependabot[bot]')
+              || github.event.pull_request.user.login == 'dependabot[bot]'
+              || vars.UBICLOUD_RUNNERS == 'off')
               && 'ubuntu-latest' || 'ubicloud-standard-2' }}
             target: x86_64-unknown-illumos
           - platform: macos
@@ -51,7 +54,8 @@ jobs:
           - platform: linux
             runner: >-
               ${{ (github.event.pull_request.head.repo.fork
-              || github.event.pull_request.user.login == 'dependabot[bot]')
+              || github.event.pull_request.user.login == 'dependabot[bot]'
+              || vars.UBICLOUD_RUNNERS == 'off')
               && 'ubuntu-latest' || 'ubicloud-standard-2' }}
             target: x86_64-unknown-freebsd
           # - platform: linux

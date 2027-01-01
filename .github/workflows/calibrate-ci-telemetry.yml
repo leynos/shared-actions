@@ -18,6 +18,9 @@ concurrency:
 jobs:
   calibrate:
     name: calibrate ${{ matrix.leg }} (${{ matrix.load }})
+    # Skipped while the repository variable UBICLOUD_RUNNERS is 'off': the
+    # job compares Ubicloud shapes.
+    if: vars.UBICLOUD_RUNNERS != 'off'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     strategy:

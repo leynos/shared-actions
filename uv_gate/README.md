@@ -31,12 +31,12 @@ test: prepare
 | `script [--python V] -- SCRIPT.py [ARGS...]`    | `uv sync --script`, then `uv run --offline --script` | One `uv sync --script`, only after one of those four failures                                                             |
 
 Pass the same groups, extras and Python version to `prepare` and to every `run`.
-`tool` refuses `--with-requirements -`, because its probe would consume standard
-input, and prints no `uv-gate: <class>:` line when the command it runs fails:
-that failure is the tool's own, reported by its output and status.
-`tool` refuses a spec that is not pinned: use `name==VERSION`, `name@VERSION`
-or `git+URL@<full 40-character commit SHA>`; the same Git URL as a PEP 508
-direct reference, `name[extra] @ git+URL@<full commit SHA>`, is also a pin.
+`tool` refuses `--with-requirements -`, because its probe would consume
+standard input, and prints no `uv-gate: <class>:` line when the command it runs
+fails: that failure is the tool's own, reported by its output and status.
+`tool` refuses a spec that is not pinned: use `name==VERSION`, `name@VERSION` or
+`git+URL@<full 40-character commit SHA>`; the same Git URL as a PEP 508 direct
+reference, `name[extra] @ git+URL@<full commit SHA>`, is also a pin.
 
 The tool helper first requests the pinned environment with a no-op
 `python -I -c pass` probe. Only the probe can be repeated online. Once it

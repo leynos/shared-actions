@@ -1142,9 +1142,22 @@ def _uv_settings(metadata: cabc.Mapping[str, typ.Any]) -> object:
     return tool_table.get("uv", {})
 
 
+def _pin_fix(script: Path) -> str:
+    """Name the two ways to fix an unlocked script that is refused."""
+    return f"pin it exactly, or run `uv lock --script {script}` and commit the lock"
+
+
 def _refuse_unpinned(script: Path, metadata: cabc.Mapping[str, typ.Any]) -> None:
     """Refuse inline metadata that does not fix every direct dependency."""
-    fix = f"pin it exactly, or run `uv lock --script {script}` and commit the lock"
+    _refuse_unpinned_dependencies(script, metadata)
+    _refuse_uv_settings(script, metadata)
+
+
+def _refuse_unpinned_dependencies(
+    script: Path, metadata: cabc.Mapping[str, typ.Any]
+) -> None:
+    """Refuse a dependency list that holds anything but exact pins."""
+    fix = _pin_fix(script)
     dependencies = metadata.get("dependencies", [])
     if not isinstance(dependencies, list):
         message = f"`dependencies` of {script} is not a list; {fix}"
@@ -1154,11 +1167,15 @@ def _refuse_unpinned(script: Path, metadata: cabc.Mapping[str, typ.Any]) -> None
             shown = describe_spec(str(requirement))
             message = f"dependency {shown} of {script} is not pinned; {fix}"
             raise GateError(message)
+
+
+def _refuse_uv_settings(script: Path, metadata: cabc.Mapping[str, typ.Any]) -> None:
+    """Refuse a ``[tool.uv]`` setting that could undo a checked pin."""
     # Sources, overrides and the like can replace a checked pin; only the
     # release-date cut-off cannot.
     settings = _uv_settings(metadata)
     if not isinstance(settings, dict) or set(settings) - {"exclude-newer"}:
-        message = f"{script} has [tool.uv] settings that can replace a pin; {fix}"
+        message = f"{script} has [tool.uv] settings that can replace a pin; {_pin_fix(script)}"
         raise GateError(message)
 
 

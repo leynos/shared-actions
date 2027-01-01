@@ -808,6 +808,12 @@ lint:
   `uv tool run --offline`; a failure there is final. The spec must be
   `name==VERSION`, `name@VERSION` or `git+URL@<full 40-character commit SHA>`,
   or `name[extra] @ git+URL@<full commit SHA>`.
+- `script -- SCRIPT.py [ARGS...]` runs a PEP 723 script, from 0.2.6. It runs
+  `uv sync --script`, going online once on a proven miss, then
+  `uv run --offline --script`. `SCRIPT.py.lock` is enforced when present;
+  otherwise every inline dependency must be an exact pin and `[tool.uv]` may
+  set only `exclude-newer`. Only `--python` may precede `--`.
+- `tool` refuses `--with-requirements -`, which its probe would consume.
 - Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 - The helper refuses (exit status 2) any `--refresh*`, `--upgrade*` or
   `--reinstall*` flag, `-U`, `-P`, `-n`, `--no-cache`, `--no-cache-dir`,

@@ -167,3 +167,19 @@ def test_an_unlocked_script_needs_exactly_one_block(
     assert result.status == 2, result.stderr
     assert "exactly one PEP 723" in result.stderr, result.stderr
     assert result.argvs() == [], result.argvs()
+
+
+def test_a_failed_online_preparation_stops_the_script(harness: Harness) -> None:
+    """The script never runs against an environment that was not prepared."""
+    _write(harness, PINNED)
+    rules = [
+        rule(
+            ["sync", "--script", "job.py", "--offline"],
+            response(1, fixture_text("cache_miss")),
+        ),
+        rule(["sync"], response(4), without=("--offline",)),
+        rule(["run"], response(0)),
+    ]
+    result = harness.run(["script", "--", "job.py"], rules)
+    assert result.status == 4, result.stderr
+    assert [argv[0] for argv in result.argvs()] == ["sync", "sync"], result.argvs()

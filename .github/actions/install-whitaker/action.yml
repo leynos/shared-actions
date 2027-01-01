@@ -884,6 +884,8 @@ runs:
         RUNNER_ARCHITECTURE: ${{ runner.arch }}
         RUNNER_OPERATING_SYSTEM: ${{ runner.os }}
         WHITAKER_VERIFY_SCRIPT: ${{ github.action_path }}/scripts/verify_rolling_assets.py
+        WHITAKER_INSTALLER_VERSION: ${{ steps.validate-inputs.outputs.installer-version }}
+        WHITAKER_TOOLCHAIN: ${{ steps.snapshot.outputs.toolchain }}
       run: |
         set -Eeuo pipefail
         emit_metric() {
@@ -906,7 +908,8 @@ runs:
         # Five looks over roughly thirty seconds. A republish takes six or
         # seven, so a run that merely arrived mid-publish waits rather than
         # failing, while a genuine gap still fails closed with the URL.
-        if ! toolchain="$(python3 "$WHITAKER_VERIFY_SCRIPT" --target "$target" --attempts 5 --interval 6)"; then
+        if ! toolchain="$(python3 "$WHITAKER_VERIFY_SCRIPT" --target "$target" --attempts 5 --interval 6 \
+          --installer-version "${WHITAKER_INSTALLER_VERSION:-}" --toolchain "${WHITAKER_TOOLCHAIN:-}")"; then
           emit_metric "whitaker-installer.rolling-assets=missing"
           exit 1
         fi

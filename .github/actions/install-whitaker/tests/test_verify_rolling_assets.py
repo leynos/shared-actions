@@ -214,3 +214,25 @@ def test_retry_diagnostics_stay_off_stdout(
     assert exit_code == 0
     assert captured.out.strip() == TOOLCHAIN
     assert "retrying" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("installer_version", "toolchain", "expected"),
+    [
+        pytest.param("0.2.12", TOOLCHAIN, f"manifest-{TARGET}.json", id="older"),
+        pytest.param(
+            "0.4.0", TOOLCHAIN, f"manifest-{TOOLCHAIN}-{TARGET}.json", id="first"
+        ),
+        pytest.param(
+            "1", TOOLCHAIN, f"manifest-{TOOLCHAIN}-{TARGET}.json", id="one-part"
+        ),
+        pytest.param("0.4.1", "", f"manifest-{TARGET}.json", id="no-toolchain"),
+    ],
+)
+def test_the_manifest_read_is_the_one_the_installer_reads(
+    installer_version: str, toolchain: str, expected: str
+) -> None:
+    """Checking another generation's manifest would pass on the wrong assets."""
+    name = verify_rolling_assets.manifest_name(TARGET, installer_version, toolchain)
+
+    assert name == expected

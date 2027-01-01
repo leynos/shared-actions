@@ -4,6 +4,17 @@ All notable changes to `uv_gate` will be documented in this file.
 
 ## Unreleased
 
+## 0.2.6
+
+- Add `script [--python VERSION] -- SCRIPT.py [ARGS...]` for PEP 723 scripts:
+  `uv sync --script` prepares the environment, online once on a proven miss, and
+  `uv run --offline --script` runs it once. A `<script>.lock` is enforced;
+  without one every inline dependency must be an exact pin.
+- The `safe.directory` query ignores an inherited `GIT_DIR` or `GIT_CONFIG`,
+  which could pass a repository's own values back with command-scope trust.
+- `tool` refuses `--with-requirements -`: the probe consumed standard input and
+  left the command an empty requirements list.
+
 ## 0.2.5
 
 - `tool` resolves the pinned environment with a no-op probe and then runs the

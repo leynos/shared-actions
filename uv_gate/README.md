@@ -23,13 +23,17 @@ test: prepare
 	$(UV_GATE) run --group dev -- pytest -q
 ```
 
-| Command                                         | Runs                                   | Network                                                                                                                   |
-| ----------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `prepare [UV_SYNC_ARGS...]`                     | `uv sync --locked --offline`           | One `uv sync --locked`, only after a `cache-miss`, `offline-resolution`, `missing-python` or `missing-git-source` failure |
-| `run [UV_RUN_ARGS...] -- COMMAND...`            | `uv run --frozen --offline COMMAND...` | Never                                                                                                                     |
-| `tool [--from SPEC] [ARGS...] -- EXECUTABLE...` | `uv tool run --offline ...`            | One warming run, only after one of those four failures                                                                    |
+| Command                                         | Runs                                                 | Network                                                                                                                   |
+| ----------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `prepare [UV_SYNC_ARGS...]`                     | `uv sync --locked --offline`                         | One `uv sync --locked`, only after a `cache-miss`, `offline-resolution`, `missing-python` or `missing-git-source` failure |
+| `run [UV_RUN_ARGS...] -- COMMAND...`            | `uv run --frozen --offline COMMAND...`               | Never                                                                                                                     |
+| `tool [--from SPEC] [ARGS...] -- EXECUTABLE...` | `uv tool run --offline ...`                          | One warming run, only after one of those four failures                                                                    |
+| `script [--python V] -- SCRIPT.py [ARGS...]`    | `uv sync --script`, then `uv run --offline --script` | One `uv sync --script`, only after one of those four failures                                                             |
 
 Pass the same groups, extras and Python version to `prepare` and to every `run`.
+`tool` refuses `--with-requirements -`, because its probe would consume standard
+input, and prints no `uv-gate: <class>:` line when the command it runs fails:
+that failure is the tool's own, reported by its output and status.
 `tool` refuses a spec that is not pinned: use `name==VERSION`, `name@VERSION`
 or `git+URL@<full 40-character commit SHA>`; the same Git URL as a PEP 508
 direct reference, `name[extra] @ git+URL@<full commit SHA>`, is also a pin.
@@ -43,11 +47,21 @@ switch governs uv resolution. Tools keep their network behaviour.
 
 Set `UV_GATE_ALLOW_ONLINE=0` to forbid the online step entirely.
 
+## Scripts with inline metadata
+
+`script` runs a PEP 723 script: `$(UV_GATE) script -- scripts/job.py --flag`.
+When `scripts/job.py.lock` exists (`uv lock --script scripts/job.py`), the
+preparation adds `--locked` and the run adds `--frozen`. Without a lock, every
+dependency in the inline block must be an exact pin, and `[tool.uv.sources]`
+overrides are refused. Checking pins needs Python 3.11 or later; a locked
+script does not. Only `--python` may precede `--`. A project that holds nothing
+but such scripts needs no `prepare` step.
+
 ## What every command does first
 
 1. Validates the request without touching the environment or filesystem:
-   forbidden flags, a missing command and an unpinned tool are refused with
-   status 2 before anything else runs.
+   forbidden flags, a missing command and an unpinned tool or script are
+   refused with status 2 before anything else runs.
 2. Builds a cleaned environment: drops `GIT_CONFIG_*`, `GH_TOKEN`,
    `GITHUB_TOKEN`, `BASH_ENV`, `UV_CACHE_DIR`, `UV_TOOL_DIR`, `UV_OFFLINE`,
    `UV_NO_CACHE`, `UV_FROZEN`, `UV_LOCKED` and `UV_REFRESH*` and `UV_UPGRADE*`

@@ -562,9 +562,9 @@ def test_the_version_is_reported(flag: str, capsys: pytest.CaptureFixture[str]) 
     """Either switch prints exactly the helper's version, nothing else, and exits 0."""
     assert uv_gate.main([flag]) == 0
     captured = capsys.readouterr()
-    assert captured.out == "uv_gate 0.2.5\n", captured.out
+    assert captured.out == "uv_gate 0.2.6\n", captured.out
     assert captured.err == ""
-    assert uv_gate.VERSION == "0.2.5", uv_gate.VERSION
+    assert uv_gate.VERSION == "0.2.6", uv_gate.VERSION
 
 
 SHA = "0123456789abcdef0123456789abcdef01234567"

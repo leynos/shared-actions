@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 import subprocess
+import typing as typ
 
+import pytest
 from _harness import Harness, fixture_text, response, rule
+
+import uv_gate
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 GLOBAL_CONFIG = (
     "[user]\n\tname = Caller\n"
@@ -110,3 +117,24 @@ def test_a_trusted_directory_that_is_not_utf8_stops_nothing(harness: Harness) ->
     result = harness.run(["prepare"], [rule(["sync"], response(0))])
     assert result.status == 0, result.stderr
     assert "cannot read safe.directory" in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_CONFIG"])
+def test_an_inherited_repository_cannot_widen_trust(
+    tmp_path: Path, variable: str
+) -> None:
+    """The trust query reads global and system settings only."""
+    repository = tmp_path / "other"
+    for directory in ("objects", "refs"):
+        (repository / ".git" / directory).mkdir(parents=True)
+    (repository / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    config = repository / ".git" / "config"
+    config.write_text("[safe]\n\tdirectory = /planted\n")
+    target = config if variable == "GIT_CONFIG" else config.parent
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        variable: str(target),
+    }
+    assert uv_gate.safe_directories(env) == [], "the planted value was read"

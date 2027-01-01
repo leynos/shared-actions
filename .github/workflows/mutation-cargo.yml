@@ -461,7 +461,7 @@ jobs:
           INPUT_TIMEOUT_MULTIPLIER: ${{ inputs.timeout-multiplier }}
           INPUT_EXCLUDE_GLOBS: ${{ inputs.exclude-globs }}
           INPUT_EXTRA_ARGS: >-
-            ${{ inputs.cap-lints && '--cap-lints=true' || '' }} ${{ inputs.extra-args }}
+            ${{ inputs.cap-lints && !contains(inputs.extra-args, '--cap-lints') && '--cap-lints=true' || '' }} ${{ inputs.extra-args }}
           INPUT_RUSTFLAGS: ${{ inputs.rustflags }}
           INPUT_ALLOW_NO_MUTANTS: ${{ inputs.allow-no-mutants }}
           WORKFLOW_DIR: ${{ steps.relocate-workflow-source.outputs.workflow_dir }}

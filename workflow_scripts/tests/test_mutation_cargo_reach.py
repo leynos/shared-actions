@@ -8,13 +8,16 @@ and filters that match nothing at all.
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import typing as typ
 
 import pytest
 from plumbum import local
 
+from test_support.cyclopts_app_support import _invoke_cyclopts_successfully
 from workflow_scripts import mutation_run_cargo as run_cargo
+from workflow_scripts import mutation_summarize_cargo as summarize
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -131,3 +134,46 @@ def test_an_unreadable_listing_fails_the_empty_run(
 
     assert failure.value.code == 1
     assert reason in capsys.readouterr().out
+
+
+def _summarise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the summary job's entry point over the downloaded reports."""
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
+    monkeypatch.setenv("INPUT_REPORT_ROOT", str(tmp_path / "reports"))
+    monkeypatch.setenv("INPUT_ALLOW_NO_MUTANTS", "false")
+    _invoke_cyclopts_successfully(summarize.app, [])
+
+
+def _download(tmp_path: Path, report: Path, slug: str) -> None:
+    """Copy a shard's ``mutants.out`` as ``download-artifact`` lays it out."""
+    shutil.copytree(report, tmp_path / "reports" / f"mutation-report-{slug}-0")
+
+
+def test_a_confirmed_empty_run_also_passes_the_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The summary job accepts zero mutants where the run confirmed it."""
+    root = _workspace(tmp_path, _ROOT_LISTING)
+
+    _run(tmp_path, root, "src/types.rs")
+    _download(tmp_path, root / "mutants.out", "root")
+
+    _summarise(tmp_path, monkeypatch)
+
+
+@pytest.mark.parametrize("marked", [(), ("root",)], ids=["none", "one-of-two"])
+def test_an_unconfirmed_empty_report_fails_the_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marked: tuple[str, ...]
+) -> None:
+    """Every shard report must confirm that zero was expected."""
+    for slug in ("root", "extra"):
+        report = tmp_path / "reports" / f"mutation-report-{slug}-0"
+        report.mkdir(parents=True)
+        (report / "mutants.json").write_text("[]", encoding="utf-8")
+        if slug in marked:
+            (report / summarize.NOTHING_TO_MUTATE).touch()
+
+    with pytest.raises(SystemExit) as failure:
+        _summarise(tmp_path, monkeypatch)
+
+    assert failure.value.code == 1

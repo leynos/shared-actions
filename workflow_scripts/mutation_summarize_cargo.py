@@ -336,6 +336,18 @@ def total_enumerated_mutants(report_root: Path) -> int | None:
     return sum(count for count in counts if count is not None)
 
 
+#: Written into a shard's report when an empty scoped run was confirmed expected.
+NOTHING_TO_MUTATE = "nothing-to-mutate"
+
+
+def every_shard_expected_nothing(report_root: Path) -> bool:
+    """Say whether each shard report confirms it had nothing to mutate."""
+    shards = _shard_directories(report_root)
+    return bool(shards) and all(
+        (shard / NOTHING_TO_MUTATE).is_file() for shard in shards
+    )
+
+
 def check_the_run_was_not_empty(*, total: int | None, allowed: bool) -> bool:
     """Decide whether an all-empty run should fail the job.
 
@@ -429,7 +441,8 @@ def main(
     # failed job still gets the table that says what did run.
     if not check_the_run_was_not_empty(
         total=total_enumerated_mutants(root),
-        allowed=allow_no_mutants.strip().lower() == "true",
+        allowed=allow_no_mutants.strip().lower() == "true"
+        or every_shard_expected_nothing(root),
     ):
         raise SystemExit(1)
 

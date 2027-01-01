@@ -78,6 +78,7 @@ As a workflow step::
 
 from __future__ import annotations
 
+import pathlib
 import typing as typ
 
 from plumbum import local
@@ -197,8 +198,6 @@ else:
 
 
 if typ.TYPE_CHECKING:
-    import pathlib
-
     from .mutation_cargo_command import CargoExecution
     from .mutation_cargo_inventory import InventoryRead
 
@@ -272,6 +271,7 @@ def _run_invocation(
     )
     if scoped_and_empty and _nothing_to_mutate(invocation, rustflags, context):
         allow_no_mutants = True
+        _mark_nothing_to_mutate(pathlib.Path(output_dir))
     report_outcome(
         result=MutationResult(
             code=code, enumerated=enumerated, sharded=invocation.shard_count > 1
@@ -280,6 +280,17 @@ def _run_invocation(
         allow_no_mutants=allow_no_mutants,
         inventory=inventory,
     )
+
+
+#: The marker the summary job looks for in a shard's report.
+NOTHING_TO_MUTATE = "nothing-to-mutate"
+
+
+def _mark_nothing_to_mutate(output_dir: pathlib.Path) -> None:
+    """Tell the summary job, through the shard's report, that zero is expected."""
+    report = output_dir / "mutants.out"
+    report.mkdir(parents=True, exist_ok=True)
+    (report / NOTHING_TO_MUTATE).write_text("", encoding="utf-8")
 
 
 def _nothing_to_mutate(

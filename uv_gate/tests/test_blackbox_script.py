@@ -26,6 +26,7 @@ OK = [rule(["sync"], response(0)), rule(["run"], response(0))]
 
 
 def _write(harness: Harness, text: str, *, locked: bool = False) -> None:
+    """Put a script, and perhaps its lock, into the repository."""
     (harness.repo / "job.py").write_text(text, encoding="utf-8")
     if locked:
         (harness.repo / "job.py.lock").write_text("version = 1\n", encoding="utf-8")

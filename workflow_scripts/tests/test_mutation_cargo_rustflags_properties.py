@@ -201,6 +201,9 @@ def test_mutation_import_entrypoint_is_scoped_to_the_runner() -> None:
         "report_preparation_failure",
         "report_rustflags_mode",
         "create_app",
+        "listing_arguments",
+        "unreached_files",
+        "whole_tree",
     ], "The exception must remain limited to runtime-used facade imports"
     reason = rule["reason"]
     assert isinstance(reason, str), "The exception must document its runtime caller"

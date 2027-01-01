@@ -6,6 +6,7 @@ caller's test suite in-process as its baseline and must not inherit ``INPUT_*``.
 
 from __future__ import annotations
 
+import json
 import os
 import typing as typ
 
@@ -182,3 +183,87 @@ class TestMainEntry:
         assert excinfo.value.code == 1, (
             "a missing GITHUB_STEP_SUMMARY should exit with code 1"
         )
+
+
+@pytest.mark.parametrize(
+    "walked",
+    [
+        pytest.param({}, id="filters-match-nothing"),
+        pytest.param({"src/pkg/other.py": {"a": 0}}, id="changed-file-not-walked"),
+    ],
+)
+def test_an_empty_selection_that_points_at_the_filters_is_not_expected(
+    tmp_path: Path, walked: dict[str, dict[str, int]]
+) -> None:
+    """No mutant anywhere, or a changed file never walked, stays a failure."""
+    for name, keys in walked.items():
+        meta = tmp_path / f"{name}.meta"
+        meta.parent.mkdir(parents=True, exist_ok=True)
+        meta.write_text(json.dumps({"exit_code_by_key": keys}), encoding="utf-8")
+
+    assert not run_mutmut._holds_nothing_to_mutate(tmp_path, ["src/pkg/mod.py"])
+
+
+def test_metadata_left_by_an_earlier_run_is_not_evidence(tmp_path: Path) -> None:
+    """A stale sandbox cannot make a wrong filter look expected."""
+    meta = tmp_path / "src/pkg/mod.py.meta"
+    meta.parent.mkdir(parents=True)
+    # An earlier run saw no mutant in the changed file; only this run's
+    # metadata, which covers another file, may speak.
+    meta.write_text(json.dumps({"exit_code_by_key": {}}), encoding="utf-8")
+    os.utime(meta, (1_000_000_000, 1_000_000_000))
+    other = tmp_path / "src/pkg/other.py.meta"
+    other.write_text(json.dumps({"exit_code_by_key": {"a": 0}}), encoding="utf-8")
+
+    assert not run_mutmut._holds_nothing_to_mutate(
+        tmp_path, ["src/pkg/mod.py"], 2_000_000_000.0
+    )
+
+
+@pytest.mark.parametrize(
+    ("document", "built"),
+    [
+        pytest.param('[project]\nname = "a"\n', False, id="virtual"),
+        pytest.param("[build-system]\nrequires = []\n", True, id="build-system"),
+        pytest.param("[tool.uv]\npackage = true\n", True, id="uv-package"),
+        pytest.param("not toml [", False, id="unreadable"),
+    ],
+)
+def test_only_built_projects_are_synced_first(
+    tmp_path: Path, document: str, *, built: bool
+) -> None:
+    """The flat-layout failure only arises where uv builds the project."""
+    (tmp_path / "pyproject.toml").write_text(document, encoding="utf-8")
+
+    assert run_mutmut._is_built(tmp_path) is built
+
+
+def test_the_sandbox_follows_the_configured_directory(tmp_path: Path) -> None:
+    """A configured ``mutants_dir`` is where the metadata is looked for."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.mutmut]\nmutants_dir = "sandbox"\n', encoding="utf-8"
+    )
+
+    assert run_mutmut._mutants_dir(tmp_path) == "sandbox"
+
+
+@pytest.mark.parametrize(
+    ("elsewhere", "expected"),
+    [
+        pytest.param({}, False, id="no-mutant-anywhere"),
+        pytest.param({"a": 0}, True, id="mutants-elsewhere"),
+    ],
+)
+def test_an_empty_changed_file_is_expected_only_beside_mutants(
+    tmp_path: Path, elsewhere: dict[str, int], *, expected: bool
+) -> None:
+    """A tree with no mutant at all points at the filters."""
+    (tmp_path / "src").mkdir()
+    for name, keys in (("changed", {}), ("other", elsewhere)):
+        (tmp_path / f"src/{name}.py.meta").write_text(
+            json.dumps({"exit_code_by_key": keys}), encoding="utf-8"
+        )
+
+    result = run_mutmut._holds_nothing_to_mutate(tmp_path, ["src/changed.py"])
+
+    assert result is expected

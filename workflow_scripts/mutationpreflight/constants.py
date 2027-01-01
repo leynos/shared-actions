@@ -62,10 +62,24 @@ MUTMUT_COPY_CONTRACTS: typ.Final[dict[str, tuple[tuple[str, ...], tuple[str, ...
         ),
         ("test*.py",),
     ),
+    # 3.10 keeps the same copy set.
+    "3.10": (
+        (
+            "tests",
+            "test",
+            "setup.cfg",
+            "pyproject.toml",
+            "uv.lock",
+            "poetry.lock",
+            "Pipfile.lock",
+            "pdm.lock",
+        ),
+        ("test*.py",),
+    ),
 }
 
 #: The mutmut release the workflow pins unless a caller overrides it.
-MUTMUT_PINNED_VERSION: typ.Final[str] = "3.6.0"
+MUTMUT_PINNED_VERSION: typ.Final[str] = "3.10.0"
 
 #: Directories a mutation sandbox must never carry: they are build output, a
 #: tool cache or version control, and copying one either wastes the run or

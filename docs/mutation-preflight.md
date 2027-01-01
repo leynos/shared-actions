@@ -107,6 +107,10 @@ Because `.github/workflows` and a generator sibling are not in the default copy
 set, each needs a matching `also_copy` entry; hidden trees are not special
 cased, they are copied only when declared.
 
+The workflow also copies every tracked file into the sandbox before mutmut
+runs, so this rule is stricter than the run: a tracked path it refuses would in
+fact be present.
+
 `source_paths` count as copied, so a package's own `src/` tree can be declared
 if a test reads a sibling module through a path rather than an import.
 

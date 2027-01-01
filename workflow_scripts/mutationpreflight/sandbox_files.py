@@ -12,7 +12,17 @@ import tempfile
 import typing as typ
 from pathlib import Path
 
+from plumbum.commands.processes import ProcessExecutionError
+
 from .constants import EXCLUDED_DIRECTORIES
+
+# The helper is imported both as ``workflow_scripts.mutationpreflight`` and,
+# by the workflow's script, as a top-level ``mutationpreflight``.
+if "." in __package__:
+    # An absolute import would not resolve for the script's top-level package.
+    from ..mutation_seed_tree import seed_tree  # noqa: TID252
+else:
+    from mutation_seed_tree import seed_tree  # type: ignore[import-not-found,no-redef]
 
 if typ.TYPE_CHECKING:
     from .copy_set import CopyContract
@@ -31,7 +41,10 @@ class SandboxMaterializer:
             return None, (f"the check sandbox could not be created: {error}",)
         try:
             refused = self._copy_contract(root, contract, destination)
-        except OSError as error:
+            if refused is None:
+                # The mutmut lane seeds its sandbox the same way.
+                seed_tree(root, destination, contract.mutants_dir)
+        except (OSError, ProcessExecutionError) as error:
             problems = [f"the check sandbox could not be materialized: {error}"]
             left = self.discard(destination)
             if left is not None:

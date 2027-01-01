@@ -1733,8 +1733,9 @@ configuration file.
 `cargo mutants` selects packages the way Cargo does. When started in a
 workspace root that has a root package, it mutates that package and no other
 member unless `--workspace` or another package selector is given. So a scoped
-run over a member's files enumerates nothing while reporting success. A caller
-in that shape passes `--workspace` through `extra-args`.
+run over a member's files enumerates nothing. The workflow then lists the whole
+tree and fails, naming the files whose package the filters never reach. A
+caller in that shape passes `--workspace` through `extra-args`.
 
 A virtual workspace, one with no root package, already mutates every member, so
 the same flag changes nothing there. Check which shape a repository has before
@@ -1841,11 +1842,12 @@ for the full reference.
 
 Mutation testing copies the repository into a sandbox before it exercises a
 mutant. A check can pass in the checkout and fail inside that copy, because the
-copy carries only the files the mutation tool copies. The mutation environment
-preflight runs before mutation testing and fails the job when the environment
-the run will use cannot satisfy the repository's declared requirements. The
-failure then names the missing prerequisite rather than appearing as a baseline
-error inside `mutants/`.
+copy carries only what the run puts there: what the mutation tool copies and,
+for mutmut, every file git tracks. The mutation environment preflight runs
+before mutation testing and fails the job when the environment the run will use
+cannot satisfy the repository's declared requirements. The failure then names
+the missing prerequisite rather than appearing as a baseline error inside
+`mutants/`.
 
 The preflight is opt-in. `mutation-mutmut.yml` and `mutation-cargo.yml` both
 expose a `preflight` boolean input, default `false`; when it is false no step

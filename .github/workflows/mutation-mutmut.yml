@@ -28,7 +28,7 @@ on:
           mutmut version injected via `uv run --with`. The default is
           the version the results parser was validated against.
         type: string
-        default: "3.6.0"
+        default: "3.10.0"
       module-prefix-strip:
         description: >-
           Path prefix stripped from changed files before module-glob
@@ -352,7 +352,8 @@ jobs:
           fi
           python3 "${WORKFLOW_DIR}/workflow_scripts/mutation_capture.py" \
             --output-dir mutation-mutmut-diagnostics \
-            -- uv run --script "${WORKFLOW_DIR}/workflow_scripts/mutation_run_mutmut.py"
+            -- bash "${WORKFLOW_DIR}/.github/scripts/log_resources.sh" \
+              uv run --script "${WORKFLOW_DIR}/workflow_scripts/mutation_run_mutmut.py"
 
       - name: Verify mutation failure diagnostics
         if: ${{ always() && steps.detect.outputs.has_changes == 'true' && contains(fromJSON('["failure","cancelled"]'), steps.mutation.outcome) }}

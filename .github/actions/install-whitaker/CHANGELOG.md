@@ -12,7 +12,8 @@ file.
   `snapshot-digests.sha256` pins the bundle the 0.4.1 release published. The
   0.2.9 to 0.2.12 digests stay pinned. From 0.4.0 the installer takes its
   default toolchain from the snapshot manifest compiled into it, not from the
-  cloned default branch.
+  cloned default branch, and reuses a Dylint driver restored from the cache
+  instead of rebuilding it.
 - Default to `whitaker-installer` 0.2.12 (whitaker issue #565). 0.2.12 prunes
   every staged lint library it was not asked for, by staged file name rather
   than by a compiled-in crate list, so a library for a crate it does not know

@@ -1888,9 +1888,9 @@ and reports transfer telemetry. Nothing is written to `GITHUB_ENV`: the
 `whitaker` wrapper alone carries the driver configuration. The final step puts
 the installer's directory on `GITHUB_PATH` for the wrapper, and checks the
 wrapper file rather than resolving the command, because the Windows wrapper is a
-`.ps1` script. Whitaker marks a driver ready by its file identity, which a
-cache restore cannot preserve, so a restored bootstrap saves the download but
-not the driver build; the cold lane proves in-place reuse instead. Executable
+`.ps1` script. From installer 0.4.0 Whitaker marks a driver ready by its
+content, so a restored bootstrap saves the driver build as well as the
+download; the warm lane proves it. Executable
 fragment tests are in `test_install_whitaker_bootstrap_runtime.py`, and the
 fresh-runner lanes are in
 `.github/workflows/test-install-whitaker-bootstrap.yml`.

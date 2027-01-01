@@ -1001,10 +1001,11 @@ configuration for that run, and bare `cargo dylint` is unsupported. The
 bootstrap directory is cached separately from the installer; a restored cache
 is checked against the pins and wiped, with the reason logged, if it disagrees.
 The action adds the installer's directory to `GITHUB_PATH` so the wrapper finds
-it. The driver is rebuilt once on a new runner because Whitaker identifies a
-ready driver by file identity, which a cache restore cannot keep. The
-`clippy-snapshot-sha256` input supplies a digest for a bundle the action does
-not pin, `bootstrap-cache-salt` isolates the cache for tests that pair runs,
+it. From installer 0.4.0 a restored driver is reused, because Whitaker
+identifies a ready driver by its content; earlier installers rebuild it once on
+a new runner. The `clippy-snapshot-sha256` input supplies a digest for a bundle
+the action does not pin, `bootstrap-cache-salt` isolates the cache for tests
+that pair runs,
 and the `clippy-snapshot`, `driver-directory` and `bootstrap-cache-state`
 outputs report the result. Installers before 0.2.11 have no bootstrap and run
 as before.

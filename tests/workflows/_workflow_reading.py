@@ -45,16 +45,7 @@ from ._workflow_policy import (
     HOSTED_ARM_LINUX as HOSTED_ARM_LINUX,
 )
 from ._workflow_policy import (
-    HOSTED_ARM_LINUX_JOBS as HOSTED_ARM_LINUX_JOBS,
-)
-from ._workflow_policy import (
     HOSTED_LINUX as HOSTED_LINUX,
-)
-from ._workflow_policy import (
-    HOSTED_LINUX_EXEMPTIONS as HOSTED_LINUX_EXEMPTIONS,
-)
-from ._workflow_policy import (
-    LINUX_ONLY_JOBS as LINUX_ONLY_JOBS,
 )
 from ._workflow_policy import (
     RECOGNIZED_LINUX_LABELS as RECOGNIZED_LINUX_LABELS,

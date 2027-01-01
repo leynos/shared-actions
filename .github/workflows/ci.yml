@@ -39,7 +39,8 @@ jobs:
           - platform: linux
             os: >-
               ${{ (github.event.pull_request.head.repo.fork
-              || github.event.pull_request.user.login == 'dependabot[bot]')
+              || github.event.pull_request.user.login == 'dependabot[bot]'
+              || vars.UBICLOUD_RUNNERS == 'off')
               && 'ubuntu-latest' || 'ubicloud-standard-2' }}
           - platform: macos
             os: macos-15
@@ -189,7 +190,8 @@ jobs:
     # compare against a zero seed and protect nothing.
     runs-on: >-
       ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
+      || github.event.pull_request.user.login == 'dependabot[bot]'
+      || vars.UBICLOUD_RUNNERS == 'off')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     steps:
       - name: Checkout repository

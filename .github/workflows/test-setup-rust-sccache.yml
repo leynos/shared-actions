@@ -131,7 +131,8 @@ jobs:
     # someone else pushes to the branch.
     runs-on: >-
       ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
+      || github.event.pull_request.user.login == 'dependabot[bot]'
+      || vars.UBICLOUD_RUNNERS == 'off')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10
     env:
@@ -166,7 +167,8 @@ jobs:
   respects_a_caller_wrapper:
     runs-on: >-
       ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
+      || github.event.pull_request.user.login == 'dependabot[bot]'
+      || vars.UBICLOUD_RUNNERS == 'off')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10
     env:
@@ -206,7 +208,8 @@ jobs:
     # the variable alone, not about reaching any cache service.
     runs-on: >-
       ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
+      || github.event.pull_request.user.login == 'dependabot[bot]'
+      || vars.UBICLOUD_RUNNERS == 'off')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10
     env:

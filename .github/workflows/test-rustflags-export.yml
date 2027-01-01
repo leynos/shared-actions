@@ -20,7 +20,11 @@ concurrency:
 jobs:
   # The caller's value reaches a step that runs after the action.
   rust-build-release-exports:
-    runs-on: ubicloud-standard-2
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]'
+      || vars.UBICLOUD_RUNNERS == 'off')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,7 +43,11 @@ jobs:
 
   # An inherited value wins over the input, and nothing is overwritten.
   rust-build-release-defers-to-inherited:
-    runs-on: ubicloud-standard-2
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]'
+      || vars.UBICLOUD_RUNNERS == 'off')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10
     env:
       RUSTFLAGS: -D warnings
@@ -62,7 +70,11 @@ jobs:
   # the local action. These two do, via an explicit toolchain so exactly one
   # of setup-rust's three install paths is taken.
   setup-rust-exports:
-    runs-on: ubicloud-standard-2
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]'
+      || vars.UBICLOUD_RUNNERS == 'off')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,7 +92,11 @@ jobs:
         run: echo "setup_rust_rustflags=[${RUSTFLAGS-unset}]"
 
   setup-rust-with-inherited:
-    runs-on: ubicloud-standard-2
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]'
+      || vars.UBICLOUD_RUNNERS == 'off')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10
     env:
       RUSTFLAGS: -D warnings
@@ -103,7 +119,11 @@ jobs:
   # this supported Linux path can prove that setup-rust makes the Rust tools
   # available to downstream steps through the composite-action boundary.
   setup-rust-toolchain-available:
-    runs-on: ubicloud-standard-2
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.fork
+      || github.event.pull_request.user.login == 'dependabot[bot]'
+      || vars.UBICLOUD_RUNNERS == 'off')
+      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

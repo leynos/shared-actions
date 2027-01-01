@@ -22,6 +22,9 @@ import pytest
 
 from . import _workflow_reading as reading
 
+#: How a lane that needs Ubicloud opens its condition.
+_SWITCHED_ON = "vars.UBICLOUD_RUNNERS != 'off' && ("
+
 
 def _strip_expression_wrapper(condition: str) -> str:
     """Return *condition* without its `${{ }}` wrapper and extra spacing.
@@ -81,6 +84,10 @@ def _skips_forks(condition: str) -> bool:
     pull request. At least one arm has to be the guard.
     """
     text = _strip_expression_wrapper(condition)
+    # The runner switch only narrows when a lane runs, so it cannot admit a
+    # fork; judge the condition it is conjoined with.
+    if text.startswith(_SWITCHED_ON):
+        text = text.removeprefix(_SWITCHED_ON).removesuffix(")")
     disjuncts = [disjunct for disjunct in text.split("||") if disjunct.strip()]
     if not disjuncts:
         return False

@@ -698,3 +698,7 @@ class TestActionCachePath:
         assert _flag_values(args, "--action-cache-path") == [
             str(tmp_path / "cache" / "act-gw1")
         ], f"expected the gw1 cache directory on the command line; got {args}"
+
+        assert "RUNNER_TOOL_CACHE=/tmp/act-tools-gw1" in _flag_values(args, "--env"), (
+            "install tools outside act's shared volume"
+        )

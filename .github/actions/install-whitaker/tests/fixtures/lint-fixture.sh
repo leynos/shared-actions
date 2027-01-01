@@ -5,10 +5,10 @@
 #
 #   cold      the driver is built on this run, once; a second run on the same
 #             machine reuses it byte for byte and prints no build notice
-#   restored  the bootstrap came from the cache. Whitaker marks a driver ready
-#             by its file identity (device, inode, creation time), which a
-#             restore cannot preserve, so the driver is rebuilt once, from the
-#             restored and verified snapshot, with github.com denied
+#   restored  the bootstrap came from the cache. From 0.4.0 Whitaker marks a
+#             driver ready by its content, which a restore preserves, so the
+#             restored driver is reused and no build notice is printed, with
+#             github.com denied
 #   missing   the snapshot generation is deleted first; the wrapper must fail
 #             clearly, naming the snapshot, and must not report the diagnostic
 #
@@ -74,7 +74,7 @@ case "$mode" in
     ;;
   restored)
     grep -q "$diagnostic" "$log" || { echo "no ${diagnostic} diagnostic" >&2; exit 1; }
-    [[ "$(builds)" -eq 1 ]] || { echo "the restored bootstrap did not rebuild the driver once" >&2; exit 1; }
+    [[ "$(builds)" -eq 0 ]] || { echo "the restored bootstrap rebuilt the driver" >&2; exit 1; }
     ;;
   *) echo "unknown mode ${mode}" >&2; exit 2 ;;
 esac

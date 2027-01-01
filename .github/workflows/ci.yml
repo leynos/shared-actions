@@ -31,7 +31,7 @@ jobs:
       # Clippy snapshot bootstrap; Dylint 6.0.1 clones a Clippy branch that no
       # longer exists. Do not lower this pin. Both rules are held by
       # tests/workflows/test_whitaker_installer_floor.py.
-      WHITAKER_INSTALLER_VERSION: '0.2.11'
+      WHITAKER_INSTALLER_VERSION: '0.4.1'
     strategy:
       fail-fast: false
       matrix:

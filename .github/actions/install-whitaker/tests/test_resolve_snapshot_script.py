@@ -127,15 +127,15 @@ class TestResolveSnapshot:
     def test_the_shipped_manifest_pins_each_version_to_its_own_bundle(
         self, tmp_path: Path
     ) -> None:
-        """0.2.11 and 0.2.12 resolve, from the real manifest, to different digests."""
+        """Each release resolves, from the real manifest, to its own digest."""
         text = MANIFEST.read_text(encoding="utf-8")
         digests = {}
-        for version in ("0.2.11", "0.2.12"):
+        for version in ("0.2.11", "0.2.12", "0.4.1"):
             record = _resolve(tmp_path, version, text)
             assert record["status"] == "install", record
             assert record["trust-anchor"] == "pinned", record
             digests[version] = record["expected-sha"]
-        assert digests["0.2.11"] != digests["0.2.12"]
+        assert len(set(digests.values())) == len(digests), digests
 
     def test_a_supplied_digest_serves_an_unpinned_bundle(self, tmp_path: Path) -> None:
         """Without a pin the caller's digest is the anchor, and says so."""
@@ -368,6 +368,7 @@ class TestVersionThreshold:
                 "0.2.13",
                 "0.2.99",
                 "0.3.0",
+                "0.4.1",
                 "0.10.0",
                 "1.0.0",
                 "2.4.1",
@@ -379,7 +380,7 @@ class TestVersionThreshold:
     ) -> None:
         """A bootstrap-era version is installed if tabled and refused if not."""
         record = _resolve(tmp_path_factory.mktemp("later"), version)
-        if version in {"0.2.11", "0.2.12"}:
+        if version in {"0.2.11", "0.2.12", "0.4.1"}:
             assert record["status"] == "install"
         else:
             assert record["status"] == "error", record

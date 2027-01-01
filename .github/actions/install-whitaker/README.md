@@ -83,7 +83,7 @@ home would otherwise keep serving an installer built for an older version.
 | Name                     | Type   | Description                                                     | Required | Default        |
 | ------------------------ | ------ | --------------------------------------------------------------- | -------- | -------------- |
 | `cargo-home`             | string | Cargo home holding the cached installer binary                  | no       | `~/.cargo`     |
-| `installer-version`      | string | Version of `whitaker-installer`, 0.2.9 or later                 | no       | `0.2.12`       |
+| `installer-version`      | string | Version of `whitaker-installer`, 0.2.9 or later                 | no       | `0.4.1`        |
 | `installer-sha256`       | string | Digest for an asset the manifest does not pin                   | no       | `""`           |
 | `bootstrap-cache-salt`   | string | Text mixed into the bootstrap cache key, for tests pairing runs | no       | `""`           |
 | `clippy-snapshot-sha256` | string | Digest for a snapshot bundle the manifest does not pin          | no       | `""`           |
@@ -131,12 +131,12 @@ clone public Clippy. The action writes nothing to `GITHUB_ENV`. Outputs:
 `restored` or `wiped`). Installers before 0.2.11 have no bootstrap and run as
 before.
 
-A restored bootstrap saves the snapshot download, but not the driver build:
-Whitaker marks a driver ready by its file identity (device, inode and creation
-time), which a cache restore cannot keep, so the first run on a new runner
-rebuilds the driver once, from the verified snapshot and without public Clippy
-access (Dylint still fetches its registry dependencies, so the runner needs
-crates.io). Runs after that on the same runner reuse it.
+A restored bootstrap saves the snapshot download and, from installer 0.4.0, the
+driver build: Whitaker marks a driver ready by its content, which a cache
+restore keeps. Earlier installers mark it by file identity (device, inode and
+creation time), so they rebuild the driver once on each new runner, from the
+verified snapshot and without public Clippy access (Dylint still fetches its
+registry dependencies, so that build needs crates.io).
 
 ## What is pinned, and what is not
 

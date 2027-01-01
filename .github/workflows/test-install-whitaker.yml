@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 env:
-  WHITAKER_TEST_INSTALLER_VERSION: 0.2.11
+  WHITAKER_TEST_INSTALLER_VERSION: 0.4.1
 
 # A push to a pull request supersedes the run already in flight, and there is
 # nothing left to learn from the superseded one. Cancellation is conditioned

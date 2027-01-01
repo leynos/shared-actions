@@ -962,7 +962,7 @@ action from a workflow in this repository with its local path:
 The repository must be checked out before invoking this local action.
 
 **The action pins the installer and never the lints.** The installer is an
-exact version, 0.2.11 by default, and the action refuses anything older than
+exact version, 0.4.1 by default, and the action refuses anything older than
 0.2.9. The lint suite is a rolling release that every consumer takes from the
 Whitaker default branch tip. A non-empty `suite-version` fails the step, and
 `allow-suite-pin` no longer exists.
@@ -1001,16 +1001,16 @@ configuration for that run, and bare `cargo dylint` is unsupported. The
 bootstrap directory is cached separately from the installer; a restored cache
 is checked against the pins and wiped, with the reason logged, if it disagrees.
 The action adds the installer's directory to `GITHUB_PATH` so the wrapper finds
-it. The driver is rebuilt once on a new runner because Whitaker identifies a
-ready driver by file identity, which a cache restore cannot keep. The
-`clippy-snapshot-sha256` input supplies a digest for a bundle the action does
-not pin, `bootstrap-cache-salt` isolates the cache for tests that pair runs,
-and the `clippy-snapshot`, `driver-directory` and `bootstrap-cache-state`
-outputs report the result. Installers before 0.2.11 have no bootstrap and run
-as before.
+it. From installer 0.4.0 a restored driver is reused, because Whitaker
+identifies a ready driver by its content; earlier installers rebuild it once on
+a new runner. The `clippy-snapshot-sha256` input supplies a digest for a bundle
+the action does not pin, `bootstrap-cache-salt` isolates the cache for tests
+that pair runs, and the `clippy-snapshot`, `driver-directory` and
+`bootstrap-cache-state` outputs report the result. Installers before 0.2.11
+have no bootstrap and run as before.
 
 The optional `installer-version` input selects the `whitaker-installer` version
-and defaults to `0.2.11`; the action refuses any version before 0.2.9, because
+and defaults to `0.4.1`; the action refuses any version before 0.2.9, because
 older installers reject `--no-source-fallback`. Set the optional `cranelift`
 input to `true` when the repository's builds select the Cranelift codegen
 backend: the action then passes `--cranelift`, and the installer adds

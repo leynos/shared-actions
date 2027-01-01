@@ -87,6 +87,12 @@ MATRIX_REFERENCE: typ.Final[re.Pattern[str]] = re.compile(
 )
 
 
+#: A `runs-on` that defers to a workflow input, captured exactly.
+_INPUT_REFERENCE: typ.Final[re.Pattern[str]] = re.compile(
+    r"^\$\{\{\s*inputs\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}$"
+)
+
+
 #: The body of one GitHub Actions job. `runs-on`, `timeout-minutes` and
 #: `if` are not valid Python identifiers, so this TypedDict is written in
 #: the functional form; ruff's UP013 would otherwise rewrite it to the
@@ -118,6 +124,33 @@ class WorkflowDocument(typ.TypedDict, total=False):
     jobs: cabc.Mapping[str, JobBody]
 
 
+def _input_defaults(raw: cabc.Mapping[typ.Hashable, object]) -> dict[str, str]:
+    """Return the string default of every `workflow_call` input that has one."""
+    # PyYAML reads the bare key `on` as the boolean True.
+    match raw.get(True, raw.get("on")):
+        case {"workflow_call": {"inputs": dict() as inputs}}:
+            return {
+                name: body["default"]
+                for name, body in inputs.items()
+                if isinstance(body, dict) and isinstance(body.get("default"), str)
+            }
+        case _:
+            return {}
+
+
+def _resolve_input_runners(
+    jobs: cabc.Mapping[str, dict[str, object]], defaults: dict[str, str]
+) -> None:
+    """Read a `runs-on` that defers to an input as that input's default."""
+    for body in jobs.values():
+        runs_on = body.get("runs-on")
+        if not isinstance(runs_on, str):
+            continue
+        match = _INPUT_REFERENCE.match(runs_on.strip())
+        if match is not None and match[1] in defaults:
+            body["runs-on"] = defaults[match[1]]
+
+
 def load_workflow(
     name: str, *, directory: Path = WORKFLOWS_DIRECTORY
 ) -> WorkflowDocument:
@@ -137,6 +170,9 @@ def load_workflow(
     directory : Path
         Where to find it; `.github/workflows` unless a test supplies its
         own.
+
+    A job whose `runs-on` is exactly one `inputs` reference is returned with
+    that input's default, which is what a caller that passes nothing gets.
 
     Returns
     -------
@@ -180,6 +216,9 @@ def load_workflow(
         if not isinstance(job_id, str) or not isinstance(body, dict):
             msg = f"{name}: job {job_id!r} is not a mapping: {body!r}"
             raise TypeError(msg)
+    _resolve_input_runners(
+        typ.cast("cabc.Mapping[str, dict[str, object]]", jobs), _input_defaults(raw)
+    )
     return typ.cast("WorkflowDocument", document)
 
 

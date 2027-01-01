@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  WHITAKER_TEST_INSTALLER_VERSION: 0.2.11
+  WHITAKER_TEST_INSTALLER_VERSION: 0.4.1
   WHITAKER_TEST_DIAGNOSTIC: no_std_fs_operations
 
 # A push to a pull request supersedes the run already in flight, and there is

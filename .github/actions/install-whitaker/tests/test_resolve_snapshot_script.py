@@ -368,6 +368,7 @@ class TestVersionThreshold:
                 "0.2.13",
                 "0.2.99",
                 "0.3.0",
+                "0.4.1",
                 "0.10.0",
                 "1.0.0",
                 "2.4.1",
@@ -379,7 +380,7 @@ class TestVersionThreshold:
     ) -> None:
         """A bootstrap-era version is installed if tabled and refused if not."""
         record = _resolve(tmp_path_factory.mktemp("later"), version)
-        if version in {"0.2.11", "0.2.12"}:
+        if version in {"0.2.11", "0.2.12", "0.4.1"}:
             assert record["status"] == "install"
         else:
             assert record["status"] == "error", record

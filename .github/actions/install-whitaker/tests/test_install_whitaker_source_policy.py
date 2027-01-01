@@ -208,6 +208,10 @@ class TestPublishedAssetCheck:
 
         assert run.result.returncode == 0, run.result.stderr
         assert run.rolling_check_log.exists() is checked
+        if checked:
+            arguments = run.rolling_check_log.read_text(encoding="utf-8")
+            assert "--installer-version " in arguments, arguments
+            assert "--toolchain nightly-2026-05-28" in arguments, arguments
 
     def test_a_missing_asset_fails_the_pre_check(
         self, run_scenario: ScenarioRunner

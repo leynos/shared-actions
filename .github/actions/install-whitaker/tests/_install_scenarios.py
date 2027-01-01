@@ -484,6 +484,9 @@ def _build_context(
             "cache-whitaker-installer": {
                 "cache-hit": str(scenario.cache_hit).lower(),
             },
+            # The toolchain the snapshot step resolves, which the asset check
+            # is handed. No ``status``, so the bootstrap steps stay skipped.
+            "snapshot": {"toolchain": "nightly-2026-05-28"},
         },
     )
 

@@ -79,6 +79,20 @@ def run_script(script: Path, env: dict[str, str], *args: str) -> RunResult:
     return run_plumbum_command(command, method="run", env=merged)
 
 
+def run_script_ok(script: Path, env: dict[str, str]) -> None:
+    """Run ``script`` and fail with both of its streams unless it exits 0.
+
+    Parameters
+    ----------
+    script : Path
+        Absolute path to the Python script to execute.
+    env : dict[str, str]
+        Environment variables to merge on top of the current environment.
+    """
+    returncode, stdout, stderr = run_script(script, env)
+    assert returncode == 0, f"stdout:\n{stdout}\nstderr:\n{stderr}"
+
+
 @pytest.fixture
 def run_rust_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     """Return a freshly loaded ``run_rust`` module for testing."""
@@ -1301,8 +1315,7 @@ def test_run_rust_with_cucumber(tmp_path: Path, shell_stubs: StubManager) -> Non
     }
 
     script = Path(__file__).resolve().parents[1] / "scripts" / "run_rust.py"
-    returncode, _, _ = run_script(script, env)
-    assert returncode == 0
+    run_script_ok(script, env)
 
     calls = shell_stubs.calls_of("cargo")
     assert len(calls) == 2
@@ -1378,8 +1391,7 @@ def test_run_rust_with_cucumber_nextest(
 
     monkeypatch.chdir(tmp_path)
     script = Path(__file__).resolve().parents[1] / "scripts" / "run_rust.py"
-    returncode, _, _ = run_script(script, env)
-    assert returncode == 0
+    run_script_ok(script, env)
 
     calls = shell_stubs.calls_of("cargo")
     assert len(calls) == 2
@@ -1437,8 +1449,7 @@ def test_run_rust_with_cucumber_cobertura(
     }
 
     script = Path(__file__).resolve().parents[1] / "scripts" / "run_rust.py"
-    returncode, _, _ = run_script(script, env)
-    assert returncode == 0
+    run_script_ok(script, env)
 
     uvx_calls = shell_stubs.calls_of("uvx")
     assert uvx_calls
@@ -1542,8 +1553,7 @@ def test_merge_cobertura(tmp_path: Path, shell_stubs: StubManager) -> None:
         "OUTPUT_PATH": str(out),
     }
     script = Path(__file__).resolve().parents[1] / "scripts" / "merge_cobertura.py"
-    returncode, _, _ = run_script(script, env)
-    assert returncode == 0
+    run_script_ok(script, env)
     assert out.read_text() == "<merged/>"
     assert not rust.exists()
     assert not py.exists()
@@ -3698,9 +3708,7 @@ def test_run_python_integration_mixed_lang_path(
         "<coverage lines-covered='1' lines-valid='1'/>", encoding="utf-8"
     )
     script = Path(__file__).resolve().parents[1] / "scripts" / "run_python.py"
-    returncode, _stdout, _stderr = run_script(script, env)
-
-    assert returncode == 0
+    run_script_ok(script, env)
     gh_content = gh.read_text(encoding="utf-8")
     assert "cov.python.xml" in gh_content, (
         "mixed-lang output path must include .python infix"

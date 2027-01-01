@@ -3188,6 +3188,10 @@ callers: `.github/workflows/mutation-cargo.yml` (Rust,
 empirical findings, and decisions live in the
 [execplan](execplans/add-mutation-testing-workflows.md).
 
+A scheduled run of this repository's own `mutation-testing-caller.yml` that
+fails or is cancelled opens an issue, or comments on the one already open,
+through the `report-scheduled-failure` action.
+
 Internals for maintainers:
 
 - A caller's linker needs are inputs, not caller-side `apt-get` lines.

@@ -1569,7 +1569,7 @@ The `cargo-home` input defaults to `~/.cargo` and controls the cached installer
 location. The step expands a leading `~` against `HOME`, validates the path,
 adds the Windows executable suffix when required, and records the installer
 path for the cache and later execution. The `installer-version` input defaults
-to `0.2.11`; validation refuses anything older than the floor, `0.2.9`,
+to `0.4.1`; validation refuses anything older than the floor, `0.2.9`,
 described under [The installer floor](#the-installer-floor), and validation
 refuses anything older.
 
@@ -1895,7 +1895,7 @@ fragment tests are in `test_install_whitaker_bootstrap_runtime.py`, and the
 fresh-runner lanes are in
 `.github/workflows/test-install-whitaker-bootstrap.yml`.
 
-The contract in full. Inputs: `installer-version` (default 0.2.11, floor 0.2.9),
+The contract in full. Inputs: `installer-version` (default 0.4.1, floor 0.2.9),
 `clippy-snapshot-sha256` (a digest for a bundle the action does not pin) and
 `bootstrap-cache-salt` (letters, digits, dot, underscore and hyphen, at most 64
 characters, mixed into the bootstrap cache key). Outputs: `clippy-snapshot` and

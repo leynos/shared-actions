@@ -962,7 +962,7 @@ action from a workflow in this repository with its local path:
 The repository must be checked out before invoking this local action.
 
 **The action pins the installer and never the lints.** The installer is an
-exact version, 0.2.11 by default, and the action refuses anything older than
+exact version, 0.4.1 by default, and the action refuses anything older than
 0.2.9. The lint suite is a rolling release that every consumer takes from the
 Whitaker default branch tip. A non-empty `suite-version` fails the step, and
 `allow-suite-pin` no longer exists.
@@ -1010,7 +1010,7 @@ outputs report the result. Installers before 0.2.11 have no bootstrap and run
 as before.
 
 The optional `installer-version` input selects the `whitaker-installer` version
-and defaults to `0.2.11`; the action refuses any version before 0.2.9, because
+and defaults to `0.4.1`; the action refuses any version before 0.2.9, because
 older installers reject `--no-source-fallback`. Set the optional `cranelift`
 input to `true` when the repository's builds select the Cranelift codegen
 backend: the action then passes `--cranelift`, and the installer adds

@@ -151,3 +151,19 @@ def test_tool_refuses_requirements_from_standard_input(
     result = harness.run(["tool", "--from", "ruff==1", *option, "--", "ruff"], OK)
     assert result.status == 2, result.stderr
     assert result.argvs() == [], result.argvs()
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["print('no metadata')\n", RANGED + "\n" + RANGED],
+    ids=["no-block", "two-blocks"],
+)
+def test_an_unlocked_script_needs_exactly_one_block(
+    harness: Harness, text: str
+) -> None:
+    """Neither case has a dependency list that can be checked."""
+    _write(harness, text)
+    result = harness.run(["script", "--", "job.py"], OK)
+    assert result.status == 2, result.stderr
+    assert "exactly one PEP 723" in result.stderr, result.stderr
+    assert result.argvs() == [], result.argvs()

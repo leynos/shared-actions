@@ -92,6 +92,7 @@ jobs:
 | `shard-count`           | `6`                       | Fan-out for full dispatch runs (scoped runs stay single-shard).                                                                                                                                                         |
 | `cargo-mutants-version` | pinned                    | Tool version; the summary parser is validated against it.                                                                                                                                                               |
 | `extra-args`            | (empty)                   | Extra cargo-mutants arguments (shell-lexed), e.g. `--all-features`.                                                                                                                                                     |
+| `runner`                | `ubuntu-latest`           | Runner label for the mutants job.                                                                                                                                                                                       |
 | `rustflags`             | (empty)                   | Nonempty literal Cargo-child `RUSTFLAGS` replacement; removes inherited `CARGO_ENCODED_RUSTFLAGS`. Empty preserves both.                                                                                                |
 | `cap-lints`             | `true`                    | Cap lints at warnings for mutant builds, so a denied warning does not leave a mutant untested. Set `false` when the suite's own tests expect a denied lint.                                                             |
 | `allow-no-mutants`      | `false`                   | Accept a run that enumerated no mutants; left false, an empty run fails.                                                                                                                                                |
@@ -189,6 +190,14 @@ Set `cap-lints: false` where the tests compile code and expect a denied lint, as
 `trybuild` and other UI tests do: with lints capped at warnings, the unmutated
 baseline fails. A `cap_lints = true` in the repository's `.cargo/mutants.toml`
 still applies then; pass `extra-args: "--cap-lints=false"` to override it.
+
+## Choosing the runner
+
+`runner` names the runner label for the mutants job; the detect and summarize
+jobs stay on `ubuntu-latest`. One case needs it: `ubuntu-latest` is Ubuntu
+26.04, where PostgreSQL 17.11.0 and 18.6.0 cannot load `libxml2.so.2` and no
+package provides it, so a suite that runs either passes `runner: ubuntu-24.04`.
+An Ubicloud label also needs the repository's Ubicloud runner switch.
 
 ## Empty change-scoped runs
 

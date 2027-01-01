@@ -58,6 +58,12 @@ on:
           "--all-features" so feature-gated tests run against mutants.
         type: string
         default: ""
+      runner:
+        description: >-
+          Runner label for the mutants job. The detect and summarize jobs stay
+          on ubuntu-latest.
+        type: string
+        default: ubuntu-latest
       rustflags:
         description: >-
           Nonempty literal RUSTFLAGS replacement for the Cargo child; removes
@@ -269,7 +275,7 @@ jobs:
   mutants:
     needs: detect
     if: ${{ needs.detect.outputs.has_changes == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     # The job ceiling sits at the platform maximum while the run step
     # carries the caller's `timeout-minutes` budget: a step timeout fails
     # the step (so the always() artefact upload still runs), whereas a

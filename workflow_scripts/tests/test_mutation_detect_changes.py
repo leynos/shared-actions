@@ -226,8 +226,8 @@ class TestMainEntry:
         assert "25 hours" in summary, "the skip message should name the window"
 
     @pytest.mark.parametrize(
-        ("full_run", "has_changes", "shards"),
-        [("true", "true", [0, 1]), ("false", "false", [])],
+        "case",
+        [("true", [0, 1]), ("false", [])],
         ids=["full-run", "default"],
     )
     def test_full_run_mutates_everything_on_a_schedule(
@@ -235,20 +235,18 @@ class TestMainEntry:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         git_repo: Path,
-        *,
-        full_run: str,
-        has_changes: str,
-        shards: list[int],
+        case: tuple[str, list[int]],
     ) -> None:
         """A quiet scheduled run mutates everything only when asked to."""
+        full_run, shards = case
         monkeypatch.setenv("INPUT_FULL_RUN", full_run)
         outputs = self._run_main(
             tmp_path, monkeypatch, event_name="schedule", repo=git_repo
         )
-        case = f"INPUT_FULL_RUN={full_run}"
-        assert outputs["has_changes"] == has_changes, case
+        label = f"INPUT_FULL_RUN={full_run}"
+        assert outputs["has_changes"] == ("true" if shards else "false"), label
         matrix = json.loads(outputs["matrix"])
-        assert [entry["shard"] for entry in matrix["include"]] == shards, case
+        assert [entry["shard"] for entry in matrix["include"]] == shards, label
 
     def test_schedule_with_changes_scopes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git_repo: Path

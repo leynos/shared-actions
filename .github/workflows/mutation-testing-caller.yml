@@ -29,6 +29,8 @@ jobs:
       # package directory, so nothing is stripped before module-glob
       # translation.
       module-prefix-strip: ""
+      # The baseline suite parses the Makefile.
+      install-makeutil: true
 
   # Raise an issue when a scheduled run fails, and comment on that issue while
   # it stays open. Only failed runs join the concurrency group: GitHub cancels

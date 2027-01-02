@@ -227,26 +227,29 @@ class TestMainEntry:
 
     @pytest.mark.parametrize(
         "case",
-        [("true", [0, 1]), ("false", [])],
-        ids=["full-run", "default"],
+        [("true", False, [0, 1]), ("true", True, [0, 1]), ("false", False, [])],
+        ids=["full-run-quiet", "full-run-with-changes", "default"],
     )
     def test_full_run_mutates_everything_on_a_schedule(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         git_repo: Path,
-        case: tuple[str, list[int]],
+        case: tuple[str, bool, list[int]],
     ) -> None:
-        """A quiet scheduled run mutates everything only when asked to."""
-        full_run, shards = case
+        """A scheduled run mutates everything when asked to, changed or not."""
+        full_run, changed, shards = case
+        if changed:
+            _commit_file(git_repo, "src/lib.rs")
         monkeypatch.setenv("INPUT_FULL_RUN", full_run)
         outputs = self._run_main(
             tmp_path, monkeypatch, event_name="schedule", repo=git_repo
         )
-        label = f"INPUT_FULL_RUN={full_run}"
+        label = f"INPUT_FULL_RUN={full_run} changed={changed}: want shards {shards}"
         assert outputs["has_changes"] == ("true" if shards else "false"), label
         matrix = json.loads(outputs["matrix"])
         assert [entry["shard"] for entry in matrix["include"]] == shards, label
+        assert not outputs.get("root_files"), label
 
     def test_schedule_with_changes_scopes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git_repo: Path

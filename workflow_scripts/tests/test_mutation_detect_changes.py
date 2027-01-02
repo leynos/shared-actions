@@ -401,3 +401,23 @@ class TestNothingToMutate:
             key, _, value = line.partition("=")
             outputs[key] = value
         return outputs
+
+
+@pytest.mark.parametrize(
+    ("full_run", "shards"),
+    [(True, [0, 1]), (False, [])],
+    ids=["full-run", "default"],
+)
+def test_full_run_mutates_everything_on_a_schedule(
+    *,
+    full_run: bool,
+    shards: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scheduled run mutates everything only when the caller asks for it."""
+    monkeypatch.setattr(detect, "changed_files", lambda config: [])
+    config = detect.DetectionConfig(shard_count=2, full_run=full_run)
+
+    detection = detect.detect("schedule", config)
+
+    assert [entry.shard for entry in detection.entries] == shards

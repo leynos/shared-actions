@@ -225,6 +225,31 @@ class TestMainEntry:
         assert "`HEAD`" in summary, "the skip message should name the base ref"
         assert "25 hours" in summary, "the skip message should name the window"
 
+    @pytest.mark.parametrize(
+        ("full_run", "has_changes", "shards"),
+        [("true", "true", [0, 1]), ("false", "false", [])],
+        ids=["full-run", "default"],
+    )
+    def test_full_run_mutates_everything_on_a_schedule(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        git_repo: Path,
+        *,
+        full_run: str,
+        has_changes: str,
+        shards: list[int],
+    ) -> None:
+        """A quiet scheduled run mutates everything only when asked to."""
+        monkeypatch.setenv("INPUT_FULL_RUN", full_run)
+        outputs = self._run_main(
+            tmp_path, monkeypatch, event_name="schedule", repo=git_repo
+        )
+        case = f"INPUT_FULL_RUN={full_run}"
+        assert outputs["has_changes"] == has_changes, case
+        matrix = json.loads(outputs["matrix"])
+        assert [entry["shard"] for entry in matrix["include"]] == shards, case
+
     def test_schedule_with_changes_scopes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git_repo: Path
     ) -> None:
@@ -401,23 +426,3 @@ class TestNothingToMutate:
             key, _, value = line.partition("=")
             outputs[key] = value
         return outputs
-
-
-@pytest.mark.parametrize(
-    ("full_run", "shards"),
-    [(True, [0, 1]), (False, [])],
-    ids=["full-run", "default"],
-)
-def test_full_run_mutates_everything_on_a_schedule(
-    *,
-    full_run: bool,
-    shards: list[int],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A scheduled run mutates everything only when the caller asks for it."""
-    monkeypatch.setattr(detect, "changed_files", lambda config: [])
-    config = detect.DetectionConfig(shard_count=2, full_run=full_run)
-
-    detection = detect.detect("schedule", config)
-
-    assert [entry.shard for entry in detection.entries] == shards

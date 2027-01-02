@@ -21,6 +21,9 @@ Environment Variables
 ---------------------
 INPUT_EVENT_NAME : str
     The triggering event name; ``workflow_dispatch`` bypasses detection.
+INPUT_FULL_RUN : bool, optional
+    Bypass detection whatever the event, so that a scheduled run mutates
+    everything. Default: ``false``.
 INPUT_WINDOW_HOURS : int, optional
     Detection window in hours. Default: ``25`` (one hour wider than a
     daily cadence, absorbing GitHub cron start-time drift).
@@ -130,6 +133,8 @@ class DetectionConfig:
         Shard count for full runs of the root target.
     base_ref : str
         Reference whose history is inspected.
+    full_run : bool
+        Mutate everything whatever the triggering event.
     """
 
     window_hours: int = 25
@@ -138,6 +143,7 @@ class DetectionConfig:
     pathspec: str = "*.rs"
     shard_count: int = 6
     base_ref: str = "origin/main"
+    full_run: bool = False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -417,7 +423,7 @@ def detect(event_name: str, config: DetectionConfig) -> Detection:
         The matrix, the buckets behind it, and whether the run found
         changes it cannot mutate.
     """
-    if event_name == "workflow_dispatch":
+    if event_name == "workflow_dispatch" or config.full_run:
         return Detection(full_run_matrix(config), {}, nothing_to_mutate=False)
     changed = changed_files(config)
     mutable = drop_unmutated_by_cargo_mutants(changed)
@@ -468,6 +474,7 @@ def main(
     pathspec: typ.Annotated[str, Parameter(env_var="INPUT_PATHSPEC")] = "*.rs",
     shard_count: typ.Annotated[int, Parameter(env_var="INPUT_SHARD_COUNT")] = 6,
     base_ref: typ.Annotated[str, Parameter(env_var="INPUT_BASE_REF")] = "origin/main",
+    full_run: typ.Annotated[bool, Parameter(env_var="INPUT_FULL_RUN")] = False,
 ) -> None:
     """Detect changed files and emit the mutation-run matrix.
 
@@ -487,6 +494,8 @@ def main(
         Shard count for full runs.
     base_ref : str
         Reference whose history is inspected.
+    full_run : bool
+        Mutate everything whatever the triggering event.
 
     Raises
     ------
@@ -510,6 +519,7 @@ def main(
         pathspec=pathspec,
         shard_count=shard_count,
         base_ref=base_ref,
+        full_run=full_run,
     )
 
     detection = detect(event_name, config)

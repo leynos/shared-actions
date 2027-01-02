@@ -22,6 +22,13 @@ on:
           example scaffolding).
         type: string
         default: ""
+      full-run:
+        description: >-
+          Mutate everything on a scheduled run too, not only the files changed
+          in the window; for a caller that runs weekly. Manual runs always do.
+        required: false
+        type: boolean
+        default: false
       window-hours:
         description: >-
           Change-detection window in hours; keep one hour wider than the
@@ -263,6 +270,7 @@ jobs:
           INPUT_PATHSPEC: "*.rs"
           INPUT_SHARD_COUNT: ${{ inputs.shard-count }}
           INPUT_BASE_REF: ${{ inputs.base-ref }}
+          INPUT_FULL_RUN: ${{ inputs.full-run }}
           WORKFLOW_DIR: ${{ steps.relocate-workflow-source.outputs.workflow_dir }}
         run: |
           set -euo pipefail

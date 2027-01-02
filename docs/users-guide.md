@@ -1751,6 +1751,11 @@ A day whose only Rust changes are test files is a separate matter and needs no
 caller change: `mutation-cargo.yml` drops the files cargo-mutants cannot act on
 before scoping, and skips the job rather than running it to a failure.
 
+A scheduled run mutates only what changed recently. A repository that mutates a
+large crate on a slower schedule passes `full-run: true` to
+`mutation-cargo.yml`, so that scheduled runs mutate everything, as manual runs
+do, split by `shard-count`. The input defaults to `false`.
+
 A caller whose `.cargo/config.toml` selects the mold linker passes
 `install-mold: 'true'` to `mutation-cargo.yml`, which forwards it to
 `setup-rust`. See `docs/mutation-cargo-workflow.md`.
